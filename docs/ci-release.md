@@ -90,6 +90,8 @@ flowchart TD
 
 冲突检测由 GitHub 内置：PR 与 main 有冲突时合并按钮直接锁定，与 CI 无关。
 
+`Docker image build` 依赖前两类任务全绿（`needs`）：格式、lint、类型或测试任一失败时，镜像构建自动跳过，不浪费构建时间；代价是全绿时它要等前面任务跑完才开始。
+
 **当前状态**：分支保护尚未启用，红叉只是显示，合并按钮仍可按下；启用后红叉将锁死合并。PR 上连续推送会自动取消上一次未完成的运行。
 
 ## 发版
@@ -101,6 +103,8 @@ flowchart TD
 3. 不想发版就放着不动，零成本。
 
 版本号、`package.json` 的 `version` 字段、`CHANGELOG.md` 由同一次合并更新，三者天然一致。首个版本通过提交消息里的 `Release-As: 0.0.1` 脚注钉住。合并策略建议始终选 squash；普通合并产生的 `Merge pull request …` 提交会被校验自动放行，不受影响。
+
+`CHANGELOG.md` 由 release-please 生成并维护，格式由它决定，已在 [.prettierignore](../.prettierignore) 中排除 Prettier 检查。
 
 ## 仓库设置
 

@@ -4,3 +4,5 @@ node_modules
 **/coverage
 **/.wrangler
 pnpm-lock.yaml
+# release-please 生成并维护，格式由其决定
+CHANGELOG.md

@@ -100,6 +100,8 @@ jobs:
     name: Docker image build
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # 检查或测试失败时自动跳过镜像构建，不浪费构建时间。
+    needs: [checks, test]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
