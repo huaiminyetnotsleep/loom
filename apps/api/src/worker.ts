@@ -1,45 +1,29 @@
-import type { ExecutionContext } from 'hono'
-import { createApp } from './app.js'
-import type { Database, SqlValue } from '../../../packages/database/src/domains.js'
+import type { Context, ExecutionContext } from 'hono'
+import { createApp, type AppOptions } from './app.js'
+import { d1Database, type D1Binding } from './platform/adapters.js'
 
-interface D1Statement {
-  bind(...values: SqlValue[]): D1Statement
-  run(): Promise<{ meta?: { last_row_id?: number } }>
-  all<T>(): Promise<{ results: T[] }>
-}
-interface D1Binding {
-  prepare(sql: string): D1Statement
-}
-
-let appWithDb: ReturnType<typeof createApp> | undefined
+/**
+ * Cloudflare 边缘会覆盖 `CF-Connecting-IP`，可作为登录限速的可信来源。
+ * 本地 `wrangler dev` 或非 Cloudflare 运行时缺少该头时返回 undefined，
+ * 由服务层落入共享桶；这些环境不应直接暴露到公网。
+ */
+const clientIdentity = (c: Context): string | undefined =>
+  c.req.header('cf-connecting-ip') ?? undefined
 
 export default {
-  async fetch(request: Request, env: { DB?: D1Binding }, context: ExecutionContext) {
+  fetch(request: Request, env: { DB?: D1Binding }, context: ExecutionContext) {
     const binding = env.DB
-    const secureCookies = new URL(request.url).protocol === 'https:'
-    if (binding) {
-      appWithDb ??= createApp({
-        db: {
-          async run(sql: string, parameters: SqlValue[] = []) {
-            const { meta } = await binding
-              .prepare(sql)
-              .bind(...parameters)
-              .run()
-            return { lastRowId: meta?.last_row_id ?? null }
-          },
-          async all<T>(sql: string, parameters: SqlValue[] = []) {
-            return (
-              await binding
-                .prepare(sql)
-                .bind(...parameters)
-                .all<T>()
-            ).results
-          },
-        } satisfies Database,
-        secureCookies,
+    if (!binding) {
+      return new Response(JSON.stringify({ error: 'database_unavailable' }), {
+        status: 503,
+        headers: { 'content-type': 'application/json' },
       })
-      return appWithDb.fetch(request, env, context)
     }
-    return createApp({ secureCookies }).fetch(request, env, context)
+    const app = createApp({
+      db: d1Database(binding),
+      secureCookies: new URL(request.url).protocol === 'https:',
+      clientIdentity,
+    } satisfies AppOptions)
+    return app.fetch(request, env, context)
   },
 }

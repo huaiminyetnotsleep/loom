@@ -5,12 +5,14 @@
   "scripts": {
     "dev:node": "tsx watch src/node.ts",
     "dev:worker": "wrangler dev --local",
-    "build": "tsup src/node.ts --format esm --platform node --out-dir dist && wrangler deploy --dry-run --outdir dist/worker",
+    "build": "tsup && wrangler deploy --dry-run --outdir dist/worker",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --experimental-sqlite ./node_modules/vitest/vitest.mjs run"
   },
   "dependencies": {
     "@hono/node-server": "^1.14.0",
+    "@loom/contracts": "workspace:*",
+    "@loom/database": "workspace:*",
     "hono": "^4.7.0",
     "zod": "^4.0.0"
   },

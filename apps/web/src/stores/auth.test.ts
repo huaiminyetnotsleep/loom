@@ -1,0 +1,43 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { queryClient } from '../lib/query-client'
+import { useAuthStore } from './auth'
+import { request, setUnauthorizedHandler } from '../api/client'
+
+beforeEach(() => {
+  queryClient.clear()
+  useAuthStore.setState({ initialized: true, isSetup: true, isAuthenticated: true })
+  setUnauthorizedHandler(() => useAuthStore.getState().expire())
+  vi.restoreAllMocks()
+})
+
+describe('session state', () => {
+  it('clears cached private data after a successful logout', async () => {
+    queryClient.setQueryData(['domains'], [{ name: 'private.example' }])
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"ok":true}', { status: 200 })))
+    await useAuthStore.getState().logout()
+    expect(useAuthStore.getState().isAuthenticated).toBe(false)
+    expect(queryClient.getQueryData(['domains'])).toBeUndefined()
+  })
+
+  it('clears auth and cached data on a protected request returning 401', async () => {
+    queryClient.setQueryData(['domains'], [{ name: 'private.example' }])
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response('{"error":"unauthorized"}', { status: 401 })),
+    )
+    await expect(request('/api/domains')).rejects.toThrow('unauthorized')
+    expect(useAuthStore.getState().isAuthenticated).toBe(false)
+    expect(queryClient.getQueryData(['domains'])).toBeUndefined()
+  })
+
+  it('does not expire an existing session on a failed login', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response('{"error":"invalid_credentials"}', { status: 401 })),
+    )
+    await expect(request('/api/auth/login', { method: 'POST', authExempt: true })).rejects.toThrow(
+      'invalid_credentials',
+    )
+    expect(useAuthStore.getState().isAuthenticated).toBe(true)
+  })
+})

@@ -1,0 +1,10 @@
+{
+  "name": "@loom/database",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./domains": "./src/domains.ts",
+    "./auth": "./src/auth.ts",
+    "./node-migrations": "./src/node-migrations.ts"
+  }
+}

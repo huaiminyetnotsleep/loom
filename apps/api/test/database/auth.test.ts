@@ -1,102 +1,14 @@
-import { readFileSync } from 'node:fs'
-import { DatabaseSync } from 'node:sqlite'
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { AuthState } from '../../src/auth.js'
-import type { Database, SqlValue } from '../../../../packages/database/src/domains.js'
+import type { AuthState } from '../../src/modules/auth/service.js'
 import { createApp } from '../../src/app.js'
-
-const migrations = [
-  '0001_domains.sql',
-  '0002_notes.sql',
-  '0003_app_user.sql',
-  '0004_auth_session.sql',
-  '0005_login_attempt.sql',
-].map((name) => ({
-  name,
-  sql: readFileSync(
-    new URL(`../../../../packages/database/migrations/${name}`, import.meta.url),
-    'utf8',
-  ),
-}))
-
-type Fixture = { db: Database; close: () => Promise<void> }
-
-async function sqliteFixture(): Promise<Fixture> {
-  const sqlite = new DatabaseSync(':memory:')
-  sqlite.exec('PRAGMA foreign_keys = ON')
-  return {
-    db: {
-      async run(sql, parameters = []) {
-        const result = sqlite.prepare(sql).run(...parameters)
-        return { lastRowId: Number(result.lastInsertRowid) }
-      },
-      async all<T>(sql: string, parameters: SqlValue[] = []) {
-        return sqlite.prepare(sql).all(...parameters) as T[]
-      },
-    },
-    async close() {
-      sqlite.close()
-    },
-  }
-}
-
-async function d1Fixture(): Promise<Fixture> {
-  const mf = new Miniflare(
-    convertV4MiniflareOptions({
-      modules: true,
-      script: 'export default { fetch() { return new Response("ok") } }',
-      compatibilityDate: '2025-04-01',
-      d1Databases: ['DB'],
-      cf: false,
-    }),
-  )
-  try {
-    const d1 = await mf.getD1Database('DB')
-    return {
-      db: {
-        async run(sql, parameters = []) {
-          const { meta } = await d1
-            .prepare(sql)
-            .bind(...parameters)
-            .run()
-          return { lastRowId: meta?.last_row_id ?? null }
-        },
-        async all<T>(sql: string, parameters: SqlValue[] = []) {
-          return (
-            await d1
-              .prepare(sql)
-              .bind(...parameters)
-              .all<T>()
-          ).results
-        },
-      },
-      async close() {
-        await mf.dispose()
-      },
-    }
-  } catch (error) {
-    await mf.dispose()
-    throw error
-  }
-}
-
-const post = (app: ReturnType<typeof createApp>, path: string, body: unknown, cookie?: string) =>
-  app.request(path, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
-    body: JSON.stringify(body),
-  })
-
-const cookieOf = (response: Response): string => {
-  const cookie = response.headers.get('set-cookie')?.split(';')[0]
-  if (!cookie) throw new Error('no session cookie returned')
-  return cookie
-}
-
-const applyFixtureMigrations = async (db: Database) => {
-  for (const migration of migrations) await db.run(migration.sql)
-}
+import {
+  applyFixtureMigrations,
+  cookieOf,
+  d1Fixture,
+  post,
+  sqliteFixture,
+  type Fixture,
+} from '../helpers/database.js'
 
 const PASSWORD = 'correct-horse-battery'
 
@@ -123,7 +35,7 @@ for (const [name, createFixture] of [
         isAuthenticated: false,
       } satisfies AuthState)
       expect((await app.request('/api/domains')).status).toBe(401)
-      expect((await app.request('/api/domains/export')).status).toBe(401)
+      expect((await app.request('/api/domains/1')).status).toBe(401)
 
       const weak = await post(app, '/api/auth/setup', { password: 'short' })
       expect(weak.status).toBe(400)
@@ -187,6 +99,58 @@ for (const [name, createFixture] of [
       expect(((await after.json()) as AuthState).isAuthenticated).toBe(false)
     })
 
+    it('limits concurrent attempts per trusted source without locking other sources', async () => {
+      fixture = await createFixture()
+      await applyFixtureMigrations(fixture.db)
+      const appA = createApp({
+        db: fixture.db,
+        secureCookies: false,
+        clientIdentity: () => 'source-a',
+      })
+      const appB = createApp({
+        db: fixture.db,
+        secureCookies: false,
+        clientIdentity: () => 'source-b',
+      })
+      expect((await post(appA, '/api/auth/setup', { password: PASSWORD })).status).toBe(201)
+      const attempts = await Promise.all(
+        Array.from({ length: 10 }, () =>
+          post(appA, '/api/auth/login', { password: 'wrong-password' }),
+        ),
+      )
+      expect(attempts.filter((response) => response.status === 401)).toHaveLength(5)
+      expect(attempts.filter((response) => response.status === 429)).toHaveLength(5)
+      expect((await post(appB, '/api/auth/login', { password: PASSWORD })).status).toBe(200)
+    })
+
+    it('expires setup and login sessions after eight hours', async () => {
+      fixture = await createFixture()
+      await applyFixtureMigrations(fixture.db)
+      let clock = new Date('2030-01-01T00:00:00.000Z')
+      const app = createApp({ db: fixture.db, secureCookies: false, now: () => clock })
+      const setup = await post(app, '/api/auth/setup', { password: PASSWORD })
+      expect(setup.headers.get('set-cookie')).toContain('Max-Age=28800')
+      expect(setup.headers.get('set-cookie')).toContain('Expires=Tue, 01 Jan 2030 08:00:00 GMT')
+      const setupCookie = cookieOf(setup)
+      const login = await post(app, '/api/auth/login', { password: PASSWORD })
+      expect(login.headers.get('set-cookie')).toContain('Max-Age=28800')
+      const loginCookie = cookieOf(login)
+      clock = new Date('2030-01-01T07:59:59.999Z')
+      expect((await app.request('/api/domains', { headers: { cookie: setupCookie } })).status).toBe(
+        200,
+      )
+      expect((await app.request('/api/domains', { headers: { cookie: loginCookie } })).status).toBe(
+        200,
+      )
+      clock = new Date('2030-01-01T08:00:00.000Z')
+      expect((await app.request('/api/domains', { headers: { cookie: setupCookie } })).status).toBe(
+        401,
+      )
+      expect((await app.request('/api/domains', { headers: { cookie: loginCookie } })).status).toBe(
+        401,
+      )
+    })
+
     it('rejects expired sessions', async () => {
       fixture = await createFixture()
       await applyFixtureMigrations(fixture.db)
@@ -201,7 +165,7 @@ for (const [name, createFixture] of [
         [past],
       )
       const expiredToken = 'expired-token'
-      const { sha256Hex } = await import('../../../../packages/contracts/src/auth.js')
+      const { sha256Hex } = await import('@loom/contracts/auth')
       expect(await sha256Hex(expiredToken)).not.toBe('expired-hash')
 
       await fixture.db.run('UPDATE auth_session SET token_hash = ? WHERE token_hash = ?', [
@@ -212,6 +176,25 @@ for (const [name, createFixture] of [
         (await app.request('/api/domains', { headers: { cookie: `loom_session=${expiredToken}` } }))
           .status,
       ).toBe(401)
+      expect((await app.request('/api/domains', { headers: { cookie } })).status).toBe(200)
+      expect(
+        await fixture.db.all('SELECT token_hash FROM auth_session WHERE token_hash = ?', [
+          await sha256Hex(expiredToken),
+        ]),
+      ).toHaveLength(1)
+      expect((await post(app, '/api/auth/login', { password: 'wrong-password' })).status).toBe(401)
+      expect(
+        await fixture.db.all('SELECT token_hash FROM auth_session WHERE token_hash = ?', [
+          await sha256Hex(expiredToken),
+        ]),
+      ).toHaveLength(1)
+      const login = await post(app, '/api/auth/login', { password: PASSWORD })
+      expect(login.status).toBe(200)
+      expect(
+        await fixture.db.all('SELECT token_hash FROM auth_session WHERE token_hash = ?', [
+          await sha256Hex(expiredToken),
+        ]),
+      ).toHaveLength(0)
       expect((await app.request('/api/domains', { headers: { cookie } })).status).toBe(200)
     })
   })

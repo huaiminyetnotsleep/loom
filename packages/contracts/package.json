@@ -2,6 +2,10 @@
   "name": "@loom/contracts",
   "private": true,
   "type": "module",
+  "exports": {
+    "./domains": "./src/domains.ts",
+    "./auth": "./src/auth.ts"
+  },
   "dependencies": {
     "zod": "^4.0.0"
   }

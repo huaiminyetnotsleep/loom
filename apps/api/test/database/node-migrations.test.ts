@@ -1,7 +1,11 @@
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { domains } from '@loom/database/domains'
+import { applyMigrations } from '@loom/database/node-migrations'
 import { expect, it } from 'vitest'
-import { applyMigrations } from '../../../../packages/database/src/node-migrations.js'
+import { sqliteFixture, type Fixture } from '../helpers/database.js'
 
 const load = (name: string) => ({
   name,
@@ -12,6 +16,45 @@ const load = (name: string) => ({
 })
 const first = load('0001_domains.sql')
 const second = load('0002_notes.sql')
+
+it('preserves migrations and domain data after reopening a SQLite file', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'loom-sqlite-test-'))
+  const path = join(directory, 'domains.sqlite')
+  let fixture: Fixture | undefined
+  try {
+    const sqlite = new DatabaseSync(path)
+    try {
+      applyMigrations(sqlite, [first, second])
+    } finally {
+      sqlite.close()
+    }
+    fixture = await sqliteFixture(path)
+    const repo = domains(fixture.db)
+    await repo.create({ name: 'persist.example', expires_on: '2030-01-01', notes: null })
+    await repo.update(1, 'updated.example', '2031-01-01', 'persisted')
+    await fixture.close()
+    fixture = undefined
+    fixture = await sqliteFixture(path)
+    expect(await domains(fixture.db).get(1)).toEqual({
+      id: 1,
+      name: 'updated.example',
+      expires_on: '2031-01-01',
+      notes: 'persisted',
+    })
+    expect(await fixture.db.all('SELECT name FROM loom_migrations ORDER BY name')).toEqual([
+      { name: '0001_domains.sql' },
+      { name: '0002_notes.sql' },
+    ])
+    await domains(fixture.db).delete(1)
+    await fixture.close()
+    fixture = undefined
+    fixture = await sqliteFixture(path)
+    expect(await domains(fixture.db).get(1)).toBeNull()
+  } finally {
+    await fixture?.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
 
 it('records migrations, upgrades existing data, detects drift, and is repeatable', () => {
   const db = new DatabaseSync(':memory:')

@@ -1,5 +1,11 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "jsx": "react-jsx", "noUncheckedSideEffectImports": true },
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "noUncheckedSideEffectImports": true,
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
   "include": ["src", "vite.config.ts"]
 }

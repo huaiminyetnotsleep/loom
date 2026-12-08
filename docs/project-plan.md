@@ -13,61 +13,220 @@ Loom 是规划中的域名管理平台，参考同级 `domains-manage` 项目的
 
 - Loom Git 仓库和 `main` 分支已初始化，已有远程仓库和初始提交。
 - README 和 `.gitignore` 已编写；开始新工作前先检查 Git 状态，保留现有未提交修改。
-- 目前没有应用骨架、业务功能、数据库、部署配置或 CI。Cloudflare 和 Docker 的实际兼容性均未验证。
+- 已完成最小骨架、数据库验证、部署验证与基础业务：pnpm workspace、域名 CRUD、单用户密码认证和 React 管理界面；Node SQLite、本地 D1、本地 Workers 与 Docker 均已通过验证，真实 Cloudflare 账户部署尚未实测，CI 尚未配置。导入导出功能暂不实现。
 - 现有 `domains-manage` 使用 Next.js 和 Supabase，可用作需求、界面和业务规则参考；Loom 不需要沿用其架构或复制所有功能。
 
-## 拟议技术方向（待验证）
+## 技术选型
 
-| 层次              | 推荐选型                     | 用途与选择理由                                                                   |
-| ----------------- | ---------------------------- | -------------------------------------------------------------------------------- |
-| 语言              | TypeScript                   | 前后端共享类型，减少跨运行时维护成本。                                           |
-| 前端框架          | React                        | 构建登录后的管理界面，可参考现有项目组件。                                       |
-| 前端构建          | Vite                         | 本地开发及生成可在两端托管的静态资源。                                           |
-| 前端路由          | React Router                 | SPA 页面路由。                                                                   |
-| UI 和样式         | shadcn/ui + Tailwind CSS     | 复用基础组件，保持界面一致。                                                     |
-| 服务端状态        | TanStack Query               | API 请求状态、缓存和刷新。                                                       |
-| 表单              | React Hook Form              | 表单状态管理，配合 Zod 校验。                                                    |
-| 参数校验          | Zod                          | 共享请求和表单契约；服务端仍需独立验证。                                         |
-| 图表              | Recharts                     | 后续仪表盘和统计图表。                                                           |
-| API               | Hono                         | 共享路由和业务，使用独立入口适配 Workers 与 Node.js。                            |
-| 数据访问          | Drizzle ORM（待验证）        | 评估共享 SQLite 模型、查询与迁移的可行性。                                       |
-| Cloudflare 数据库 | D1                           | 通过 Worker binding 访问托管数据库。                                             |
-| Docker 数据库     | SQLite                       | 评估 Node SQLite 驱动，数据库文件放入持久化 volume。                             |
-| Cloudflare 部署   | Workers + Wrangler           | 托管 API 和静态资源，使用 Cron Triggers 调度任务。                               |
-| Docker 部署       | Node.js + Docker Compose     | 运行应用；调度器单独配置，避免多实例重复执行。                                   |
-| 邮件              | HTTP 邮件服务适配器（待选）  | 优先选择两端都能访问的服务；如需 SMTP 须单独验证。                               |
-| 认证              | 待选                         | 根据单用户、多用户和 Passkey 需求验证两端兼容性，不自行实现密码或 Passkey 协议。 |
-| 包管理            | pnpm workspace               | 管理前端、API 与共享包。                                                         |
-| 测试              | Vitest + Playwright          | 单元、集成测试及关键浏览器流程；D1 和 SQLite 共用业务测试。                      |
-| 工程质量          | ESLint + TypeScript 类型检查 | 基础代码规范和静态检查，后续接入 CI。                                            |
+| 层次              | 选型                         | 用途与选择理由                                                                          |
+| ----------------- | ---------------------------- | --------------------------------------------------------------------------------------- |
+| 语言              | TypeScript                   | 前后端共享类型，减少跨运行时维护成本。                                                  |
+| 前端框架          | React                        | 构建登录后的管理界面，可参考现有项目组件。                                              |
+| 前端构建          | Vite                         | 本地开发及生成可在两端托管的静态资源。                                                  |
+| 前端路由          | React Router                 | SPA 页面路由。                                                                          |
+| UI 和样式         | shadcn/ui + Tailwind CSS     | 复用基础组件，保持界面一致。                                                            |
+| 服务端状态        | TanStack Query               | API 请求状态、缓存和刷新。                                                              |
+| 表单              | React Hook Form              | 表单状态管理，配合 Zod 校验。                                                           |
+| 参数校验          | Zod                          | 共享请求和表单契约；服务端仍需独立验证。                                                |
+| 图表              | Recharts                     | 后续仪表盘和统计图表。                                                                  |
+| API               | Hono                         | 共享路由和业务，使用独立入口适配 Workers 与 Node.js。                                   |
+| 数据访问          | 原生 SQL 仓储                | 在 `packages/database` 中按功能提供仓储，D1 与 node:sqlite 共用同一组语句；未采用 ORM。 |
+| Cloudflare 数据库 | D1                           | 通过 Worker binding 访问托管数据库。                                                    |
+| Docker 数据库     | SQLite                       | 评估 Node SQLite 驱动，数据库文件放入持久化 volume。                                    |
+| Cloudflare 部署   | Workers + Wrangler           | 托管 API 和静态资源，使用 Cron Triggers 调度任务。                                      |
+| Docker 部署       | Node.js + Docker Compose     | 运行应用；调度器单独配置，避免多实例重复执行。                                          |
+| 邮件              | HTTP 邮件服务适配器（待选）  | 优先选择两端都能访问的服务；如需 SMTP 须单独验证。                                      |
+| 认证              | 单用户密码 + 服务端会话      | PBKDF2-SHA256、HttpOnly Cookie、8 小时会话、按来源限速；多用户与 Passkey 未实现。       |
+| 包管理            | pnpm workspace               | 管理前端、API 与共享包。                                                                |
+| 测试              | Vitest + Playwright          | 单元、集成测试及关键浏览器流程；D1 和 SQLite 共用业务测试。                             |
+| 工程质量          | ESLint + TypeScript 类型检查 | 基础代码规范和静态检查，后续接入 CI。                                                   |
 
-选型是推荐方向，不是已验证或已安装的依赖。具体版本、Node SQLite 驱动、认证与邮件方案须按实际双端兼容测试确定；不必为未来功能预先创建空模块。
+表中标注为已落地的选型已通过双端验证，明细见各验证文档；图表、邮件和 Cron 调度仍属后续方向，尚未安装或验证。不必为未来功能预先创建空模块。
 
-## 建议结构
+## 项目结构
+
+以下为当前仓库的实际结构。业务规则与平台依赖分离；Node 专用模块不得进入 Worker 路径。
 
 ```text
 Loom/
 ├── apps/
-│   ├── web/                 # 前端
-│   └── api/                 # 共享 Hono API 与平台入口
+│   ├── api/                        # 共享 Hono API 与服务端入口
+│   │   ├── src/
+│   │   │   ├── app.ts              # 组合根：健康检查、挂载模块路由
+│   │   │   ├── modules/            # 按功能拆分的 routes / service
+│   │   │   ├── platform/           # 平台适配：Database 适配器与 Node 运行时
+│   │   │   ├── node.ts             # Node 开发与独立运行入口
+│   │   │   ├── docker.ts           # Docker 运行入口
+│   │   │   └── worker.ts           # Cloudflare Workers 入口
+│   │   ├── test/                   # 冒烟与双端集成测试
+│   │   ├── local/                  # 本地 SQLite 文件（运行时生成，不提交）
+│   │   ├── wrangler.jsonc          # Workers 部署配置
+│   │   ├── wrangler.local.jsonc    # 本地 D1 + 静态资源验证配置
+│   │   ├── tsup.config.ts          # Node 入口打包
+│   │   └── tsup.docker.config.ts   # Docker 入口打包
+│   └── web/                        # React + Vite 前端
+│       ├── src/
+│       │   ├── api/                # API 调用层
+│       │   ├── components/         # ui 基础组件与业务组件
+│       │   ├── pages/              # 页面
+│       │   ├── routes/             # 路由表与路径常量
+│       │   ├── stores/             # Zustand 状态
+│       │   ├── lib/                # 工具与共享客户端
+│       │   ├── main.tsx            # 应用引导
+│       │   ├── App.tsx             # 根组件
+│       │   └── style.css           # Tailwind 与主题变量
+│       ├── components.json         # shadcn CLI 配置
+│       └── vite.config.ts
 ├── packages/
-│   ├── contracts/           # 前后端共享校验与契约，不含服务端密钥
-│   └── database/            # 数据模型、迁移与平台连接
-├── deploy/
-│   ├── cloudflare/          # Workers / D1 配置
-│   └── docker/              # Docker 配置
-├── docs/
-└── tests/
+│   ├── contracts/                  # 前后端共享契约
+│   └── database/                   # SQL 仓储与迁移
+├── deploy/docker/                  # Dockerfile 与 Compose
+├── docs/                           # 设计与验证文档
+├── .vscode/                        # 编辑器共享设置
+├── CLAUDE.md                       # 项目协作规范
+├── README.md
+├── package.json                    # 根脚本与共享开发依赖
+├── pnpm-workspace.yaml
+├── pnpm-lock.yaml
+├── tsconfig.base.json
+├── eslint.config.js
+├── .prettierrc.json / .prettierignore
+├── .npmrc
+├── .gitignore / .dockerignore
+└── .claude/launch.json             # 本机预览配置（已忽略）
 ```
 
-目录只是方向。业务规则与平台依赖分离；Node SQLite 原生驱动不能被意外打包到 Worker。D1 的批量事务与本地 SQLite 的交互式事务不能假定等价。
+### 根目录
+
+| 文件                      | 作用                                                                               |
+| ------------------------- | ---------------------------------------------------------------------------------- |
+| `package.json`            | 根清单与脚本：dev:web、dev:api、dev:worker、build、typecheck、lint、format、test。 |
+| `pnpm-workspace.yaml`     | 工作区范围：`apps/*`、`packages/*`。                                               |
+| `pnpm-lock.yaml`          | 依赖锁定；Docker 构建使用冻结锁文件。                                              |
+| `tsconfig.base.json`      | 各包继承的严格 TypeScript 编译选项。                                               |
+| `eslint.config.js`        | ESLint 9 扁平配置，忽略 `dist`、`node_modules`、`.wrangler`。                      |
+| `.prettierrc.json`        | 统一格式规则。                                                                     |
+| `.prettierignore`         | 格式化忽略范围。                                                                   |
+| `.npmrc`                  | `engine-strict=true`，强制 Node 版本要求。                                         |
+| `.gitignore`              | 忽略依赖、构建产物、本地数据库、密钥和 Wrangler 本地状态。                         |
+| `.dockerignore`           | 缩小 Docker 构建上下文。                                                           |
+| `CLAUDE.md`               | 项目协作规范：分层约定、迁移单语句约定、验证与提交要求。                           |
+| `README.md`               | 快速开始、常用命令与当前项目状态。                                                 |
+| `.vscode/extensions.json` | 推荐的编辑器扩展。                                                                 |
+| `.vscode/settings.json`   | 保存时格式化等共享设置。                                                           |
+| `.claude/launch.json`     | 本机浏览器预览启动配置，已被忽略，不进入仓库。                                     |
+
+### apps/api —— 服务端
+
+| 路径                                    | 作用                                                                                   |
+| --------------------------------------- | -------------------------------------------------------------------------------------- |
+| `src/app.ts`                            | 组合根：健康检查、挂载认证与域名路由、`/api/*` 404 兜底；不实现业务逻辑。              |
+| `src/modules/auth/routes.ts`            | 认证 HTTP 层：读取 Cookie、映射状态码，并导出 `requireAuth` 守卫。                     |
+| `src/modules/auth/service.ts`           | 认证业务：首次设置密码、登录、原子限速预扣、会话创建/校验/撤销。                       |
+| `src/modules/domains/routes.ts`         | 域名 HTTP 层：注册路由、内置认证守卫，把服务错误映射为状态码与 `details`。             |
+| `src/modules/domains/service.ts`        | 域名业务：Zod 校验、名称查重、按到期日期推导状态。                                     |
+| `src/platform/adapters.ts`              | 把 `node:sqlite` 与 D1 binding 适配为共享仓储使用的 `Database`，生产与测试同源。       |
+| `src/platform/node-runtime.ts`          | Node 运行时：打开 SQLite、执行迁移、组装平台选项、启动 HTTP 服务并可选托管前端。       |
+| `src/node.ts`                           | Node 开发入口：配置数据库路径与端口，委托 `platform` 打开数据库并启动服务。            |
+| `src/docker.ts`                         | Docker 入口：SQLite 固定在 `/data`，由 Node 托管 `/app/web` 下的前端静态资源。         |
+| `src/worker.ts`                         | Workers 入口：按请求用 D1 适配器创建应用，按协议决定 Cookie 安全标志；不缓存首个请求。 |
+| `test/helpers/database.ts`              | 共享测试夹具：SQLite/D1 适配、迁移执行、Miniflare 构造与 HTTP 请求辅助。               |
+| `test/database/compat.test.ts`          | 数据库级唯一、非空与 CHECK 约束在 SQLite 与本地 D1 上的一致性。                        |
+| `test/database/api.test.ts`             | 经 HTTP 的双端域名 CRUD、健康检查、404 与状态推导。                                    |
+| `test/database/auth.test.ts`            | 双端认证：初始化、登录、会话撤销、并发限速、8 小时过期。                               |
+| `test/database/node-migrations.test.ts` | Node 迁移执行器：记录、漂移检测、重复执行、持久化与失败回滚。                          |
+| `test/database/worker.test.ts`          | 在真实本地 Worker + D1 binding 中运行共享仓储。                                        |
+| `tsup.config.ts`                        | 打包 Node 入口；`noExternal` 保证 workspace 源码被打进产物。                           |
+| `tsup.docker.config.ts`                 | 打包 Docker 入口，复用同一 `noExternal` 列表。                                         |
+| `wrangler.jsonc`                        | Workers 部署配置（入口、兼容日期）；生产 D1 绑定需在真实账户补充。                     |
+| `wrangler.local.jsonc`                  | 本地验证：D1 binding、前端静态资源、SPA 回退与 `/api/*` 优先。                         |
+| `package.json`                          | API 包脚本（dev:node、dev:worker、build、test）与依赖。                                |
+| `tsconfig.json`                         | API 包类型检查配置，继承根基础配置。                                                   |
+| `local/loom.sqlite`                     | 本地开发数据库，运行时生成，已被忽略。                                                 |
+
+### apps/web —— 前端
+
+| 路径                                          | 作用                                                                             |
+| --------------------------------------------- | -------------------------------------------------------------------------------- |
+| `index.html`                                  | Vite HTML 入口，挂载 `#root`。                                                   |
+| `src/main.tsx`                                | 应用引导：注册 401 处理、启动时拉取认证状态、挂载 QueryClient 与 Router。        |
+| `src/App.tsx`                                 | 根组件，仅渲染路由。                                                             |
+| `src/style.css`                               | Tailwind v4 引入与 shadcn 明暗主题变量。                                         |
+| `src/vite-env.d.ts`                           | Vite 客户端类型引用。                                                            |
+| `src/api/client.ts`                           | `fetch` 封装：JSON 处理、`ApiError`、401 统一登出、`authExempt` 跳过凭据类请求。 |
+| `src/api/auth.ts`                             | 认证请求函数：`authState`、`setupAuth`、`login`、`logout`。                      |
+| `src/api/domains.ts`                          | 域名请求函数与 `domainsQueryKey`。                                               |
+| `src/api/index.ts`                            | API 模块汇总导出（client、domains）。                                            |
+| `src/components/ui/*.tsx`                     | shadcn/ui 基础组件（badge、button、card、input、label、table），只放通用样式。   |
+| `src/components/auth/AuthForm.tsx`            | 登录与首次设置密码共用表单。                                                     |
+| `src/components/domains/DomainCreateForm.tsx` | 新建域名表单与提交反馈。                                                         |
+| `src/components/domains/DomainTable.tsx`      | 域名表格与删除操作。                                                             |
+| `src/components/domains/StatusBadge.tsx`      | 到期状态徽标（正常/即将到期/已过期）。                                           |
+| `src/components/layout/PageHeader.tsx`        | 页面标题、说明与右侧操作区。                                                     |
+| `src/pages/LoginPage.tsx`                     | 登录/初始化页面容器。                                                            |
+| `src/pages/DomainsPage.tsx`                   | 域名管理主页：列表、新建、登出。                                                 |
+| `src/routes/index.tsx`                        | 路由表与 `RequireAuth` 门控。                                                    |
+| `src/routes/paths.ts`                         | 路由路径常量。                                                                   |
+| `src/stores/auth.ts`                          | Zustand 认证状态与动作（refresh/login/setup/logout/expire）。                    |
+| `src/stores/auth.test.ts`                     | 认证 store 单元测试。                                                            |
+| `src/lib/api-errors.ts`                       | 将 `ApiError` 映射为用户可读文案。                                               |
+| `src/lib/query-client.ts`                     | 共享 TanStack QueryClient。                                                      |
+| `src/lib/utils.ts`                            | shadcn 的 `cn` 类名合并工具。                                                    |
+| `components.json`                             | shadcn CLI 配置（radix-nova、别名、CSS 变量）。                                  |
+| `vite.config.ts`                              | React/Tailwind 插件、`@` 别名与 `/api` 开发代理。                                |
+| `tsconfig.json`                               | Web 包类型检查配置。                                                             |
+| `package.json`                                | Web 包脚本与依赖。                                                               |
+
+### packages/contracts —— 共享契约
+
+| 路径             | 作用                                                                     |
+| ---------------- | ------------------------------------------------------------------------ |
+| `src/domains.ts` | 域名创建/更新 schema、记录与 DTO 类型、状态推导和日期工具。              |
+| `src/auth.ts`    | 密码哈希参数、会话时长与 Cookie 格式、`AuthState` 等共享认证契约。       |
+| `package.json`   | 子路径导出（`./domains`、`./auth`），避免 barrel 把无关模块带入 Worker。 |
+
+### packages/database —— 数据访问
+
+| 路径                                     | 作用                                                           |
+| ---------------------------------------- | -------------------------------------------------------------- |
+| `migrations/0001_domains.sql`            | 域名表：唯一名称与到期日期约束。                               |
+| `migrations/0002_notes.sql`              | 为域名表增加备注列。                                           |
+| `migrations/0003_app_user.sql`           | 单用户密码凭据（盐、哈希、迭代次数）。                         |
+| `migrations/0004_auth_session.sql`       | 服务端会话：令牌哈希与过期时间。                               |
+| `migrations/0005_login_attempt.sql`      | 旧版单行限速表，已废弃；由 `0007` 删除。                       |
+| `migrations/0006_login_rate_limit.sql`   | 按来源分桶的登录限速表。                                       |
+| `migrations/0007_drop_login_attempt.sql` | 删除废弃的 `login_attempt` 表。                                |
+| `src/domains.ts`                         | `Database` 最小 SQL 接口与域名仓储（CRUD、按名称查询、计数）。 |
+| `src/auth.ts`                            | 认证仓储：用户凭据、会话查询/删除、限速原子预扣。              |
+| `src/node-migrations.ts`                 | Node 迁移执行器：校验和记录、漂移检测、单事务回滚。            |
+| `package.json`                           | 子路径导出与依赖声明。                                         |
+
+### deploy/docker —— 容器部署
+
+| 路径           | 作用                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------- |
+| `Dockerfile`   | 两阶段构建：安装依赖并打包前端与 Docker 服务端；运行阶段非 root，数据库位于 `/data`。 |
+| `compose.yaml` | 本地编排：仅绑定 `127.0.0.1:13001`，命名 volume 持久化 `/data`。                      |
+
+### docs —— 文档
+
+| 路径                       | 作用                                                   |
+| -------------------------- | ------------------------------------------------------ |
+| `project-plan.md`          | 项目目标、当前状态、技术方向、结构与里程碑（本文件）。 |
+| `database-schema.md`       | 表结构、字段含义与状态推导。                           |
+| `database-migrations.md`   | 迁移策略：单语句约定、双端执行方式与废弃说明。         |
+| `database-validation.md`   | 数据库验证的结论与两端差异记录。                       |
+| `deployment-validation.md` | Docker 与本地 Workers 的验证记录和限制。               |
+| `login-flow.md`            | 登录流程图（Mermaid）与安全边界。                      |
+
+运行时生成、不进入仓库的内容：`*.sqlite` 本地数据库、`dist/` 构建产物、`.wrangler/` 本地状态。
 
 ## 开发里程碑
 
 1. **最小骨架**：搭建 workspace、React 前端、Hono API、Node 和 Workers 入口，先用健康检查验证，不做业务；设置类型检查、lint、测试和构建。
 2. **数据库验证**：以独立测试数据完成 D1 和本地 SQLite 域名 CRUD、约束、迁移及同一组集成测试，明确驱动加载与事务差异。
 3. **部署验证**：Docker 镜像和 SQLite volume 持久化；Workers 静态资源、API、D1 binding 与真实测试环境验证。创建云资源或产生费用前先确认。
-4. **基础业务**：确认数据模型及认证策略，逐步实现域名管理和导入导出；服务端重新校验所有输入。状态从到期日期推导。
+4. **基础业务**：确认数据模型及认证策略，逐步实现域名管理；服务端重新校验所有输入。状态从到期日期推导。
 5. **后续功能**：根据优先级补充 DNS、账号、仪表盘、Passkey、到期巡检和通知。
 6. **发布运维**：基础 CI、安装升级、备份恢复和部署说明；数据库迁移与应用回滚分别规划。
 

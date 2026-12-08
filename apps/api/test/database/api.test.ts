@@ -1,115 +1,16 @@
-import { readFileSync } from 'node:fs'
-import { DatabaseSync } from 'node:sqlite'
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { afterEach, describe, expect, it } from 'vitest'
-import {
-  EXPORT_VERSION,
-  addDays,
-  todayUtc,
-  type DomainExportPayload,
-} from '../../../../packages/contracts/src/domains.js'
-import type { Database, SqlValue } from '../../../../packages/database/src/domains.js'
+import { addDays, todayUtc } from '@loom/contracts/domains'
 import { createApp } from '../../src/app.js'
-
-const migrations = [
-  '0001_domains.sql',
-  '0002_notes.sql',
-  '0003_app_user.sql',
-  '0004_auth_session.sql',
-  '0005_login_attempt.sql',
-].map((name) => ({
-  name,
-  sql: readFileSync(
-    new URL(`../../../../packages/database/migrations/${name}`, import.meta.url),
-    'utf8',
-  ),
-}))
-
-type Fixture = { db: Database; close: () => Promise<void> }
-
-async function sqliteFixture(): Promise<Fixture> {
-  const sqlite = new DatabaseSync(':memory:')
-  sqlite.exec('PRAGMA foreign_keys = ON')
-  return {
-    db: {
-      async run(sql, parameters = []) {
-        const result = sqlite.prepare(sql).run(...parameters)
-        return { lastRowId: Number(result.lastInsertRowid) }
-      },
-      async all<T>(sql: string, parameters: SqlValue[] = []) {
-        return sqlite.prepare(sql).all(...parameters) as T[]
-      },
-    },
-    async close() {
-      sqlite.close()
-    },
-  }
-}
-
-async function d1Fixture(): Promise<Fixture> {
-  const mf = new Miniflare(
-    convertV4MiniflareOptions({
-      modules: true,
-      script: 'export default { fetch() { return new Response("ok") } }',
-      compatibilityDate: '2025-04-01',
-      d1Databases: ['DB'],
-      cf: false,
-    }),
-  )
-  try {
-    const d1 = await mf.getD1Database('DB')
-    return {
-      db: {
-        async run(sql, parameters = []) {
-          const { meta } = await d1
-            .prepare(sql)
-            .bind(...parameters)
-            .run()
-          return { lastRowId: meta?.last_row_id ?? null }
-        },
-        async all<T>(sql: string, parameters: SqlValue[] = []) {
-          return (
-            await d1
-              .prepare(sql)
-              .bind(...parameters)
-              .all<T>()
-          ).results
-        },
-      },
-      async close() {
-        await mf.dispose()
-      },
-    }
-  } catch (error) {
-    await mf.dispose()
-    throw error
-  }
-}
+import {
+  applyFixtureMigrations,
+  d1Fixture,
+  post,
+  send,
+  sqliteFixture,
+  type Fixture,
+} from '../helpers/database.js'
 
 const today = todayUtc()
-
-const post = (app: ReturnType<typeof createApp>, path: string, body: unknown, cookie?: string) =>
-  app.request(path, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
-    body: JSON.stringify(body),
-  })
-
-const send = (
-  app: ReturnType<typeof createApp>,
-  path: string,
-  init: { method?: string; body?: unknown } = {},
-  cookie?: string,
-) =>
-  app.request(path, {
-    method: init.method,
-    headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
-  })
-
-const applyFixtureMigrations = async (db: Database) => {
-  for (const migration of migrations) await db.run(migration.sql)
-}
 
 const setupApp = async (createFixture: () => Promise<Fixture>) => {
   const fixture = await createFixture()
@@ -132,6 +33,20 @@ for (const [name, createFixture] of [
     afterEach(async () => {
       await fixture?.close()
       fixture = undefined
+    })
+
+    it('reports database health and returns JSON for unknown API routes', async () => {
+      fixture = await createFixture()
+      await applyFixtureMigrations(fixture.db)
+      const app = createApp({ db: fixture.db, secureCookies: false })
+
+      const health = await app.request('/api/health')
+      expect(health.status).toBe(200)
+      expect(await health.json()).toEqual({ status: 'ok', database: 'ok' })
+
+      const missing = await app.request('/api/not-found')
+      expect(missing.status).toBe(404)
+      expect(await missing.json()).toEqual({ error: 'not_found' })
     })
 
     it('creates, reads, updates and deletes domains through the API', async () => {
@@ -246,65 +161,6 @@ for (const [name, createFixture] of [
         'soon.example': 'expiring_soon',
         'active.example': 'active',
       })
-    })
-
-    it('exports and imports domains', async () => {
-      const setup = await setupApp(createFixture)
-      fixture = setup.fixture
-      const { app, cookie } = setup
-
-      await post(
-        app,
-        '/api/domains',
-        { name: 'existing.example', expires_on: '2030-01-01', notes: 'keep' },
-        cookie,
-      )
-
-      const exported = await send(app, '/api/domains/export', {}, cookie)
-      expect(exported.status).toBe(200)
-      const exportBody = (await exported.json()) as DomainExportPayload
-      expect(exportBody.version).toBe(EXPORT_VERSION)
-      expect(exportBody.domains).toHaveLength(1)
-
-      const rejectedImport = await post(
-        app,
-        '/api/domains/import',
-        {
-          domains: [
-            { name: 'new.example', expires_on: '2032-03-04' },
-            { name: 'existing.example', expires_on: '2033-05-06' },
-            { name: 'bad name', expires_on: '2030-01-01' },
-          ],
-        },
-        cookie,
-      )
-      expect(rejectedImport.status).toBe(400)
-      const beforeImport = await send(app, '/api/domains', {}, cookie)
-      expect(((await beforeImport.json()) as { domains: unknown[] }).domains).toHaveLength(1)
-
-      const imported = await post(
-        app,
-        '/api/domains/import',
-        {
-          domains: [
-            { name: 'new.example', expires_on: '2032-03-04' },
-            { name: 'existing.example', expires_on: '2033-05-06' },
-          ],
-        },
-        cookie,
-      )
-      expect(imported.status).toBe(200)
-      expect(await imported.json()).toEqual({ imported: 1, updated: 1 })
-
-      const rows = (await (await send(app, '/api/domains', {}, cookie)).json()) as {
-        domains: { name: string; expires_on: string; notes: string | null }[]
-      }
-      expect(rows.domains.find((domain) => domain.name === 'new.example')?.expires_on).toBe(
-        '2032-03-04',
-      )
-      const existing = rows.domains.find((domain) => domain.name === 'existing.example')
-      expect(existing?.expires_on).toBe('2033-05-06')
-      expect(existing?.notes).toBe('keep')
     })
   })
 }

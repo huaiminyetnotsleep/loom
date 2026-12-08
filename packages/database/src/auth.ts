@@ -1,35 +1,29 @@
 import type { SqlValue } from './domains.js'
 
-// Shared SQL surface reused by the auth repository.
+/**
+ * 认证仓储使用的最小 SQL 接口。跨平台事务语义不同，当前所有写操作都设计为
+ * 单条语句，不依赖事务。
+ */
 export interface AuthDatabase {
   run(sql: string, parameters?: SqlValue[]): Promise<unknown>
   all<T>(sql: string, parameters?: SqlValue[]): Promise<T[]>
-  // Executes every statement atomically; rolls back all of them if any fails.
-  transaction?<T>(work: () => Promise<T>): Promise<T>
 }
 
+/** `app_user` 表唯一一行的密码凭据。所有值均为十六进制字符串/整数，不含明文密码。 */
 export interface UserRow {
   password_salt: string
   password_hash: string
   password_iterations: number
 }
 
-export interface SessionRow {
-  token_hash: string
-  expires_at: string
-}
-
-export interface LoginAttemptRow {
-  failure_count: number
-  window_started_at: string
-}
-
-export const LOGIN_MAX_FAILURES = 5
+/** 每个来源在一个窗口内允许的登录尝试次数（包括成功尝试）。 */
+export const LOGIN_MAX_ATTEMPTS = 5
+/** 登录限速窗口长度（毫秒）。 */
 export const LOGIN_WINDOW_MS = 15 * 60 * 1000
-export const LOGIN_KEY = 1
 
 export function auth(db: AuthDatabase) {
   return {
+    /** 读取管理员密码凭据；未初始化时返回 null。 */
     async getUser(): Promise<UserRow | null> {
       return (
         (
@@ -40,6 +34,7 @@ export function auth(db: AuthDatabase) {
       )
     },
 
+    /** 写入管理员凭据（仅初始化时调用一次，表约束保证单行）。 */
     async setUser(user: UserRow, now: string): Promise<void> {
       await db.run(
         'INSERT INTO app_user (id, password_salt, password_hash, password_iterations, created_at) VALUES (1, ?, ?, ?, ?)',
@@ -47,47 +42,7 @@ export function auth(db: AuthDatabase) {
       )
     },
 
-    // Returns true when the caller is currently locked out.
-    async isLockedOut(now: Date): Promise<boolean> {
-      const row = (
-        await db.all<LoginAttemptRow>(
-          'SELECT failure_count, window_started_at FROM login_attempt WHERE id = ?',
-          [LOGIN_KEY],
-        )
-      )[0]
-      if (!row) return false
-      const windowAge = now.getTime() - new Date(row.window_started_at).getTime()
-      return row.failure_count >= LOGIN_MAX_FAILURES && windowAge < LOGIN_WINDOW_MS
-    },
-
-    async recordLoginFailure(now: Date): Promise<void> {
-      const iso = now.toISOString()
-      const row = (
-        await db.all<LoginAttemptRow>(
-          'SELECT failure_count, window_started_at FROM login_attempt WHERE id = ?',
-          [LOGIN_KEY],
-        )
-      )[0]
-      const expired =
-        !row || now.getTime() - new Date(row.window_started_at).getTime() >= LOGIN_WINDOW_MS
-      const nextCount = expired ? 1 : row.failure_count + 1
-      if (row) {
-        await db.run(
-          'UPDATE login_attempt SET failure_count = ?, window_started_at = ? WHERE id = ?',
-          [nextCount, expired ? iso : row.window_started_at, LOGIN_KEY],
-        )
-      } else {
-        await db.run(
-          'INSERT INTO login_attempt (id, failure_count, window_started_at) VALUES (?, ?, ?)',
-          [LOGIN_KEY, nextCount, iso],
-        )
-      }
-    },
-
-    async clearLoginFailures(): Promise<void> {
-      await db.run('DELETE FROM login_attempt WHERE id = ?', [LOGIN_KEY])
-    },
-
+    /** 新建会话，入参为令牌的 SHA-256 哈希。 */
     async createSession(tokenHash: string, expiresAt: string): Promise<void> {
       await db.run('INSERT INTO auth_session (token_hash, expires_at) VALUES (?, ?)', [
         tokenHash,
@@ -95,9 +50,13 @@ export function auth(db: AuthDatabase) {
       ])
     },
 
-    async findSession(tokenHash: string, now: string): Promise<boolean> {
-      // Expired rows are pruned opportunistically so the table cannot grow without bound.
+    /** 清理已过期的会话；不会影响验证时对过期时间的检查。 */
+    async deleteExpiredSessions(now: string): Promise<void> {
       await db.run('DELETE FROM auth_session WHERE expires_at <= ?', [now])
+    },
+
+    /** 校验会话是否有效，不在请求路径执行清理写入。 */
+    async findSession(tokenHash: string, now: string): Promise<boolean> {
       const rows = await db.all(
         'SELECT token_hash FROM auth_session WHERE token_hash = ? AND expires_at > ?',
         [tokenHash, now],
@@ -105,12 +64,25 @@ export function auth(db: AuthDatabase) {
       return rows.length > 0
     },
 
-    async deleteSession(tokenHash: string): Promise<void> {
-      await db.run('DELETE FROM auth_session WHERE token_hash = ?', [tokenHash])
+    /** 在验证密码前原子预留一次尝试；固定窗口满额时返回 false。 */
+    async consumeLoginAttempt(source: string, now: Date): Promise<boolean> {
+      const started = new Date(now.getTime() - LOGIN_WINDOW_MS).toISOString()
+      const rows = await db.all<{ attempts: number }>(
+        `INSERT INTO login_rate_limit (source_key, attempts, window_started_at)
+         VALUES (?, 1, ?)
+         ON CONFLICT(source_key) DO UPDATE SET
+           attempts = CASE WHEN window_started_at <= ? THEN 1 ELSE attempts + 1 END,
+           window_started_at = CASE WHEN window_started_at <= ? THEN excluded.window_started_at ELSE window_started_at END
+         WHERE window_started_at <= ? OR attempts < ?
+         RETURNING attempts`,
+        [source, now.toISOString(), started, started, started, LOGIN_MAX_ATTEMPTS],
+      )
+      return rows.length === 1
     },
 
-    async deleteAllSessions(): Promise<void> {
-      await db.run('DELETE FROM auth_session')
+    /** 删除指定会话（登出）。 */
+    async deleteSession(tokenHash: string): Promise<void> {
+      await db.run('DELETE FROM auth_session WHERE token_hash = ?', [tokenHash])
     },
   }
 }

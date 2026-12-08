@@ -1,0 +1,52 @@
+# 数据库表设计
+
+数据表由共享迁移（[migrations](../packages/database/migrations)）定义，Node SQLite 与 Cloudflare D1 使用同一套表结构。本文档记录每张表的用途与字段约束；迁移执行策略见[数据库迁移设计](database-migrations.md)。
+
+## domains — 域名
+
+| 字段       | 类型    | 约束                                      | 说明                                                       |
+| ---------- | ------- | ----------------------------------------- | ---------------------------------------------------------- |
+| id         | INTEGER | PRIMARY KEY（自增）                       | 主键                                                       |
+| name       | TEXT    | NOT NULL UNIQUE，`length(trim(name)) > 0` | 规范化域名（小写、去空格）；规范化由服务端契约强制         |
+| expires_on | TEXT    | NOT NULL，长度必须为 10                   | 到期日期 `YYYY-MM-DD`；格式与真实日期由服务端 Zod 契约校验 |
+| notes      | TEXT    | 可空                                      | 备注（迁移 0002 追加）                                     |
+
+设计要点：
+
+- 状态（正常/即将到期/已过期）不入库，始终由 `expires_on` 与服务器当前 UTC 日期实时推导（[packages/contracts/src/domains.ts](../packages/contracts/src/domains.ts)）。
+- 名称唯一性由数据库 UNIQUE 约束兜底；API 层先查后插并返回 409。
+
+## app_user — 管理员凭据（单行）
+
+| 字段                | 类型         | 约束                        | 说明                                       |
+| ------------------- | ------------ | --------------------------- | ------------------------------------------ |
+| id                  | INTEGER      | PRIMARY KEY，CHECK `id = 1` | 固定单行，强制单用户                       |
+| password_salt       | TEXT         | NOT NULL                    | PBKDF2 盐（十六进制，16 字节）             |
+| password_hash       | TEXT         | NOT NULL                    | PBKDF2-SHA256 派生哈希（256 位，十六进制） |
+| password_iterations | TEXT→INTEGER | NOT NULL                    | 迭代次数（当前 310,000）                   |
+| created_at          | TEXT         | NOT NULL                    | ISO 时间戳                                 |
+
+不存储明文密码；登录时用相同盐与迭代次数重新派生并恒定时间比较。
+
+## auth_session — 会话
+
+| 字段       | 类型 | 约束        | 说明                                                                      |
+| ---------- | ---- | ----------- | ------------------------------------------------------------------------- |
+| token_hash | TEXT | PRIMARY KEY | 会话令牌的 SHA-256 哈希；令牌原文（32 字节随机数）只在 HttpOnly Cookie 中 |
+| expires_at | TEXT | NOT NULL    | ISO 时间戳；新会话有效期为 8 小时                                         |
+
+会话校验只查询未过期记录；成功登录时清理已过期行。如果长期没有成功登录，过期记录会暂时保留，但不能用于认证。
+
+## login_rate_limit — 登录尝试限速
+
+按可信来源键保存固定窗口内的尝试次数与窗口起点。验证密码前通过单条原子 SQL 预留额度，成功和失败的尝试都计数；窗口为 15 分钟、每来源 5 次。Node 直连使用连接地址，Worker 使用 Cloudflare 覆盖的 `CF-Connecting-IP`；无法识别可信来源时使用共享保守桶（例如本地 `wrangler dev` 或未配置可信代理的反向代理），此时不同客户端无法保证互不影响。旧的单行 `login_attempt` 表已由迁移 `0007` 删除。
+
+## loom_migrations / d1_migrations — 迁移历史
+
+- `loom_migrations`：Node 侧执行器使用（`name` + SHA-256 `checksum`），由 [node-migrations.ts](../packages/database/src/node-migrations.ts) 创建。
+- `d1_migrations`：Wrangler 对 D1 执行迁移时使用，结构与 Node 侧不同，两者**不共享历史**。
+
+## 跨平台差异提醒
+
+- 两侧表结构来自同一组迁移文件，但 D1 与 SQLite 的事务语义不同：D1 依赖 `batch` 的原子性，Node 用显式事务，不能假设等价（实测结论见[数据库兼容性验证](database-validation.md)）。
+- 生产驱动尚未确定；`better-sqlite3` 未验证，当前 Node 使用内置 `node:sqlite`。
