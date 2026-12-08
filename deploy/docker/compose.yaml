@@ -1,0 +1,12 @@
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    ports:
+      - '127.0.0.1:13001:3000'
+    volumes:
+      - loom-validation-data:/data
+
+volumes:
+  loom-validation-data:
