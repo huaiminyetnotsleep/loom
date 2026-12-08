@@ -5,12 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { applyMigrations } from '../../../../packages/database/src/node-migrations.js'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { afterEach, describe, expect, it } from 'vitest'
-import {
-  domains,
-  type Database,
-  type Domain,
-  type SqlValue,
-} from '../../../../packages/database/src/domains.js'
+import { domains, type Database, type SqlValue } from '../../../../packages/database/src/domains.js'
 
 const migration = (name: string) =>
   readFileSync(new URL(`../../../../packages/database/migrations/${name}`, import.meta.url), 'utf8')
@@ -25,7 +20,8 @@ async function sqliteFixture(path = ':memory:'): Promise<Fixture> {
   return {
     db: {
       async run(sql, parameters = []) {
-        sqlite.prepare(sql).run(...parameters)
+        const result = sqlite.prepare(sql).run(...parameters)
+        return { lastRowId: Number(result.lastInsertRowid) }
       },
       async all<T>(sql: string, parameters: SqlValue[] = []) {
         return sqlite.prepare(sql).all(...parameters) as T[]
@@ -52,10 +48,11 @@ async function d1Fixture(): Promise<Fixture> {
     return {
       db: {
         async run(sql, parameters = []) {
-          await d1
+          const { meta } = await d1
             .prepare(sql)
             .bind(...parameters)
             .run()
+          return { lastRowId: meta?.last_row_id ?? null }
         },
         async all<T>(sql: string, parameters: SqlValue[] = []) {
           const result = await d1
@@ -91,7 +88,7 @@ it('preserves migrations and CRUD changes after reopening a SQLite file', async 
     }
     fixture = await sqliteFixture(path)
     const repo = domains(fixture.db)
-    await repo.create({ id: 1, name: 'persist.example', expires_on: '2030-01-01', notes: null })
+    await repo.create({ name: 'persist.example', expires_on: '2030-01-01', notes: null })
     await repo.update(1, 'updated.example', '2031-01-01', 'persisted')
     await fixture.close()
     fixture = undefined
@@ -152,12 +149,20 @@ for (const [name, createFixture] of [
       await db.run(firstMigration)
       await db.run(secondMigration)
       const repo = domains(db)
-      const domain: Domain = { id: 1, name: 'example.com', expires_on: '2030-01-01', notes: null }
-      await repo.create(domain)
-      expect(await repo.get(1)).toEqual(domain)
+      const created = await repo.create({
+        name: 'example.com',
+        expires_on: '2030-01-01',
+        notes: null,
+      })
+      expect(created).toEqual({ id: 1, name: 'example.com', expires_on: '2030-01-01', notes: null })
+      expect(await repo.get(1)).toEqual(created)
       expect(await repo.get(99)).toBeNull()
-      expect(await repo.list()).toEqual([domain])
-      await expect(repo.create({ ...domain, id: 2 })).rejects.toThrow()
+      expect(await repo.findByName('example.com')).toEqual(created)
+      expect(await repo.count()).toBe(1)
+      expect(await repo.list()).toEqual([created])
+      await expect(
+        repo.create({ name: 'example.com', expires_on: '2030-01-01', notes: null }),
+      ).rejects.toThrow()
       await expect(
         db.run('INSERT INTO domains (id, name, expires_on) VALUES (?, ?, ?)', [
           3,

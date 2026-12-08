@@ -1,29 +1,34 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { serve } from '@hono/node-server'
-import { Hono } from 'hono'
 import { serveStatic } from '@hono/node-server/serve-static'
+import { createApp } from './app.js'
 import { applyMigrations } from '../../../packages/database/src/node-migrations.js'
+import type { Database, SqlValue } from '../../../packages/database/src/domains.js'
 
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite')
 
-const db = new DatabaseSync(process.env.DATABASE_PATH ?? '/data/loom.sqlite')
+const dbPath = process.env.DATABASE_PATH ?? '/data/loom.sqlite'
+const sqlite = new DatabaseSync(dbPath)
+sqlite.exec('PRAGMA foreign_keys = ON')
+
 const migrations = readdirSync('/app/migrations')
   .filter((name) => name.endsWith('.sql'))
   .sort()
   .map((name) => ({ name, sql: readFileSync(join('/app/migrations', name), 'utf8') }))
-applyMigrations(db, migrations)
+applyMigrations(sqlite, migrations)
 
-const app = new Hono()
-app.get('/api/health', (c) => {
-  try {
-    db.prepare('SELECT id FROM domains LIMIT 1').get()
-    return c.json({ status: 'ok', database: 'ok' })
-  } catch {
-    return c.json({ status: 'error', database: 'error' }, 503)
-  }
-})
-app.all('/api/*', (c) => c.notFound())
+const db: Database = {
+  async run(sql, parameters = []): Promise<{ lastRowId: number | null }> {
+    const result = sqlite.prepare(sql).run(...parameters)
+    return { lastRowId: Number(result.lastInsertRowid) }
+  },
+  async all<T>(sql: string, parameters: SqlValue[] = []): Promise<T[]> {
+    return sqlite.prepare(sql).all(...parameters) as T[]
+  },
+}
+
+const app = createApp(db)
 app.get(
   '/*',
   serveStatic({

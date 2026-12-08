@@ -1,26 +1,29 @@
 import type { ExecutionContext } from 'hono'
-import { app } from './app.js'
-import { domains, type Database, type SqlValue } from '../../../packages/database/src/domains.js'
+import { createApp } from './app.js'
+import type { Database, SqlValue } from '../../../packages/database/src/domains.js'
 
 interface D1Statement {
   bind(...values: SqlValue[]): D1Statement
-  run(): Promise<unknown>
+  run(): Promise<{ meta?: { last_row_id?: number } }>
   all<T>(): Promise<{ results: T[] }>
 }
 interface D1Binding {
   prepare(sql: string): D1Statement
 }
 
+let appWithDb: ReturnType<typeof createApp> | undefined
+
 export default {
   async fetch(request: Request, env: { DB?: D1Binding }, context: ExecutionContext) {
-    if (new URL(request.url).pathname === '/api/health' && env.DB) {
-      const binding = env.DB
-      const db: Database = {
-        async run(sql, parameters = []) {
-          await binding
+    const binding = env.DB
+    if (binding) {
+      appWithDb ??= createApp({
+        async run(sql: string, parameters: SqlValue[] = []) {
+          const { meta } = await binding
             .prepare(sql)
             .bind(...parameters)
             .run()
+          return { lastRowId: meta?.last_row_id ?? null }
         },
         async all<T>(sql: string, parameters: SqlValue[] = []) {
           return (
@@ -30,14 +33,9 @@ export default {
               .all<T>()
           ).results
         },
-      }
-      try {
-        await domains(db).list()
-        return Response.json({ status: 'ok', database: 'ok' })
-      } catch {
-        return Response.json({ status: 'error', database: 'error' }, { status: 503 })
-      }
+      } satisfies Database)
+      return appWithDb.fetch(request, env, context)
     }
-    return app.fetch(request, env, context)
+    return createApp().fetch(request, env, context)
   },
 }

@@ -13,5 +13,5 @@
 - Node 测试驱动采用 `node:sqlite`，未确定生产驱动；原生 `better-sqlite3` 在当前环境中未生成绑定，尚未验证。本机 Node 24.12 和 22.22 已通过测试；最低支持版本 Node 22.12、Linux 和 Docker 尚未验证。
 - 本地 D1 通过固定的 Miniflare beta 和 Wrangler 本地 CLI 测试，与真实 Cloudflare D1 不完全等价。尚未验证真实 D1、网络与并发、生产数据库持久化或部署。
 - 已分别验证 Node SQLite 显式事务回滚和本地 D1 batch 失败回滚，覆盖 DDL 与 DML；两者接口不同，不能假设交互式事务等价，也没有共享事务接口。
-- 测试表中的日期只检查长度，域名也没有完整格式或大小写规范化校验，不能作为业务校验或最终 schema。实际业务需要服务端验证和独立设计。
-- 本地 workerd 使用实际 Worker 入口和测试 D1 binding，验证健康检查能够读取共享仓储并在表缺失时返回错误；正式部署的 D1 binding、迁移和业务 API 尚未配置。数据库访问实现与 Node 驱动必须继续保持隔离。
+- 迁移中的日期与域名基础校验现在主要在共享契约（`packages/contracts`）中以 Zod 在服务端执行；数据库层仅保留唯一、非空等约束。业务格式校验仍需随需求完善。
+- 实际 API 与本地 Worker 入口已通过共享仓储接入数据库（Node SQLite 与本地 D1）；真实 Cloudflare D1 binding 与生产部署仍未验证。数据库访问实现与 Node 驱动必须继续保持隔离。

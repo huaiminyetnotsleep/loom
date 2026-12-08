@@ -1,8 +1,8 @@
-// Minimal common SQL surface for the isolated compatibility experiment.
+// Minimal common SQL surface for the shared domain repository.
 export type SqlValue = string | number | null
 
 export interface Database {
-  run(sql: string, parameters?: SqlValue[]): Promise<void>
+  run(sql: string, parameters?: SqlValue[]): Promise<{ lastRowId: number | null }>
   all<T>(sql: string, parameters?: SqlValue[]): Promise<T[]>
 }
 
@@ -15,16 +15,24 @@ export interface Domain {
 
 export function domains(db: Database) {
   return {
-    async create(domain: Domain) {
-      await db.run('INSERT INTO domains (id, name, expires_on, notes) VALUES (?, ?, ?, ?)', [
-        domain.id,
-        domain.name,
-        domain.expires_on,
-        domain.notes,
-      ])
+    async create(input: { name: string; expires_on: string; notes: string | null }) {
+      const { lastRowId } = await db.run(
+        'INSERT INTO domains (name, expires_on, notes) VALUES (?, ?, ?)',
+        [input.name, input.expires_on, input.notes],
+      )
+      const created = await this.get(Number(lastRowId))
+      if (!created) throw new Error('Failed to read back created domain')
+      return created
     },
     async get(id: number) {
       return (await db.all<Domain>('SELECT * FROM domains WHERE id = ?', [id]))[0] ?? null
+    },
+    async findByName(name: string) {
+      return (await db.all<Domain>('SELECT * FROM domains WHERE name = ?', [name]))[0] ?? null
+    },
+    async count() {
+      const rows = await db.all<{ n: number }>('SELECT COUNT(*) AS n FROM domains')
+      return rows[0]?.n ?? 0
     },
     async list() {
       return db.all<Domain>('SELECT * FROM domains ORDER BY id')

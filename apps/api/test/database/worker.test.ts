@@ -13,7 +13,7 @@ it('runs shared repository code in a real local Worker with a D1 binding', async
       entry: ['src/worker.ts'],
       format: ['esm'],
       platform: 'neutral',
-      noExternal: ['hono'],
+      noExternal: ['hono', 'zod'],
       outDir: directory,
       silent: true,
     })
