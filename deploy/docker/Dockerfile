@@ -1,6 +1,8 @@
 FROM node:24.12.0-bookworm-slim AS build
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@10.12.1 --activate
+# 构建上下文不含 .git，跳过 husky 钩子安装。
+ENV HUSKY=0
 COPY . .
 RUN pnpm install --frozen-lockfile && pnpm --filter @loom/web build \
     && pnpm --filter @loom/api exec tsup --config tsup.docker.config.ts

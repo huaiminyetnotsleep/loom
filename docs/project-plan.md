@@ -210,14 +210,15 @@ Loom/
 
 ### docs —— 文档
 
-| 路径                       | 作用                                                   |
-| -------------------------- | ------------------------------------------------------ |
-| `project-plan.md`          | 项目目标、当前状态、技术方向、结构与里程碑（本文件）。 |
-| `database-schema.md`       | 表结构、字段含义与状态推导。                           |
-| `database-migrations.md`   | 迁移策略：单语句约定、双端执行方式与废弃说明。         |
-| `database-validation.md`   | 数据库验证的结论与两端差异记录。                       |
-| `deployment-validation.md` | Docker 与本地 Workers 的验证记录和限制。               |
-| `login-flow.md`            | 登录流程图（Mermaid）与安全边界。                      |
+| 路径                       | 作用                                                      |
+| -------------------------- | --------------------------------------------------------- |
+| `project-plan.md`          | 项目目标、当前状态、技术方向、结构与里程碑（本文件）。    |
+| `database-schema.md`       | 表结构、字段含义与状态推导。                              |
+| `database-migrations.md`   | 迁移策略：单语句约定、双端执行方式与废弃说明。            |
+| `database-validation.md`   | 数据库验证的结论与两端差异记录。                          |
+| `deployment-validation.md` | Docker 与本地 Workers 的验证记录和限制。                  |
+| `login-flow.md`            | 登录流程图（Mermaid）与安全边界。                         |
+| `ci-release.md`            | CI 与发版流程：本地钩子、CI 任务、Release PR 与分支保护。 |
 
 运行时生成、不进入仓库的内容：`*.sqlite` 本地数据库、`dist/` 构建产物、`.wrangler/` 本地状态。
 
