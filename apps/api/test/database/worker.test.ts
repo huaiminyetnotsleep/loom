@@ -50,6 +50,26 @@ it('runs shared repository code and per-source login limits in a real local Work
     const setup = await postJson('/api/auth/setup', { setupToken: SETUP_TOKEN, password: PASSWORD })
     expect(setup.status).toBe(201)
 
+    // 跨站 Origin 被拒且不消耗限速配额；同站 Origin 放行。
+    const evilOrigin = await postJson(
+      '/api/auth/login',
+      { password: 'wrong-password' },
+      {
+        origin: 'https://evil.example',
+        'cf-connecting-ip': '192.0.2.44',
+      },
+    )
+    expect(evilOrigin.status).toBe(403)
+    const sameOrigin = await postJson(
+      '/api/auth/login',
+      { password: PASSWORD },
+      {
+        origin: 'http://localhost',
+        'cf-connecting-ip': '192.0.2.44',
+      },
+    )
+    expect(sameOrigin.status).toBe(200)
+
     // CF-Connecting-IP 应把不同客户端分到不同的限速桶。
     for (let attempt = 0; attempt < 5; attempt += 1) {
       expect((await login('203.0.113.10', 'wrong-password')).status).toBe(401)

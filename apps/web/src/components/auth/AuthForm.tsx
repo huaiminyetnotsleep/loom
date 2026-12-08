@@ -2,20 +2,12 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useMutation } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
-import { describeApiError } from '@/lib/api-errors'
+import { API_ERROR_TEXT, describeApiError } from '@/lib/api-errors'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { paths } from '@/routes/paths'
-
-const errorText: Record<string, string> = {
-  invalid_credentials: '密码错误',
-  locked_out: '失败次数过多，请 15 分钟后再试',
-  already_setup: '已初始化，请直接登录',
-  invalid_setup_token: '初始化令牌错误或未填写，请核对部署时设置的 LOOM_SETUP_TOKEN',
-  setup_token_unconfigured: '服务端未配置初始化令牌，请在部署环境设置 LOOM_SETUP_TOKEN 后重启',
-}
 
 export function AuthForm({ mode }: { mode: 'setup' | 'login' }) {
   const navigate = useNavigate()
@@ -30,7 +22,7 @@ export function AuthForm({ mode }: { mode: 'setup' | 'login' }) {
     mutationFn: async () => (mode === 'login' ? login(password) : setup(setupToken, password)),
     onSuccess: () => navigate(paths.home),
     onError: (error: unknown) => {
-      setMessage(describeApiError(error, errorText, '操作失败'))
+      setMessage(describeApiError(error, API_ERROR_TEXT, '操作失败'))
     },
   })
 

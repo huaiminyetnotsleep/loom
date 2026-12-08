@@ -5,12 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { describeApiError } from '@/lib/api-errors'
-
-const errorText: Record<string, string> = {
-  duplicate_name: '该域名已存在',
-  invalid_input: '输入无效，请检查域名与日期格式',
-}
+import { API_ERROR_TEXT, describeApiError } from '@/lib/api-errors'
 
 export function DomainCreateForm() {
   const queryClient = useQueryClient()
@@ -27,7 +22,7 @@ export function DomainCreateForm() {
       setMessage(null)
     },
     onError: (error: unknown) => {
-      setMessage(describeApiError(error, errorText, '创建失败'))
+      setMessage(describeApiError(error, API_ERROR_TEXT, '创建失败'))
     },
   })
 

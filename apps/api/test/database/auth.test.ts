@@ -295,5 +295,47 @@ for (const [name, createFixture] of [
       expect(plain.status).toBe(200)
       expect(plain.headers.get('set-cookie')).not.toContain('Secure')
     })
+
+    it('rejects cross-site mutating requests by origin', async () => {
+      fixture = await createFixture()
+      await applyFixtureMigrations(fixture.db)
+      const app = createApp({
+        db: fixture.db,
+        secureCookies: isSecureRequest,
+        setupToken: SETUP_TOKEN,
+      })
+
+      // 无 Origin 的非浏览器客户端不受影响。
+      const noOrigin = await post(app, '/api/auth/setup', {
+        setupToken: SETUP_TOKEN,
+        password: PASSWORD,
+      })
+      expect(noOrigin.status).toBe(201)
+
+      // 跨站伪造的请求被拒绝，且不消耗登录限速配额（中间件先于认证执行）。
+      const evil = await post(app, '/api/auth/login', { password: PASSWORD }, undefined, {
+        origin: 'https://evil.example',
+      })
+      expect(evil.status).toBe(403)
+      expect(await evil.json()).toEqual({ error: 'origin_mismatch' })
+
+      const matching = await post(app, '/api/auth/login', { password: PASSWORD }, undefined, {
+        origin: 'http://localhost',
+      })
+      expect(matching.status).toBe(200)
+
+      // 代理声明 HTTPS 后，同站 HTTPS Origin 也应放行。
+      const viaProxy = await post(app, '/api/auth/logout', null, undefined, {
+        origin: 'https://localhost',
+        'x-forwarded-proto': 'https',
+      })
+      expect(viaProxy.status).toBe(200)
+
+      // GET 请求不校验来源。
+      const health = await app.request('/api/health', {
+        headers: { origin: 'https://evil.example' },
+      })
+      expect(health.status).toBe(200)
+    })
   })
 }

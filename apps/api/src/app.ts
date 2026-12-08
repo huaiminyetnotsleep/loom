@@ -17,6 +17,24 @@ export function createApp(options: AppOptions) {
   const app = new Hono()
   const { db } = options
 
+  // HTTPS 判断按请求解析；Cookie 标志与来源校验共用同一结论。
+  const secureOf = (c: Context): boolean =>
+    typeof options.secureCookies === 'function'
+      ? options.secureCookies(c)
+      : (options.secureCookies ?? true)
+
+  // 浏览器对增删改请求自动携带 Origin（发起请求的网站）。与请求自身的
+  // 协议加主机名不一致即为跨站伪造，返回 403；无 Origin 的非浏览器客户端不受影响。
+  const MUTATING_METHODS = new Set(['POST', 'PATCH', 'DELETE', 'PUT'])
+  app.use('/api/*', async (c, next) => {
+    const origin = c.req.header('origin')
+    if (origin && MUTATING_METHODS.has(c.req.method)) {
+      const expected = `${secureOf(c) ? 'https' : 'http'}://${new URL(c.req.url).host}`
+      if (expected !== origin) return c.json({ error: 'origin_mismatch' }, 403)
+    }
+    await next()
+  })
+
   app.get('/api/health', async (c) => {
     try {
       await domains(db).count()
@@ -27,7 +45,7 @@ export function createApp(options: AppOptions) {
   })
 
   const { routes, requireAuth } = createAuth(db, {
-    secureCookies: options.secureCookies ?? true,
+    secureCookies: secureOf,
     setupToken: options.setupToken,
     now: options.now,
     clientIdentity: options.clientIdentity,
