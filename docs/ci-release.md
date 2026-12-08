@@ -9,6 +9,8 @@
 | `commitlint.config.js`          | 提交消息规范规则，本地钩子与 CI 共用   |
 | `.husky/commit-msg`             | 本地提交拦截钩子（安装依赖时自动激活） |
 
+除仓库内文件外，GitHub 上还有两处**仓库设置**与这套流程相关：一处是发版必需、需要立即配置，一处是开源后启用，见[仓库设置](#仓库设置)。
+
 ## 流程总览
 
 一条变更从写代码到进入 main：
@@ -100,7 +102,26 @@ flowchart TD
 
 版本号、`package.json` 的 `version` 字段、`CHANGELOG.md` 由同一次合并更新，三者天然一致。首个版本通过提交消息里的 `Release-As: 0.0.1` 脚注钉住。合并策略建议始终选 squash；普通合并产生的 `Merge pull request …` 提交会被校验自动放行，不受影响。
 
-## 分支保护（开源后启用）
+## 仓库设置
+
+### 允许 Actions 创建 PR（发版必需，立即配置）
+
+GitHub 默认禁止 Actions 机器人创建 PR。不开此开关，发版工作流会在创建 Release PR 的最后一步失败：
+
+```text
+Error: release-please failed: GitHub Actions is not permitted to create or
+approve pull requests.
+```
+
+配置方法：
+
+1. 打开仓库 **Settings → Actions → General**，拉到 **Workflow permissions** 一节；
+2. 勾选 **Allow GitHub Actions to create and approve pull requests**；
+3. 点 **Save**。
+
+工作流失败后开启的，到 Actions 页面找到那次运行，点右上角 **Re-run jobs** 重跑，release-please 会复用已建好的分支继续。仓库内的工作流已各自声明所需权限，不受此页其他开关影响。
+
+### 分支保护（开源后启用）
 
 仓库公开后在 GitHub 设置启用：Settings → Branches → Add rule → Branch name pattern 填 `main` → 勾选 **Require status checks to pass before merging**，选择以下六个必需检查：
 
@@ -119,3 +140,5 @@ flowchart TD
 - **PR 标题写错了**：合并前直接编辑 PR 标题即可，检查会重跑。
 - **坏消息已经推上 main**：红叉只是提示，提交已入历史无法自动修复；该变更不会进发版，如需补记，用一个规范的消息描述该变更后再提交一次。
 - **本地钩子没生效**：确认执行过 `pnpm install`（安装时自动运行 `prepare` 脚本激活钩子）。
+- **发版工作流报 "not permitted to create or approve pull requests"**：按「仓库设置 → 允许 Actions 创建 PR」开启权限，然后 Re-run 那次失败的运行。
+- **Release PR 不出现**：确认 main 上有 `feat:` / `fix:` 提交，且 `Release-As` 脚注写在上次发版之后的某条提交消息正文里；纯 `docs:` / `chore:` 提交不会产生发版 PR。
