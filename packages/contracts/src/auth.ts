@@ -1,5 +1,7 @@
 /** 首次设置密码要求的最小字符数。 */
 export const PASSWORD_MIN_LENGTH = 12
+/** 首次初始化令牌要求的最小字符数；来自 LOOM_SETUP_TOKEN 等部署环境变量。 */
+export const SETUP_TOKEN_MIN_LENGTH = 32
 /** 新会话的固定有效期（秒）。 */
 export const SESSION_TTL_SECONDS = 8 * 60 * 60
 
@@ -73,6 +75,16 @@ export async function verifyPassword(
   const b = fromHex(stored.hash)
   let diff = 0
   for (let index = 0; index < a.length; index += 1) diff |= a[index] ^ b[index]
+  return diff === 0
+}
+
+/** 常数时间比较两个字符串；长度不同立即返回。比对前先各自哈希可保证等长。 */
+export function timingSafeEqual(a: string, b: string): boolean {
+  const left = new TextEncoder().encode(a)
+  const right = new TextEncoder().encode(b)
+  if (left.length !== right.length) return false
+  let diff = 0
+  for (let index = 0; index < left.length; index += 1) diff |= left[index] ^ right[index]
   return diff === 0
 }
 

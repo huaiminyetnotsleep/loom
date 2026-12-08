@@ -9,7 +9,7 @@ interface AuthStore {
   isAuthenticated: boolean
   refresh: () => Promise<void>
   login: (password: string) => Promise<void>
-  setup: (password: string) => Promise<void>
+  setup: (setupToken: string, password: string) => Promise<void>
   logout: () => Promise<void>
   expire: () => void
 }
@@ -29,8 +29,8 @@ export const useAuthStore = create<AuthStore>((set) => ({
     set({ isSetup: true, isAuthenticated: true })
   },
 
-  setup: async (password) => {
-    await setupAuth(password)
+  setup: async (setupToken, password) => {
+    await setupAuth(setupToken, password)
     set({ isSetup: true, isAuthenticated: true })
   },
 

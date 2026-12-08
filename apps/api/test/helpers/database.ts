@@ -33,6 +33,7 @@ export async function sqliteFixture(path = ':memory:'): Promise<Fixture> {
 /** 启动本地 D1（Miniflare），供夹具与直接访问 D1 的测试共用。 */
 export function createD1Miniflare(
   script = 'export default { fetch() { return new Response("ok") } }',
+  bindings: Record<string, string> = {},
 ) {
   return new Miniflare(
     convertV4MiniflareOptions({
@@ -41,6 +42,7 @@ export function createD1Miniflare(
       compatibilityDate: '2025-04-01',
       d1Databases: ['DB'],
       cf: false,
+      bindings,
     }),
   )
 }
@@ -72,10 +74,11 @@ export const post = (
   path: string,
   body: unknown,
   cookie?: string,
+  headers: Record<string, string> = {},
 ) =>
   app.request(path, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+    headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...headers },
     body: JSON.stringify(body),
   })
 

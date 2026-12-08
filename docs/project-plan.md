@@ -13,33 +13,33 @@ Loom 是规划中的域名管理平台，参考同级 `domains-manage` 项目的
 
 - Loom Git 仓库和 `main` 分支已初始化，已有远程仓库和初始提交。
 - README 和 `.gitignore` 已编写；开始新工作前先检查 Git 状态，保留现有未提交修改。
-- 已完成最小骨架、数据库验证、部署验证与基础业务：pnpm workspace、域名 CRUD、单用户密码认证和 React 管理界面；Node SQLite、本地 D1、本地 Workers 与 Docker 均已通过验证，真实 Cloudflare 账户部署尚未实测，CI 尚未配置。导入导出功能暂不实现。
+- 已完成最小骨架、数据库验证、部署验证与基础业务：pnpm workspace、域名 CRUD、单用户密码认证（含初始化令牌保护）、Secure Cookie 自动判断与登录限速代理适配、React 管理界面；Node SQLite、本地 D1、本地 Workers 与 Docker 均已通过验证。CI 与 release-please 发版流程已配置并发布 v0.0.1。真实 Cloudflare 账户部署尚未实测；Origin 校验、镜像发布与导入导出尚未实现。
 - 现有 `domains-manage` 使用 Next.js 和 Supabase，可用作需求、界面和业务规则参考；Loom 不需要沿用其架构或复制所有功能。
 
 ## 技术选型
 
-| 层次              | 选型                         | 用途与选择理由                                                                          |
-| ----------------- | ---------------------------- | --------------------------------------------------------------------------------------- |
-| 语言              | TypeScript                   | 前后端共享类型，减少跨运行时维护成本。                                                  |
-| 前端框架          | React                        | 构建登录后的管理界面，可参考现有项目组件。                                              |
-| 前端构建          | Vite                         | 本地开发及生成可在两端托管的静态资源。                                                  |
-| 前端路由          | React Router                 | SPA 页面路由。                                                                          |
-| UI 和样式         | shadcn/ui + Tailwind CSS     | 复用基础组件，保持界面一致。                                                            |
-| 服务端状态        | TanStack Query               | API 请求状态、缓存和刷新。                                                              |
-| 表单              | React Hook Form              | 表单状态管理，配合 Zod 校验。                                                           |
-| 参数校验          | Zod                          | 共享请求和表单契约；服务端仍需独立验证。                                                |
-| 图表              | Recharts                     | 后续仪表盘和统计图表。                                                                  |
-| API               | Hono                         | 共享路由和业务，使用独立入口适配 Workers 与 Node.js。                                   |
-| 数据访问          | 原生 SQL 仓储                | 在 `packages/database` 中按功能提供仓储，D1 与 node:sqlite 共用同一组语句；未采用 ORM。 |
-| Cloudflare 数据库 | D1                           | 通过 Worker binding 访问托管数据库。                                                    |
-| Docker 数据库     | SQLite                       | 评估 Node SQLite 驱动，数据库文件放入持久化 volume。                                    |
-| Cloudflare 部署   | Workers + Wrangler           | 托管 API 和静态资源，使用 Cron Triggers 调度任务。                                      |
-| Docker 部署       | Node.js + Docker Compose     | 运行应用；调度器单独配置，避免多实例重复执行。                                          |
-| 邮件              | HTTP 邮件服务适配器（待选）  | 优先选择两端都能访问的服务；如需 SMTP 须单独验证。                                      |
-| 认证              | 单用户密码 + 服务端会话      | PBKDF2-SHA256、HttpOnly Cookie、8 小时会话、按来源限速；多用户与 Passkey 未实现。       |
-| 包管理            | pnpm workspace               | 管理前端、API 与共享包。                                                                |
-| 测试              | Vitest + Playwright          | 单元、集成测试及关键浏览器流程；D1 和 SQLite 共用业务测试。                             |
-| 工程质量          | ESLint + TypeScript 类型检查 | 基础代码规范和静态检查，后续接入 CI。                                                   |
+| 层次              | 选型                         | 用途与选择理由                                                                                                    |
+| ----------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 语言              | TypeScript                   | 前后端共享类型，减少跨运行时维护成本。                                                                            |
+| 前端框架          | React                        | 构建登录后的管理界面，可参考现有项目组件。                                                                        |
+| 前端构建          | Vite                         | 本地开发及生成可在两端托管的静态资源。                                                                            |
+| 前端路由          | React Router                 | SPA 页面路由。                                                                                                    |
+| UI 和样式         | shadcn/ui + Tailwind CSS     | 复用基础组件，保持界面一致。                                                                                      |
+| 服务端状态        | TanStack Query               | API 请求状态、缓存和刷新。                                                                                        |
+| 表单              | React Hook Form              | 表单状态管理，配合 Zod 校验。                                                                                     |
+| 参数校验          | Zod                          | 共享请求和表单契约；服务端仍需独立验证。                                                                          |
+| 图表              | Recharts                     | 后续仪表盘和统计图表。                                                                                            |
+| API               | Hono                         | 共享路由和业务，使用独立入口适配 Workers 与 Node.js。                                                             |
+| 数据访问          | 原生 SQL 仓储                | 在 `packages/database` 中按功能提供仓储，D1 与 node:sqlite 共用同一组语句；未采用 ORM。                           |
+| Cloudflare 数据库 | D1                           | 通过 Worker binding 访问托管数据库。                                                                              |
+| Docker 数据库     | SQLite                       | 评估 Node SQLite 驱动，数据库文件放入持久化 volume。                                                              |
+| Cloudflare 部署   | Workers + Wrangler           | 托管 API 和静态资源，使用 Cron Triggers 调度任务。                                                                |
+| Docker 部署       | Node.js + Docker Compose     | 运行应用；调度器单独配置，避免多实例重复执行。                                                                    |
+| 邮件              | HTTP 邮件服务适配器（待选）  | 优先选择两端都能访问的服务；如需 SMTP 须单独验证。                                                                |
+| 认证              | 单用户密码 + 服务端会话      | PBKDF2-SHA256、初始化令牌（LOOM_SETUP_TOKEN）、HttpOnly Cookie、8 小时会话、按来源限速；多用户与 Passkey 未实现。 |
+| 包管理            | pnpm workspace               | 管理前端、API 与共享包。                                                                                          |
+| 测试              | Vitest + Playwright          | 单元、集成测试及关键浏览器流程；D1 和 SQLite 共用业务测试。                                                       |
+| 工程质量          | ESLint + TypeScript 类型检查 | 基础代码规范和静态检查，后续接入 CI。                                                                             |
 
 表中标注为已落地的选型已通过双端验证，明细见各验证文档；图表、邮件和 Cron 调度仍属后续方向，尚未安装或验证。不必为未来功能预先创建空模块。
 

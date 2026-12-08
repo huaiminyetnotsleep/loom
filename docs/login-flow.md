@@ -10,7 +10,9 @@ flowchart TD
     B --> C{管理员密码已设置?}
     C -- 否 --> D[显示首次设置密码表单]
     D --> E[POST /api/auth/setup]
-    E --> F[校验密码并生成盐与 PBKDF2 哈希]
+    E --> F0{LOOM_SETUP_TOKEN 配置且匹配?}
+    F0 -- 否 --> F1[返回 503 或 403]
+    F0 -- 是 --> F[校验密码并生成盐与 PBKDF2 哈希]
     F --> G[保存单用户凭据并创建会话]
     C -- 是 --> H{当前会话有效?}
     H -- 是 --> I[显示域名管理页面]
@@ -40,24 +42,25 @@ flowchart TD
 ## 首次设置密码
 
 1. 前端请求 `GET /api/auth/state`，服务端返回 `isSetup` 和 `isAuthenticated`。
-2. 未设置密码时，前端显示初始化表单，向 `POST /api/auth/setup` 提交密码。当前密码要求为 12 至 256 个字符。
-3. 服务端生成 16 字节随机盐，使用 PBKDF2-SHA256 和默认 310,000 次迭代派生密码哈希；`app_user` 表保存盐、哈希和迭代次数，不保存密码明文。
-4. 设置成功后创建会话，响应 `201` 并通过 `Set-Cookie` 下发令牌，用户无需再次登录。
+2. 未设置密码时，前端显示初始化表单，向 `POST /api/auth/setup` 提交密码和初始化令牌。当前密码要求为 12 至 256 个字符；令牌来自部署环境变量 `LOOM_SETUP_TOKEN`（Cloudflare 上为同名 Worker 变量），至少 32 个字符，例如 `openssl rand -hex 32` 的输出。
+3. 服务端要求令牌已配置且不少于 32 个字符，未配置或过短返回 `503 setup_token_unconfigured`；缺失或不匹配返回 `403 invalid_setup_token`。比对在双方各取 SHA-256 后进行常数时间比较。
+4. 服务端生成 16 字节随机盐，使用 PBKDF2-SHA256 和默认 310,000 次迭代派生密码哈希；`app_user` 表保存盐、哈希和迭代次数，不保存密码明文。
+5. 设置成功后创建会话，响应 `201` 并通过 `Set-Cookie` 下发令牌，用户无需再次登录。初始化令牌至此失效，可从环境中移除。
 
-**重要：**当前初始化接口没有一次性初始化凭据。空数据库实例暴露到公网时，任何能访问接口的人都可能抢先设置密码；不要在公开网络上直接初始化。
+**重要：**应用不生成、不打印初始化令牌，它只存在于部署环境。忘记令牌时换一个新值即可；空实例未配置令牌时无法初始化，这是有意设计。
 
 ## 登录和限速
 
 前端向 `POST /api/auth/login` 提交密码。服务端先确认已初始化，然后在验证密码之前原子预留登录尝试配额；使用已保存的盐、哈希和迭代次数校验密码。密码错误返回 `401 invalid_credentials`，配额用尽返回 `429 locked_out`。
 
-当前固定窗口为 15 分钟，每个来源最多 5 次**尝试**，成功和失败都计入。Node 直连使用连接地址；Worker 使用 Cloudflare 边缘覆盖的 `CF-Connecting-IP` 请求头。无法取得可信来源时（例如本地 `wrangler dev`、未配置可信代理的反向代理）使用共享来源桶，不同客户端会共用配额、相互影响。本地调试需要模拟多个来源时，可以手动设置该请求头；但只有在 Cloudflare 边缘，这个值才不可被客户端伪造。该限速不是完整的公网防爆破或抗资源耗尽方案。
+当前固定窗口为 15 分钟，每个来源最多 5 次**尝试**，成功和失败都计入。Node 直连使用连接地址；Worker 使用 Cloudflare 边缘覆盖的 `CF-Connecting-IP` 请求头。Node/Docker 入口设置 `LOOM_TRUST_PROXY=1` 后，改按 `X-Forwarded-For` 的最后一项（可信代理追加的真实访客地址）计数；开关未开启但请求带有该头时，应用会在日志中提示一次。无法取得可信来源时（例如本地 `wrangler dev`）使用共享来源桶，不同客户端会共用配额、相互影响。本地调试需要模拟多个来源时，可以手动设置该请求头；但只有在可信代理之后或 Cloudflare 边缘，这个值才不可被客户端伪造。该限速不是完整的公网防爆破或抗资源耗尽方案。
 
 登录成功后会清理已过期会话，再创建新会话。清理和创建是独立数据库操作，不应假定二者在同一事务中。
 
 ## 会话令牌如何传递与校验
 
 1. 服务端生成 32 字节加密随机令牌；只把令牌的 SHA-256 哈希及过期时间写入 `auth_session`。新会话有效期为 8 小时；已有会话的过期时间不会自动改变。
-2. 令牌原文通过响应头 `Set-Cookie` 放入名为 `loom_session` 的 Cookie，包含 `HttpOnly`、`SameSite=Lax` 和 `Path=/`；`Secure` 是否开启取决于运行入口的配置。
+2. 令牌原文通过响应头 `Set-Cookie` 放入名为 `loom_session` 的 Cookie，包含 `HttpOnly`、`SameSite=Lax` 和 `Path=/`。请求本身是 HTTPS、或代理在 `X-Forwarded-Proto` 中声明 HTTPS 时，自动加上 `Secure`；无需配置开关（已移除的 `LOOM_SECURE_COOKIES` 只会触发日志中的废弃提示）。
 3. 前端 API 客户端使用 `credentials: 'same-origin'`，浏览器向同源接口请求时自动通过请求头 `Cookie: loom_session=<token>` 发送令牌；不是通过 `Authorization: Bearer` 发送。
 4. 受保护接口从 Cookie 读取令牌，计算 SHA-256，查询匹配且尚未过期的会话。没有令牌、会话不存在或已过期时返回 401；每次校验只查询，不清理过期记录。
 5. 退出登录时，服务端删除当前令牌对应的会话并清除 Cookie。其他会话不会因此自动退出；前端同时清除认证状态和查询缓存。
@@ -67,8 +70,8 @@ flowchart TD
 ## 当前安全边界
 
 - 当前仅 `/api/domains` 和 `/api/domains/*` 明确配置了会话守卫；新增业务 API 必须显式接入保护。
-- Node / Docker 入口仅在 `LOOM_SECURE_COOKIES=1` 时启用 Secure Cookie；不能仅因为前面有 HTTPS 反向代理就假定它已开启。Worker 当前依据请求协议设置，真实部署行为尚未验证。
-- 初始化保护、完整 CSRF 防护，以及 Node 反向代理场景的可信来源解析尚未完成；Worker 依赖 Cloudflare 覆盖 `CF-Connecting-IP`，不能把该请求头当作其他运行时中的可信来源。
+- Secure Cookie 按请求自动判断：HTTPS 或 `X-Forwarded-Proto: https` 时开启。伪造该请求头只会让自己的浏览器拒发 Cookie，影响限于请求者自身。
+- 初始化已由 `LOOM_SETUP_TOKEN` 保护（至少 32 个字符）；完整 CSRF 防护（增删改接口的 Origin 校验）尚未完成。Worker 依赖 Cloudflare 覆盖 `CF-Connecting-IP`，不能把该请求头当作其他运行时中的可信来源。
 - 真实 Cloudflare D1、生产网络与并发限速尚未验证；当前项目不应直接公开部署。
 
 ## 代码位置

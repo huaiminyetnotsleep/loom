@@ -9,8 +9,10 @@ import {
   sqliteFixture,
   type Fixture,
 } from '../helpers/database.js'
+import { isSecureRequest } from '../../src/platform/node-runtime.js'
 
 const PASSWORD = 'correct-horse-battery'
+const SETUP_TOKEN = '0123456789abcdef0123456789abcdef'
 
 for (const [name, createFixture] of [
   ['SQLite', sqliteFixture],
@@ -27,7 +29,7 @@ for (const [name, createFixture] of [
     it('protects domains until setup, then authenticates and revokes sessions', async () => {
       fixture = await createFixture()
       await applyFixtureMigrations(fixture.db)
-      const app = createApp({ db: fixture.db, secureCookies: false })
+      const app = createApp({ db: fixture.db, secureCookies: false, setupToken: SETUP_TOKEN })
 
       const initialState = await app.request('/api/auth/state')
       expect(await initialState.json()).toEqual({
@@ -37,11 +39,17 @@ for (const [name, createFixture] of [
       expect((await app.request('/api/domains')).status).toBe(401)
       expect((await app.request('/api/domains/1')).status).toBe(401)
 
-      const weak = await post(app, '/api/auth/setup', { password: 'short' })
+      const weak = await post(app, '/api/auth/setup', {
+        setupToken: SETUP_TOKEN,
+        password: 'short',
+      })
       expect(weak.status).toBe(400)
       expect((await post(app, '/api/auth/login', { password: PASSWORD })).status).toBe(409)
 
-      const setup = await post(app, '/api/auth/setup', { password: PASSWORD })
+      const setup = await post(app, '/api/auth/setup', {
+        setupToken: SETUP_TOKEN,
+        password: PASSWORD,
+      })
       expect(setup.status).toBe(201)
       expect((await post(app, '/api/auth/setup', { password: 'another-password' })).status).toBe(
         409,
@@ -83,8 +91,11 @@ for (const [name, createFixture] of [
     it('locks out repeated failed logins', async () => {
       fixture = await createFixture()
       await applyFixtureMigrations(fixture.db)
-      const app = createApp({ db: fixture.db, secureCookies: false })
-      expect((await post(app, '/api/auth/setup', { password: PASSWORD })).status).toBe(201)
+      const app = createApp({ db: fixture.db, secureCookies: false, setupToken: SETUP_TOKEN })
+      expect(
+        (await post(app, '/api/auth/setup', { setupToken: SETUP_TOKEN, password: PASSWORD }))
+          .status,
+      ).toBe(201)
 
       for (let attempt = 0; attempt < 5; attempt += 1) {
         expect((await post(app, '/api/auth/login', { password: 'wrong-password' })).status).toBe(
@@ -106,13 +117,18 @@ for (const [name, createFixture] of [
         db: fixture.db,
         secureCookies: false,
         clientIdentity: () => 'source-a',
+        setupToken: SETUP_TOKEN,
       })
       const appB = createApp({
         db: fixture.db,
         secureCookies: false,
         clientIdentity: () => 'source-b',
+        setupToken: SETUP_TOKEN,
       })
-      expect((await post(appA, '/api/auth/setup', { password: PASSWORD })).status).toBe(201)
+      expect(
+        (await post(appA, '/api/auth/setup', { setupToken: SETUP_TOKEN, password: PASSWORD }))
+          .status,
+      ).toBe(201)
       const attempts = await Promise.all(
         Array.from({ length: 10 }, () =>
           post(appA, '/api/auth/login', { password: 'wrong-password' }),
@@ -127,8 +143,16 @@ for (const [name, createFixture] of [
       fixture = await createFixture()
       await applyFixtureMigrations(fixture.db)
       let clock = new Date('2030-01-01T00:00:00.000Z')
-      const app = createApp({ db: fixture.db, secureCookies: false, now: () => clock })
-      const setup = await post(app, '/api/auth/setup', { password: PASSWORD })
+      const app = createApp({
+        db: fixture.db,
+        secureCookies: false,
+        now: () => clock,
+        setupToken: SETUP_TOKEN,
+      })
+      const setup = await post(app, '/api/auth/setup', {
+        setupToken: SETUP_TOKEN,
+        password: PASSWORD,
+      })
       expect(setup.headers.get('set-cookie')).toContain('Max-Age=28800')
       expect(setup.headers.get('set-cookie')).toContain('Expires=Tue, 01 Jan 2030 08:00:00 GMT')
       const setupCookie = cookieOf(setup)
@@ -154,8 +178,11 @@ for (const [name, createFixture] of [
     it('rejects expired sessions', async () => {
       fixture = await createFixture()
       await applyFixtureMigrations(fixture.db)
-      const app = createApp({ db: fixture.db, secureCookies: false })
-      const setup = await post(app, '/api/auth/setup', { password: PASSWORD })
+      const app = createApp({ db: fixture.db, secureCookies: false, setupToken: SETUP_TOKEN })
+      const setup = await post(app, '/api/auth/setup', {
+        setupToken: SETUP_TOKEN,
+        password: PASSWORD,
+      })
       const cookie = cookieOf(setup)
       expect((await app.request('/api/domains', { headers: { cookie } })).status).toBe(200)
 
@@ -196,6 +223,77 @@ for (const [name, createFixture] of [
         ]),
       ).toHaveLength(0)
       expect((await app.request('/api/domains', { headers: { cookie } })).status).toBe(200)
+    })
+
+    it('requires a configured setup token to initialize', async () => {
+      fixture = await createFixture()
+      await applyFixtureMigrations(fixture.db)
+      const unconfigured = createApp({ db: fixture.db, secureCookies: false })
+      const missing = await post(unconfigured, '/api/auth/setup', {
+        setupToken: SETUP_TOKEN,
+        password: PASSWORD,
+      })
+      expect(missing.status).toBe(503)
+      expect(await missing.json()).toEqual({ error: 'setup_token_unconfigured' })
+
+      const short = createApp({ db: fixture.db, secureCookies: false, setupToken: 'too-short' })
+      const rejected = await post(short, '/api/auth/setup', {
+        setupToken: 'too-short',
+        password: PASSWORD,
+      })
+      expect(rejected.status).toBe(503)
+      expect(await rejected.json()).toEqual({ error: 'setup_token_unconfigured' })
+    })
+
+    it('rejects setup with a missing or wrong token', async () => {
+      fixture = await createFixture()
+      await applyFixtureMigrations(fixture.db)
+      const app = createApp({ db: fixture.db, secureCookies: false, setupToken: SETUP_TOKEN })
+
+      const absent = await post(app, '/api/auth/setup', { password: PASSWORD })
+      expect(absent.status).toBe(403)
+      expect(await absent.json()).toEqual({ error: 'invalid_setup_token' })
+
+      const wrong = await post(app, '/api/auth/setup', {
+        setupToken: 'definitely-not-the-token',
+        password: PASSWORD,
+      })
+      expect(wrong.status).toBe(403)
+      expect(await wrong.json()).toEqual({ error: 'invalid_setup_token' })
+
+      // 令牌正确但密码不合格，仍按输入错误返回。
+      const badPassword = await post(app, '/api/auth/setup', {
+        setupToken: SETUP_TOKEN,
+        password: 'short',
+      })
+      expect(badPassword.status).toBe(400)
+
+      // 未完成初始化前，业务接口保持 401。
+      expect((await app.request('/api/domains')).status).toBe(401)
+    })
+
+    it('marks session cookies secure when the request announces HTTPS', async () => {
+      fixture = await createFixture()
+      await applyFixtureMigrations(fixture.db)
+      const app = createApp({
+        db: fixture.db,
+        secureCookies: isSecureRequest,
+        setupToken: SETUP_TOKEN,
+      })
+
+      const secure = await post(
+        app,
+        '/api/auth/setup',
+        { setupToken: SETUP_TOKEN, password: PASSWORD },
+        undefined,
+        { 'x-forwarded-proto': 'https' },
+      )
+      expect(secure.status).toBe(201)
+      expect(secure.headers.get('set-cookie')).toContain('Secure')
+
+      const plain = await post(app, '/api/auth/login', { password: PASSWORD })
+      expect(plain.status).toBe(200)
+      expect(plain.headers.get('set-cookie')).not.toContain('Secure')
     })
   })
 }

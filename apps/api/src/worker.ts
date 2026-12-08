@@ -11,7 +11,11 @@ const clientIdentity = (c: Context): string | undefined =>
   c.req.header('cf-connecting-ip') ?? undefined
 
 export default {
-  fetch(request: Request, env: { DB?: D1Binding }, context: ExecutionContext) {
+  fetch(
+    request: Request,
+    env: { DB?: D1Binding; LOOM_SETUP_TOKEN?: string },
+    context: ExecutionContext,
+  ) {
     const binding = env.DB
     if (!binding) {
       return new Response(JSON.stringify({ error: 'database_unavailable' }), {
@@ -22,6 +26,7 @@ export default {
     const app = createApp({
       db: d1Database(binding),
       secureCookies: new URL(request.url).protocol === 'https:',
+      setupToken: env.LOOM_SETUP_TOKEN,
       clientIdentity,
     } satisfies AppOptions)
     return app.fetch(request, env, context)

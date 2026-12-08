@@ -40,11 +40,54 @@ export function openSqliteDatabase(options: {
   return sqliteDatabase(sqlite)
 }
 
-/** Node 平台适配：从环境读取 Cookie 安全开关，并以直连地址作为可信来源。 */
-export function nodeAppOptions(): Pick<AppOptions, 'secureCookies' | 'clientIdentity'> {
+/**
+ * 解析 LOOM_TRUST_PROXY：'1' 开启，其余（含未设置）关闭；未知值告警后按关闭处理。
+ * 应用无法可靠地自动判断前面是否有反向代理，因此交由部署方声明。
+ */
+export function parseTrustProxy(value: string | undefined): boolean {
+  if (value === '1') return true
+  if (value === undefined || value === '' || value === '0') return false
+  console.warn(`忽略无效的 LOOM_TRUST_PROXY 值 ${JSON.stringify(value)}，按关闭处理`)
+  return false
+}
+
+/** 请求本身是 HTTPS，或代理在 X-Forwarded-Proto 中声明外部为 HTTPS。 */
+export function isSecureRequest(c: Context): boolean {
+  if (c.req.url.startsWith('https:')) return true
+  const proto = c.req.header('x-forwarded-proto')?.split(',')[0]?.trim()
+  return proto === 'https'
+}
+
+/** 取 X-Forwarded-For 的最后一项；由可信代理追加，是唯一可信的访客地址。 */
+export function lastForwardedFor(c: Context): string | undefined {
+  const header = c.req.header('x-forwarded-for')
+  if (!header) return undefined
+  return header.split(',').at(-1)?.trim() || undefined
+}
+
+const TRUST_PROXY_HINT = [
+  '检测到 X-Forwarded-For 请求头，但 LOOM_TRUST_PROXY 未开启：所有登录将共用同一限速来源。',
+  '确认部署在可信反向代理之后后，请设置 LOOM_TRUST_PROXY=1。',
+].join('')
+
+/** Node 平台适配：按请求自动判断 Cookie 安全标志，按代理开关选择可信来源。 */
+export function nodeAppOptions(
+  env: { LOOM_TRUST_PROXY?: string; LOOM_SECURE_COOKIES?: string } = process.env,
+): Pick<AppOptions, 'secureCookies' | 'clientIdentity'> {
+  if (env.LOOM_SECURE_COOKIES !== undefined)
+    console.warn('LOOM_SECURE_COOKIES 已废弃：Secure Cookie 现按请求自动判断，无需配置')
+  const trustProxy = parseTrustProxy(env.LOOM_TRUST_PROXY)
+  let hintPrinted = false
   return {
-    secureCookies: process.env.LOOM_SECURE_COOKIES === '1',
-    clientIdentity: (c: Context) => getConnInfo(c).remote.address,
+    secureCookies: isSecureRequest,
+    clientIdentity: (c) => {
+      if (trustProxy) return lastForwardedFor(c)
+      if (c.req.header('x-forwarded-for') && !hintPrinted) {
+        hintPrinted = true
+        console.warn(TRUST_PROXY_HINT)
+      }
+      return getConnInfo(c).remote.address
+    },
   }
 }
 

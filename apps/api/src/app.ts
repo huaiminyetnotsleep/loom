@@ -5,8 +5,10 @@ import { createDomainRoutes } from './modules/domains/routes.js'
 
 export interface AppOptions {
   db: Database
-  /** Must be true behind HTTPS; disabled only for local HTTP validation. */
-  secureCookies?: boolean
+  /** True for HTTPS or a trusted proxy announcing HTTPS; per-request when callable. */
+  secureCookies?: boolean | ((c: Context) => boolean)
+  /** 首次初始化所需令牌；未配置或过短时拒绝初始化。 */
+  setupToken?: string
   now?: () => Date
   clientIdentity?: (c: Context) => string | undefined
 }
@@ -26,6 +28,7 @@ export function createApp(options: AppOptions) {
 
   const { routes, requireAuth } = createAuth(db, {
     secureCookies: options.secureCookies ?? true,
+    setupToken: options.setupToken,
     now: options.now,
     clientIdentity: options.clientIdentity,
   })

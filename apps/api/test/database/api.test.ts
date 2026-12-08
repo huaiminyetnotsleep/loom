@@ -11,12 +11,16 @@ import {
 } from '../helpers/database.js'
 
 const today = todayUtc()
+const SETUP_TOKEN = '0123456789abcdef0123456789abcdef'
 
 const setupApp = async (createFixture: () => Promise<Fixture>) => {
   const fixture = await createFixture()
   await applyFixtureMigrations(fixture.db)
-  const app = createApp({ db: fixture.db, secureCookies: false })
-  const setupResponse = await post(app, '/api/auth/setup', { password: 'test-password-123' })
+  const app = createApp({ db: fixture.db, secureCookies: false, setupToken: SETUP_TOKEN })
+  const setupResponse = await post(app, '/api/auth/setup', {
+    setupToken: SETUP_TOKEN,
+    password: 'test-password-123',
+  })
   expect(setupResponse.status).toBe(201)
   const cookie = setupResponse.headers.get('set-cookie')?.split(';')[0]
   if (!cookie) throw new Error('setup did not return a session cookie')

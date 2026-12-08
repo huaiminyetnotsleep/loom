@@ -7,6 +7,7 @@ import { createD1Miniflare, MIGRATION_NAMES, readMigration } from '../helpers/da
 import { expect, it } from 'vitest'
 
 const PASSWORD = 'correct-horse-battery'
+const SETUP_TOKEN = '0123456789abcdef0123456789abcdef'
 
 it('runs shared repository code and per-source login limits in a real local Worker', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'loom-worker-test-'))
@@ -21,7 +22,7 @@ it('runs shared repository code and per-source login limits in a real local Work
       silent: true,
     })
     const script = readFileSync(join(directory, 'worker.js'), 'utf8')
-    mf = createD1Miniflare(script)
+    mf = createD1Miniflare(script, { LOOM_SETUP_TOKEN: SETUP_TOKEN })
     const db = await mf.getD1Database('DB')
     const beforeMigration = await mf.dispatchFetch('http://localhost/api/health')
     expect(beforeMigration.status).toBe(503)
@@ -46,7 +47,7 @@ it('runs shared repository code and per-source login limits in a real local Work
     const login = (address: string, password: string) =>
       postJson('/api/auth/login', { password }, { 'cf-connecting-ip': address })
 
-    const setup = await postJson('/api/auth/setup', { password: PASSWORD })
+    const setup = await postJson('/api/auth/setup', { setupToken: SETUP_TOKEN, password: PASSWORD })
     expect(setup.status).toBe(201)
 
     // CF-Connecting-IP 应把不同客户端分到不同的限速桶。

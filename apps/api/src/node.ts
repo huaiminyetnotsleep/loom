@@ -7,6 +7,7 @@ const migrationsDir = new URL('../../../packages/database/migrations/', import.m
 const app = createApp({
   db: openSqliteDatabase({ dbPath, migrationsDir, ensureDir: true }),
   ...nodeAppOptions(),
+  setupToken: process.env.LOOM_SETUP_TOKEN,
 })
 
 serveNode(app, { port: Number(process.env.PORT ?? 3000) })
