@@ -28,7 +28,7 @@ const db: Database = {
   },
 }
 
-const app = createApp(db)
+const app = createApp({ db, secureCookies: process.env.LOOM_SECURE_COOKIES === '1' })
 app.get(
   '/*',
   serveStatic({

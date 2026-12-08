@@ -30,6 +30,7 @@ const db: Database = {
 }
 
 const port = Number(process.env.PORT ?? 3000)
-serve({ fetch: createApp(db).fetch, port }, (info) => {
+const secureCookies = process.env.LOOM_SECURE_COOKIES === '1'
+serve({ fetch: createApp({ db, secureCookies }).fetch, port }, (info) => {
   console.log(`API listening on http://localhost:${info.port}`)
 })

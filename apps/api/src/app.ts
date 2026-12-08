@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono'
 import type { ZodError } from 'zod'
 import { domains, type Database } from '../../../packages/database/src/domains.js'
+import { createAuth } from './auth.js'
 import {
   EXPORT_VERSION,
   domainCreateSchema,
@@ -13,21 +14,37 @@ import {
   type DomainRecord,
 } from '../../../packages/contracts/src/domains.js'
 
-export function createApp(db?: Database) {
+export interface AppOptions {
+  db?: Database
+  /** Must be true behind HTTPS; disabled only for local HTTP validation. */
+  secureCookies?: boolean
+  now?: () => Date
+}
+
+export function createApp(options: AppOptions = {}) {
   const app = new Hono()
-  const repo = db ? domains(db) : null
+  const db = options.db
 
   app.get('/api/health', async (c) => {
-    if (!repo) return c.json({ status: 'ok' })
+    if (!db) return c.json({ status: 'ok' })
     try {
-      await repo.count()
+      await domains(db).count()
       return c.json({ status: 'ok', database: 'ok' })
     } catch {
       return c.json({ status: 'error', database: 'error' }, 503)
     }
   })
 
-  if (repo) {
+  if (db) {
+    const repo = domains(db)
+    const { routes, requireAuth } = createAuth(db, {
+      secureCookies: options.secureCookies ?? true,
+      now: options.now,
+    })
+    app.route('/', routes)
+    app.use('/api/domains', requireAuth)
+    app.use('/api/domains/*', requireAuth)
+
     const dto = (record: DomainRecord): DomainDto => toDomainDto(record, todayUtc())
 
     const readJson = async (c: Context): Promise<unknown> => {

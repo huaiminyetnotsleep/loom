@@ -5,6 +5,7 @@
 - 使用 pnpm workspace、TypeScript、React + Vite 和 Hono；详细规划参见 `docs/project-plan.md`，其中尚未验证的选型只是建议。
 - `apps/web` 为前端，`apps/api` 为共享 API 和 Node、Workers 入口。业务逻辑与平台依赖分离，避免将 Node 专用模块引入 Worker。
 - Cloudflare D1 与 Docker SQLite 是独立数据源，不假定数据同步或事务行为相同。未验证的数据库、认证和部署方案不要当作已实现。
+- `packages/database/migrations` 中每个迁移文件只包含一条 SQL 语句；测试 fixture 与 Wrangler 的执行方式依赖该约定，新增迁移必须遵守。
 - 按实际需求增加模块和依赖，不为未来功能预建空目录或引入不必要的包。
 
 ## 代码和格式

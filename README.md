@@ -4,7 +4,7 @@ Loom 是一个规划中的域名管理项目，目标是在同一套代码中支
 
 ## 项目状态
 
-已有最小骨架、本地数据库与部署验证，以及初步的域名管理 API（增删改查、导入导出、按到期日期推导状态）；尚无认证与业务界面，不能公开部署。API 概览见 `apps/api/src/app.ts`，数据库与部署验证的限制分别见 [数据库兼容性验证](docs/database-validation.md) 和 [部署验证](docs/deployment-validation.md)。
+已有最小骨架、本地数据库与部署验证、域名管理 API，以及单用户密码认证（PBKDF2 哈希、数据库会话、登录失败限速、首次部署初始化设置密码）；尚无业务界面，不能公开部署。API 概览见 `apps/api/src/app.ts`，数据库与部署验证的限制分别见 [数据库兼容性验证](docs/database-validation.md) 和 [部署验证](docs/deployment-validation.md)。
 
 ## 规划方向
 
