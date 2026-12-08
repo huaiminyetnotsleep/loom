@@ -40,7 +40,7 @@ pnpm dev:web
 
 也可以使用 `pnpm dev:worker` 启动本地 Workers API；默认端口为 8787，与前端代理的 3000 端口不同，直接访问 `http://localhost:8787/api/health` 即可检查。Node API 的健康检查地址为 `http://localhost:3000/api/health`。
 
-执行 `pnpm typecheck`、`pnpm lint`、`pnpm test` 和 `pnpm build` 检查项目。Workers 构建使用 dry-run，不会部署或创建云资源。
+执行 `pnpm typecheck`、`pnpm lint`、`pnpm test` 和 `pnpm build` 检查项目。Workers 构建使用 dry-run，不会部署或创建云资源。数据库隔离测试的范围和限制参见 [数据库兼容性验证](docs/database-validation.md)。
 
 ### 代码格式化
 
