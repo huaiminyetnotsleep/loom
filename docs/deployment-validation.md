@@ -4,21 +4,13 @@
 
 ## 本地 Cloudflare Workers
 
-`apps/api/wrangler.local.jsonc` 仅供本地验证，数据库 ID 是占位值，不能用于远程部署。以下命令仅操作本地隔离的 `.wrangler/deploy-validation` 目录，不创建云资源：
+Workers 的部署配置在仓库根目录的 [wrangler.jsonc](../wrangler.jsonc)（本地调试与远程部署共用）：D1 绑定不写 `database_id`，本地开发时 wrangler 自动创建本地库，远程部署时由 Cloudflare 创建。迁移 SQL 随 Worker 打包，由应用在首次访问时自动执行（见[数据库迁移设计](database-migrations.md)）。本地验证只需一条命令：
 
 ```bash
-pnpm --filter @loom/web build
+pnpm dev:worker
 ```
 
-```bash
-pnpm --filter @loom/api exec wrangler d1 migrations apply DB --local --config wrangler.local.jsonc --persist-to .wrangler/deploy-validation --force
-```
-
-```bash
-pnpm --filter @loom/api exec wrangler dev --local --config wrangler.local.jsonc --persist-to .wrangler/deploy-validation
-```
-
-本机已验证静态首页、SPA 深链接、带 D1 的 `/api/health` 和不存在 API 路由的 404。缺失数据库绑定时默认健康检查仅表示服务进程可用，并不证明数据库可用。
+它会构建前端、启动本地 Worker（数据隔离在 `.wrangler/local-dev`，不创建云资源）。注意：wrangler CLI 迁移时代留下的旧本地库（有业务表但没有 `loom_migrations` 记录）无法被运行时执行器接管，迁移会报 "table already exists"——删除对应的本地状态目录后重跑本命令即可。2026-12-09 在本机验证：空库首次访问自动完成迁移；静态首页、SPA 深链接回退 `index.html`、带 D1 的 `/api/health` 返回数据库正常、初始化/登录/建域名全流程、不存在 API 路由返回 404 而非页面；`pnpm build` 的 dry-run 能用根配置打包 Worker（前端产物必须先存在，`pnpm build` 已按此排序）。缺失数据库绑定时默认健康检查仅表示服务进程可用，并不证明数据库可用。
 
 ## Docker
 

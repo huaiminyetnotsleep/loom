@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Worker 名称：默认 loom；Workers Builds 要求与 dashboard 中的 Worker 名一致。
+  // D1 不写 database_id：wrangler 4.45+ 部署时自动创建（本地开发自动创建本地库）。
+  "name": "loom",
+  "main": "apps/api/src/worker.ts",
+  "compatibility_date": "2025-04-01",
+  // 迁移 SQL 以文本模块打进 Worker 包，由 Worker 首次访问时自动执行，
+  // 部署命令因此只有 npx wrangler deploy。
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"] }],
+  // 自定义构建：每次 dev / deploy / dry-run 前依据迁移目录重新生成清单，
+  // 新增迁移文件不需要手动登记。
+  "build": {
+    "command": "pnpm --filter @loom/api gen:d1-migrations",
+    "watch_dir": "packages/database/migrations",
+  },
+  "assets": {
+    // 相对路径以本配置文件为准；部署前需先构建前端（pnpm --filter @loom/web build）。
+    "directory": "apps/web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "loom",
+    },
+  ],
+}

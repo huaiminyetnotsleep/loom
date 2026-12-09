@@ -10,8 +10,8 @@
   "scripts": {
     "dev:web": "pnpm --filter @loom/web dev",
     "dev:api": "pnpm --filter @loom/api dev:node",
-    "dev:worker": "pnpm --filter @loom/api dev:worker",
-    "build": "pnpm -r build",
+    "dev:worker": "pnpm --filter @loom/web build && wrangler dev --persist-to .wrangler/local-dev",
+    "build": "pnpm --filter @loom/web build && pnpm --filter @loom/api build && wrangler deploy --dry-run --outdir apps/api/dist/worker",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -28,6 +28,14 @@
     "husky": "^9.1.7",
     "prettier": "^3.10.2",
     "typescript": "^5.8.0",
-    "typescript-eslint": "^8.0.0"
+    "typescript-eslint": "^8.0.0",
+    "wrangler": "^4.0.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "LOOM_SETUP_TOKEN": {
+        "description": "首次设置管理员密码需要的初始化令牌：至少 32 个字符，可用 `openssl rand -hex 32` 生成；管理员密码设置完成后即失效。"
+      }
+    }
   }
 }

@@ -1,0 +1,128 @@
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import { sha256Hex } from '@loom/contracts/auth'
+import {
+  applyD1Migrations,
+  type D1MigrationsBinding,
+  type Migration,
+} from '@loom/database/d1-migrations'
+import { MIGRATIONS_DDL } from '@loom/database/migration-shared'
+import type { Database } from '@loom/database/domains'
+import { d1Database } from '../../src/platform/adapters.js'
+import { createD1Miniflare, MIGRATION_NAMES, readMigration } from '../helpers/database.js'
+
+// 清单由 scripts/gen-d1-migrations.mjs 自动生成；SQL 通过 wrangler 的 Text 规则打包。
+const GEN_SCRIPT = fileURLToPath(new URL('../../scripts/gen-d1-migrations.mjs', import.meta.url))
+
+/** 建立一次性本地 D1 并执行回调；结束释放实例。 */
+async function withD1(fn: (d1: D1MigrationsBinding, db: Database) => Promise<void>): Promise<void> {
+  const mf = createD1Miniflare()
+  try {
+    const d1 = await mf.getD1Database('DB')
+    await fn(d1, d1Database(d1))
+  } finally {
+    await mf.dispose()
+  }
+}
+
+const toMigrations = (names: readonly string[]): Migration[] =>
+  names.map((name) => ({ name, sql: readMigration(name) }))
+
+describe('D1 运行时迁移执行器', () => {
+  it('自动生成的迁移清单与迁移目录一致', () => {
+    // --check 模式在清单过期（目录与生成文件不一致）时以非零码退出。
+    execFileSync(process.execPath, [GEN_SCRIPT, '--check'])
+  })
+
+  it('空库应用全部迁移，表结构与历史记录完整，重复调用是安全的', async () => {
+    await withD1(async (d1, db) => {
+      const migrations = toMigrations(MIGRATION_NAMES)
+      const applied = await applyD1Migrations(d1, migrations)
+      expect(applied).toEqual([...MIGRATION_NAMES])
+      const tables = await db.all<{ name: string }>(
+        "select name from sqlite_master where type='table' and name not like 'sqlite_%' order by name",
+      )
+      expect(tables.map((row) => row.name)).toEqual([
+        'app_user',
+        'auth_session',
+        'domains',
+        'login_rate_limit',
+        'loom_migrations',
+      ])
+      const history = await db.all<{ name: string; checksum: string }>(
+        'select name, checksum from loom_migrations order by name',
+      )
+      expect(history.map((row) => row.name)).toEqual([...MIGRATION_NAMES])
+      for (const migration of migrations) {
+        const row = history.find((entry) => entry.name === migration.name)
+        expect(row?.checksum).toBe(await sha256Hex(migration.sql))
+      }
+      expect(await applyD1Migrations(d1, migrations)).toEqual([])
+    })
+  })
+
+  it('内容漂移与历史缺失时报错', async () => {
+    await withD1(async (d1) => {
+      const migrations = toMigrations(MIGRATION_NAMES)
+      await applyD1Migrations(d1, migrations)
+      const tampered = migrations.map((migration) =>
+        migration.name === '0002_notes.sql'
+          ? { ...migration, sql: `${migration.sql}\n` }
+          : migration,
+      )
+      await expect(applyD1Migrations(d1, tampered)).rejects.toThrow(/Migration history mismatch/)
+      await expect(applyD1Migrations(d1, migrations.slice(0, 5))).rejects.toThrow(
+        /Migration history is missing files/,
+      )
+    })
+  })
+
+  it('迁移名不合法或乱序时报错', async () => {
+    await withD1(async (d1) => {
+      await expect(
+        applyD1Migrations(d1, [{ name: '0001_x.SQL', sql: 'select 1' }]),
+      ).rejects.toThrow(/Invalid migration name/)
+      await expect(
+        applyD1Migrations(d1, [
+          { name: '0002_a.sql', sql: 'create table t1(a)' },
+          { name: '0001_b.sql', sql: 'create table t2(a)' },
+        ]),
+      ).rejects.toThrow(/ascending order/)
+      await expect(
+        applyD1Migrations(d1, [
+          { name: '0001_a.sql', sql: 'create table t1(a)' },
+          { name: '0001_b.sql', sql: 'create table t2(a)' },
+        ]),
+      ).rejects.toThrow(/numbers must be unique/)
+    })
+  })
+
+  it('历史记录完整时从记录之后继续', async () => {
+    await withD1(async (d1, db) => {
+      // 0001 已被"另一实例"完整应用（记录与表结构都在）：执行器应从 0002 继续。
+      const migrations = toMigrations(MIGRATION_NAMES)
+      await db.run(migrations[0].sql)
+      await db.run(MIGRATIONS_DDL)
+      await db.run('insert into loom_migrations (name, checksum) values (?, ?)', [
+        migrations[0].name,
+        await sha256Hex(migrations[0].sql),
+      ])
+      const applied = await applyD1Migrations(d1, migrations)
+      expect(applied).toEqual([...MIGRATION_NAMES].slice(1))
+    })
+  })
+
+  it('只有记录没有表结构时如实报错', async () => {
+    await withD1(async (d1, db) => {
+      // 伪造认领（只有记录没有表结构）：执行单条迁移缺失下一条迁移的表，如实报错。
+      const migrations = toMigrations(MIGRATION_NAMES)
+      await db.run(MIGRATIONS_DDL)
+      await db.run('insert into loom_migrations (name, checksum) values (?, ?)', [
+        migrations[0].name,
+        await sha256Hex(migrations[0].sql),
+      ])
+      await expect(applyD1Migrations(d1, migrations)).rejects.toThrow(/no such table/i)
+    })
+  })
+})

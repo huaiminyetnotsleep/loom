@@ -13,7 +13,7 @@
 - `worker.test.ts`：打包后在真实本地 Worker + D1 binding 中运行，并验证按来源隔离的登录限速。
 - `node-migrations.test.ts`：Node 迁移执行器的历史校验、增量升级、文件重开后的持久化与失败回滚。
 
-Node 迁移器使用独立的 `loom_migrations` 和 SHA-256，不与 Wrangler 的 `d1_migrations` 共享历史。它接受已排序的可信 SQL，SQL 不得自行控制事务。Node 将所有待执行迁移放在一个事务中，Wrangler 按迁移文件处理，失败边界不同。不应简单按分号拆分 SQL。
+Node 迁移器使用独立的 `loom_migrations` 和 SHA-256；Cloudflare 侧由 Worker 运行时执行器（[d1-migrations.ts](../packages/database/src/d1-migrations.ts)）使用同名同结构的表，Wrangler CLI 的 `d1_migrations` 已不再使用。迁移器接受已排序的可信 SQL，SQL 不得自行控制事务。Node 将所有待执行迁移放在一个事务中，Cloudflare 侧按迁移文件处理（记录与 SQL 同一个 D1 batch 事务），失败边界不同。不应简单按分号拆分 SQL。
 
 ## 结论与限制
 

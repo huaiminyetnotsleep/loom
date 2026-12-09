@@ -1,4 +1,0 @@
-# 本地 wrangler dev 使用的 Worker 变量示例。
-# 复制为 .dev.vars 后填值（.dev.vars* 已被 git 忽略，不会提交）。
-# 至少 32 个字符，例如 openssl rand -hex 32 的输出。
-LOOM_SETUP_TOKEN=

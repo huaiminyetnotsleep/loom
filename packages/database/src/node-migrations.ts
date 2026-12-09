@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { MIGRATIONS_DDL, validateMigrationNames } from './migration-shared.js'
 
 /** 单个迁移文件的内容；`name` 必须是 `NNNN_描述.sql` 形式且按序递增。 */
 export interface Migration {
@@ -8,7 +9,7 @@ export interface Migration {
 }
 
 /**
- * Node 侧实验性迁移执行器（不用于 Cloudflare，D1 迁移走 Wrangler）。
+ * Node 侧实验性迁移执行器（Cloudflare 走 Worker 运行时执行器 d1-migrations.ts）。
  *
  * 行为约定：
  * - `loom_migrations` 表记录迁移名与 SQL 的 SHA-256 校验值；
@@ -20,21 +21,10 @@ export interface Migration {
  * 返回本次实际执行的迁移名列表。
  */
 export function applyMigrations(db: DatabaseSync, migrations: Migration[]): string[] {
-  const names = migrations.map((migration) => migration.name)
-  if (names.some((name) => !/^\d+_[a-z0-9_-]+\.sql$/.test(name))) {
-    throw new Error('Invalid migration name')
-  }
-  if (
-    new Set(names).size !== names.length ||
-    names.some((name, index) => index > 0 && names[index - 1] >= name)
-  ) {
-    throw new Error('Migrations must have unique names in ascending order')
-  }
+  validateMigrationNames(migrations)
   db.exec('BEGIN IMMEDIATE')
   try {
-    db.exec(
-      'CREATE TABLE IF NOT EXISTS loom_migrations (name TEXT PRIMARY KEY, checksum TEXT NOT NULL)',
-    )
+    db.exec(MIGRATIONS_DDL)
     const history = db.prepare('SELECT name, checksum FROM loom_migrations ORDER BY name').all()
     if (history.length > migrations.length) throw new Error('Migration history is missing files')
     const checksum = (sql: string) => createHash('sha256').update(sql).digest('hex')

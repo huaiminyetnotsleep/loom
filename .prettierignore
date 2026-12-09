@@ -6,3 +6,5 @@ node_modules
 pnpm-lock.yaml
 # release-please 生成并维护，格式由其决定
 CHANGELOG.md
+# 由 scripts/gen-d1-migrations.mjs 生成，格式由生成器独占
+apps/api/src/platform/d1-migrations.generated.ts

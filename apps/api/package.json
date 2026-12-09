@@ -4,8 +4,8 @@
   "type": "module",
   "scripts": {
     "dev:node": "tsx watch src/node.ts",
-    "dev:worker": "wrangler dev --local",
-    "build": "tsup && wrangler deploy --dry-run --outdir dist/worker",
+    "build": "tsup",
+    "gen:d1-migrations": "node scripts/gen-d1-migrations.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --experimental-sqlite ./node_modules/vitest/vitest.mjs run"
   },
@@ -21,7 +21,6 @@
     "miniflare": "5.20261203.0-beta",
     "tsup": "^8.4.0",
     "tsx": "^4.19.0",
-    "vitest": "^3.1.0",
-    "wrangler": "^4.0.0"
+    "vitest": "^3.1.0"
   }
 }

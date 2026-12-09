@@ -10,6 +10,7 @@ export interface D1Statement {
 
 export interface D1Binding {
   prepare(sql: string): D1Statement
+  batch(statements: D1Statement[]): Promise<unknown>
 }
 
 /** 把 Node `node:sqlite` 连接适配为共享仓储使用的 `Database`。 */

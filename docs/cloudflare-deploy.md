@@ -1,0 +1,113 @@
+# Cloudflare 部署
+
+本文面向想把 Loom 部署到自己 Cloudflare 账号的用户。整个过程只用到 Cloudflare 免费额度内的资源：1 个 Worker 和 1 个 D1 数据库（个人自用规模足够，具体限额以 Cloudflare 官方文档为准）。
+
+> 说明：Loom 的本地验证已完整通过；真实 Cloudflare 账号上的部署尚未实测。本文按 Cloudflare 官方文档编写，实际页面和步骤可能与之略有出入，以控制台为准。
+
+部署后的效果：Cloudflare 分配的 `*.workers.dev` 网址（或你自己的域名）直接打开 Loom，数据存在 D1 数据库里。
+
+## 方式一：一键部署（推荐）
+
+1. 点击 [README](../README.md#cloudflare-一键部署) 顶部的 Deploy to Cloudflare 按钮，用 GitHub 账号登录并授权。
+2. Cloudflare 会把仓库复制到你的 GitHub 账号（拥有推送权限的副本，不是 fork），并进入部署配置页。
+3. 配置页会提示填写初始化令牌 `LOOM_SETUP_TOKEN`：
+   - 生成一条：`openssl rand -hex 32`（输出至少 32 个字符）。
+   - 它只用于首次设置管理员密码，设置完成后即失效。
+   - 如果部署页没有该项，先继续部署，稍后按[下文](#如果部署时没填令牌)补上。
+4. 构建与部署命令会自动预填，直接采用即可，无需手动输入。部署命令就是 Cloudflare 官方默认的 `npx wrangler deploy`：**这一步自动创建名为 `loom` 的 Worker 与 D1 数据库**；数据库表结构不用你操心——应用在首次被访问时自动执行全部迁移。
+5. 选择 Save and Deploy。构建完成后会给出 `*.workers.dev` 网址。
+6. 打开该网址，填入刚才的初始化令牌，设置管理员密码（至少 12 个字符），即可开始使用。
+
+数据库迁移随应用版本一起打包：每次部署后，Worker 在首次被访问时自动把未执行的迁移建到数据库里，毫秒级完成；没有独立的迁移命令，也不存在"代码已上线、表还没建"的窗口。
+
+### 如果部署时没填令牌
+
+未配置令牌时，首次初始化会被拒绝（提示"服务端未配置初始化令牌"）。补救方式：在 Cloudflare 控制台打开该 Worker → Settings → Variables and Secrets → 添加 **Secret** 类型的变量 `LOOM_SETUP_TOKEN`，然后重新触发一次部署（Deployments 页面重新执行或推送任意提交）。此路径尚未实测，入口名称以控制台为准。
+
+初始化完成后，令牌即失效，可以删除这个变量。
+
+## 自定义域名
+
+1. 你的域名需要先接入 Cloudflare（NS 托管到 Cloudflare）。
+2. 控制台打开该 Worker → Settings → Domains & Routes → Add Custom Domain，填入子域名（如 `loom.example.com`）并确认，Cloudflare 会自动配置路由与 HTTPS 证书。
+
+会话 Cookie 的安全标志按请求协议自动判断，HTTPS 下自动启用，无需配置。
+
+## 备份与恢复
+
+D1 内置 Time Travel（始终开启，不额外收费），可以把数据库恢复到过去的某个时间点：
+
+- 免费版可恢复 **7 天内**、付费版可恢复 **30 天内**的任意时点。
+- 恢复会**覆盖**数据库当前内容并取消进行中的查询；恢复操作本身会返回一个"撤销用"的时间点，可以再恢复回去。
+
+在登录了 Cloudflare 的终端、仓库根目录下执行：
+
+```bash
+pnpm exec wrangler d1 time-travel info loom
+```
+
+```bash
+pnpm exec wrangler d1 time-travel restore loom --timestamp=<UNIX 时间戳>
+```
+
+Time Travel 不是长期备份。要保留更久，可以定期导出 SQL：
+
+```bash
+pnpm exec wrangler d1 export loom --remote --output loom-backup.sql
+```
+
+导出命令的参数以 `pnpm exec wrangler d1 export --help` 为准；导出文件的恢复方式与格式细节待真实部署后在本节补充。
+
+## 升级
+
+一键部署在你自己的 GitHub 账号创建仓库副本，Cloudflare 监听它的 `main` 分支：把上游更新合并进副本并推送，Cloudflare 就会自动构建、部署，并执行新的数据库迁移。
+
+```bash
+git clone https://github.com/<你的用户名>/<部署时创建的仓库名>.git
+cd <仓库名>
+git remote add upstream https://github.com/huaiminyetnotsleep/loom.git
+git fetch upstream
+git merge upstream/main
+git push
+```
+
+如果你的副本在 GitHub 上显示为 fork，也可以直接用仓库页面的 Sync fork 按钮代替上面的 merge 和 push。
+
+升级时新代码先上线、迁移随后执行，因此短暂窗口内接口可能行为不一；完成后打开页面确认正常即可。
+
+## 方式二：命令行部署
+
+适合不想经过 GitHub、或想直接从本地部署的情况。前提：Node.js 22.12+、pnpm 10，已完成 `pnpm install`。
+
+```bash
+pnpm exec wrangler login
+```
+
+登录会打开浏览器授权（或用 `CLOUDFLARE_API_TOKEN` 环境变量，需要 Workers Scripts 与 D1 的编辑权限）。然后：
+
+```bash
+pnpm build
+```
+
+```bash
+pnpm exec wrangler deploy
+```
+
+（等价于在仓库根目录执行 `npx wrangler deploy`。）先构建前端（`wrangler deploy` 要求 `apps/web/dist` 已存在），再部署 Worker——首次执行自动创建名为 `loom` 的 Worker 和 D1 数据库；表结构由应用在首次被访问时自动迁移。
+
+在本机终端首次部署后，wrangler 可能把自动创建的 `database_id` 写回根目录的 `wrangler.jsonc`。**不要提交这个改动**，用 `git checkout wrangler.jsonc` 还原即可；不写回也不影响后续部署。
+
+## 推送自动部署（Workers Builds）
+
+命令行部署的 Worker 也可以接入 Git：Cloudflare 控制台 → 该 Worker → Settings → Builds → Connect，选择 GitHub 仓库（用一键部署的副本仓库，或本仓库）。连接时构建与部署命令保持默认即可（构建命令来自仓库 `package.json` 的 `build` 脚本，部署命令为官方的 `npx wrangler deploy`）；之后每次推送到生产分支都会自动构建、部署，新迁移由应用自动执行。
+
+注意：同一 Cloudflare 账号里 Worker 和 D1 的名字都是 `loom`，一键部署和命令行部署指向的是同一组资源；但若你**尚未部署过**，两条路径只能先走一条——第二条会因资源重名而失败。
+
+## 已知未验证事项
+
+以下环节依赖真实 Cloudflare 账号，尚未实测：
+
+- Deploy 按钮完整流程（含 monorepo 根目录配置能否被按钮流程接受）；
+- 初始化令牌在部署页的呈现形式，以及填入后是否成为 Secret；
+- Workers Builds 预填命令与构建环境的行为；
+- Time Travel 恢复与导出命令在真实库上的执行。

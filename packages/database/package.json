@@ -5,6 +5,11 @@
   "exports": {
     "./domains": "./src/domains.ts",
     "./auth": "./src/auth.ts",
-    "./node-migrations": "./src/node-migrations.ts"
+    "./node-migrations": "./src/node-migrations.ts",
+    "./d1-migrations": "./src/d1-migrations.ts",
+    "./migration-shared": "./src/migration-shared.ts"
+  },
+  "dependencies": {
+    "@loom/contracts": "workspace:*"
   }
 }

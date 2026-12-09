@@ -60,8 +60,6 @@ Loom/
 │   │   │   └── worker.ts           # Cloudflare Workers 入口
 │   │   ├── test/                   # 冒烟与双端集成测试
 │   │   ├── local/                  # 本地 SQLite 文件（运行时生成，不提交）
-│   │   ├── wrangler.jsonc          # Workers 部署配置
-│   │   ├── wrangler.local.jsonc    # 本地 D1 + 静态资源验证配置
 │   │   ├── tsup.config.ts          # Node 入口打包
 │   │   └── tsup.docker.config.ts   # Docker 入口打包
 │   └── web/                        # React + Vite 前端
@@ -86,6 +84,8 @@ Loom/
 ├── CLAUDE.md                       # 项目协作规范
 ├── README.md
 ├── package.json                    # 根脚本与共享开发依赖
+├── wrangler.jsonc                  # Workers 部署配置（本地调试与远程部署共用）
+├── .dev.vars.example               # Worker 变量示例（wrangler dev 与一键部署页共用）
 ├── pnpm-workspace.yaml
 ├── pnpm-lock.yaml
 ├── tsconfig.base.json
@@ -98,51 +98,52 @@ Loom/
 
 ### 根目录
 
-| 文件                      | 作用                                                                               |
-| ------------------------- | ---------------------------------------------------------------------------------- |
-| `package.json`            | 根清单与脚本：dev:web、dev:api、dev:worker、build、typecheck、lint、format、test。 |
-| `pnpm-workspace.yaml`     | 工作区范围：`apps/*`、`packages/*`。                                               |
-| `pnpm-lock.yaml`          | 依赖锁定；Docker 构建使用冻结锁文件。                                              |
-| `tsconfig.base.json`      | 各包继承的严格 TypeScript 编译选项。                                               |
-| `eslint.config.js`        | ESLint 9 扁平配置，忽略 `dist`、`node_modules`、`.wrangler`。                      |
-| `.prettierrc.json`        | 统一格式规则。                                                                     |
-| `.prettierignore`         | 格式化忽略范围。                                                                   |
-| `.npmrc`                  | `engine-strict=true`，强制 Node 版本要求。                                         |
-| `.gitignore`              | 忽略依赖、构建产物、本地数据库、密钥和 Wrangler 本地状态。                         |
-| `.dockerignore`           | 缩小 Docker 构建上下文。                                                           |
-| `CLAUDE.md`               | 项目协作规范：分层约定、迁移单语句约定、验证与提交要求。                           |
-| `README.md`               | 快速开始、常用命令与当前项目状态。                                                 |
-| `.vscode/extensions.json` | 推荐的编辑器扩展。                                                                 |
-| `.vscode/settings.json`   | 保存时格式化等共享设置。                                                           |
-| `.claude/launch.json`     | 本机浏览器预览启动配置，已被忽略，不进入仓库。                                     |
+| 文件                      | 作用                                                                                                                             |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `package.json`            | 根清单与脚本：dev:web、dev:api、dev:worker、build、typecheck、lint、format、test；`cloudflare.bindings` 描述一键部署页的待填项。 |
+| `wrangler.jsonc`          | Workers 部署配置：入口、静态资源、D1 绑定（不写 `database_id`，部署时自动创建）与 `.sql` 文本规则；本地调试与远程部署共用。      |
+| `.dev.vars.example`       | Worker 本地变量示例（`LOOM_SETUP_TOKEN`）；wrangler dev 与一键部署页共用。                                                       |
+| `pnpm-workspace.yaml`     | 工作区范围：`apps/*`、`packages/*`。                                                                                             |
+| `pnpm-lock.yaml`          | 依赖锁定；Docker 构建使用冻结锁文件。                                                                                            |
+| `tsconfig.base.json`      | 各包继承的严格 TypeScript 编译选项。                                                                                             |
+| `eslint.config.js`        | ESLint 9 扁平配置，忽略 `dist`、`node_modules`、`.wrangler`。                                                                    |
+| `.prettierrc.json`        | 统一格式规则。                                                                                                                   |
+| `.prettierignore`         | 格式化忽略范围。                                                                                                                 |
+| `.npmrc`                  | `engine-strict=true`，强制 Node 版本要求。                                                                                       |
+| `.gitignore`              | 忽略依赖、构建产物、本地数据库、密钥和 Wrangler 本地状态。                                                                       |
+| `.dockerignore`           | 缩小 Docker 构建上下文。                                                                                                         |
+| `CLAUDE.md`               | 项目协作规范：分层约定、迁移单语句约定、验证与提交要求。                                                                         |
+| `README.md`               | 快速开始、常用命令与当前项目状态。                                                                                               |
+| `.vscode/extensions.json` | 推荐的编辑器扩展。                                                                                                               |
+| `.vscode/settings.json`   | 保存时格式化等共享设置。                                                                                                         |
+| `.claude/launch.json`     | 本机浏览器预览启动配置，已被忽略，不进入仓库。                                                                                   |
 
 ### apps/api —— 服务端
 
-| 路径                                    | 作用                                                                                   |
-| --------------------------------------- | -------------------------------------------------------------------------------------- |
-| `src/app.ts`                            | 组合根：健康检查、挂载认证与域名路由、`/api/*` 404 兜底；不实现业务逻辑。              |
-| `src/modules/auth/routes.ts`            | 认证 HTTP 层：读取 Cookie、映射状态码，并导出 `requireAuth` 守卫。                     |
-| `src/modules/auth/service.ts`           | 认证业务：首次设置密码、登录、原子限速预扣、会话创建/校验/撤销。                       |
-| `src/modules/domains/routes.ts`         | 域名 HTTP 层：注册路由、内置认证守卫，把服务错误映射为状态码与 `details`。             |
-| `src/modules/domains/service.ts`        | 域名业务：Zod 校验、名称查重、按到期日期推导状态。                                     |
-| `src/platform/adapters.ts`              | 把 `node:sqlite` 与 D1 binding 适配为共享仓储使用的 `Database`，生产与测试同源。       |
-| `src/platform/node-runtime.ts`          | Node 运行时：打开 SQLite、执行迁移、组装平台选项、启动 HTTP 服务并可选托管前端。       |
-| `src/node.ts`                           | Node 开发入口：配置数据库路径与端口，委托 `platform` 打开数据库并启动服务。            |
-| `src/docker.ts`                         | Docker 入口：SQLite 固定在 `/data`，由 Node 托管 `/app/web` 下的前端静态资源。         |
-| `src/worker.ts`                         | Workers 入口：按请求用 D1 适配器创建应用，按协议决定 Cookie 安全标志；不缓存首个请求。 |
-| `test/helpers/database.ts`              | 共享测试夹具：SQLite/D1 适配、迁移执行、Miniflare 构造与 HTTP 请求辅助。               |
-| `test/database/compat.test.ts`          | 数据库级唯一、非空与 CHECK 约束在 SQLite 与本地 D1 上的一致性。                        |
-| `test/database/api.test.ts`             | 经 HTTP 的双端域名 CRUD、健康检查、404 与状态推导。                                    |
-| `test/database/auth.test.ts`            | 双端认证：初始化、登录、会话撤销、并发限速、8 小时过期。                               |
-| `test/database/node-migrations.test.ts` | Node 迁移执行器：记录、漂移检测、重复执行、持久化与失败回滚。                          |
-| `test/database/worker.test.ts`          | 在真实本地 Worker + D1 binding 中运行共享仓储。                                        |
-| `tsup.config.ts`                        | 打包 Node 入口；`noExternal` 保证 workspace 源码被打进产物。                           |
-| `tsup.docker.config.ts`                 | 打包 Docker 入口，复用同一 `noExternal` 列表。                                         |
-| `wrangler.jsonc`                        | Workers 部署配置（入口、兼容日期）；生产 D1 绑定需在真实账户补充。                     |
-| `wrangler.local.jsonc`                  | 本地验证：D1 binding、前端静态资源、SPA 回退与 `/api/*` 优先。                         |
-| `package.json`                          | API 包脚本（dev:node、dev:worker、build、test）与依赖。                                |
-| `tsconfig.json`                         | API 包类型检查配置，继承根基础配置。                                                   |
-| `local/loom.sqlite`                     | 本地开发数据库，运行时生成，已被忽略。                                                 |
+| 路径                                    | 作用                                                                                                          |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `src/app.ts`                            | 组合根：健康检查、挂载认证与域名路由、`/api/*` 404 兜底；不实现业务逻辑。                                     |
+| `src/modules/auth/routes.ts`            | 认证 HTTP 层：读取 Cookie、映射状态码，并导出 `requireAuth` 守卫。                                            |
+| `src/modules/auth/service.ts`           | 认证业务：首次设置密码、登录、原子限速预扣、会话创建/校验/撤销。                                              |
+| `src/modules/domains/routes.ts`         | 域名 HTTP 层：注册路由、内置认证守卫，把服务错误映射为状态码与 `details`。                                    |
+| `src/modules/domains/service.ts`        | 域名业务：Zod 校验、名称查重、按到期日期推导状态。                                                            |
+| `src/platform/adapters.ts`              | 把 `node:sqlite` 与 D1 binding 适配为共享仓储使用的 `Database`，生产与测试同源。                              |
+| `src/platform/d1-migrations.ts`         | Worker 侧迁移入口：调用运行时执行器；清单 `d1-migrations.generated.ts` 由脚本自动生成。                       |
+| `src/platform/node-runtime.ts`          | Node 运行时：打开 SQLite、执行迁移、组装平台选项、启动 HTTP 服务并可选托管前端。                              |
+| `src/node.ts`                           | Node 开发入口：配置数据库路径与端口，委托 `platform` 打开数据库并启动服务。                                   |
+| `src/docker.ts`                         | Docker 入口：SQLite 固定在 `/data`，由 Node 托管 `/app/web` 下的前端静态资源。                                |
+| `src/worker.ts`                         | Workers 入口：按请求用 D1 适配器创建应用，按协议决定 Cookie 安全标志；不缓存首个请求。                        |
+| `test/helpers/database.ts`              | 共享测试夹具：SQLite/D1 适配、迁移执行、Miniflare 构造与 HTTP 请求辅助。                                      |
+| `test/database/compat.test.ts`          | 数据库级唯一、非空与 CHECK 约束在 SQLite 与本地 D1 上的一致性。                                               |
+| `test/database/api.test.ts`             | 经 HTTP 的双端域名 CRUD、健康检查、404 与状态推导。                                                           |
+| `test/database/auth.test.ts`            | 双端认证：初始化、登录、会话撤销、并发限速、8 小时过期。                                                      |
+| `test/database/node-migrations.test.ts` | Node 迁移执行器：记录、漂移检测、重复执行、持久化与失败回滚。                                                 |
+| `test/database/worker.test.ts`          | 在真实本地 Worker + D1 binding 中运行共享仓储。                                                               |
+| `tsup.config.ts`                        | 打包 Node 入口；`noExternal` 保证 workspace 源码被打进产物。                                                  |
+| `tsup.docker.config.ts`                 | 打包 Docker 入口，复用同一 `noExternal` 列表。                                                                |
+| `package.json`                          | API 包脚本（dev:node、build、gen:d1-migrations、test）与依赖；Workers 配置统一在仓库根目录的 wrangler.jsonc。 |
+| `tsconfig.json`                         | API 包类型检查配置，继承根基础配置。                                                                          |
+| `local/loom.sqlite`                     | 本地开发数据库，运行时生成，已被忽略。                                                                        |
 
 ### apps/web —— 前端
 
@@ -187,19 +188,20 @@ Loom/
 
 ### packages/database —— 数据访问
 
-| 路径                                     | 作用                                                           |
-| ---------------------------------------- | -------------------------------------------------------------- |
-| `migrations/0001_domains.sql`            | 域名表：唯一名称与到期日期约束。                               |
-| `migrations/0002_notes.sql`              | 为域名表增加备注列。                                           |
-| `migrations/0003_app_user.sql`           | 单用户密码凭据（盐、哈希、迭代次数）。                         |
-| `migrations/0004_auth_session.sql`       | 服务端会话：令牌哈希与过期时间。                               |
-| `migrations/0005_login_attempt.sql`      | 旧版单行限速表，已废弃；由 `0007` 删除。                       |
-| `migrations/0006_login_rate_limit.sql`   | 按来源分桶的登录限速表。                                       |
-| `migrations/0007_drop_login_attempt.sql` | 删除废弃的 `login_attempt` 表。                                |
-| `src/domains.ts`                         | `Database` 最小 SQL 接口与域名仓储（CRUD、按名称查询、计数）。 |
-| `src/auth.ts`                            | 认证仓储：用户凭据、会话查询/删除、限速原子预扣。              |
-| `src/node-migrations.ts`                 | Node 迁移执行器：校验和记录、漂移检测、单事务回滚。            |
-| `package.json`                           | 子路径导出与依赖声明。                                         |
+| 路径                                     | 作用                                                                             |
+| ---------------------------------------- | -------------------------------------------------------------------------------- |
+| `migrations/0001_domains.sql`            | 域名表：唯一名称与到期日期约束。                                                 |
+| `migrations/0002_notes.sql`              | 为域名表增加备注列。                                                             |
+| `migrations/0003_app_user.sql`           | 单用户密码凭据（盐、哈希、迭代次数）。                                           |
+| `migrations/0004_auth_session.sql`       | 服务端会话：令牌哈希与过期时间。                                                 |
+| `migrations/0005_login_attempt.sql`      | 旧版单行限速表，已废弃；由 `0007` 删除。                                         |
+| `migrations/0006_login_rate_limit.sql`   | 按来源分桶的登录限速表。                                                         |
+| `migrations/0007_drop_login_attempt.sql` | 删除废弃的 `login_attempt` 表。                                                  |
+| `src/domains.ts`                         | `Database` 最小 SQL 接口与域名仓储（CRUD、按名称查询、计数）。                   |
+| `src/auth.ts`                            | 认证仓储：用户凭据、会话查询/删除、限速原子预扣。                                |
+| `src/node-migrations.ts`                 | Node 迁移执行器：校验和记录、漂移检测、单事务回滚。                              |
+| `src/d1-migrations.ts`                   | D1 运行时迁移执行器：单 batch 事务（失败边界与 Node 一致）、并发安全、漂移检测。 |
+| `package.json`                           | 子路径导出与依赖声明。                                                           |
 
 ### deploy/docker —— 容器部署
 
@@ -217,6 +219,7 @@ Loom/
 | `database-migrations.md`   | 迁移策略：单语句约定、双端执行方式与废弃说明。            |
 | `database-validation.md`   | 数据库验证的结论与两端差异记录。                          |
 | `deployment-validation.md` | Docker 与本地 Workers 的验证记录和限制。                  |
+| `cloudflare-deploy.md`     | Cloudflare 部署：一键部署、自定义域名、备份与升级。       |
 | `login-flow.md`            | 登录流程图（Mermaid）与安全边界。                         |
 | `ci-release.md`            | CI 与发版流程：本地钩子、CI 任务、Release PR 与分支保护。 |
 
@@ -235,7 +238,7 @@ Loom/
 
 ## Cloudflare 一键部署方向
 
-评估 Deploy to Cloudflare 按钮、Workers Builds、D1 创建与绑定、迁移及安全的管理员初始化。授权、密钥输入和费用确认可能需要人工操作；数据库创建不等于迁移已经执行。以上只是调研方向，尚未在测试账户实测，不要将其表述为已实现。
+本地部分已实现（2026-12-09）：仓库根目录统一 Wrangler 配置、根 `deploy` / `dev:worker` 脚本、Deploy 按钮与中文部署文档（[cloudflare-deploy.md](cloudflare-deploy.md)）。远程部分（真实账户上的按钮流程、Workers Builds、迁移实际执行）尚未实测；授权、密钥输入和费用确认仍需人工操作，数据库创建不等于迁移已经执行。
 
 ## 下一步建议
 

@@ -1,0 +1,19 @@
+// 由 scripts/gen-d1-migrations.mjs 依据 packages/database/migrations 自动生成，请勿手改。
+import type { Migration } from '@loom/database/d1-migrations'
+import m0001 from '../../../../packages/database/migrations/0001_domains.sql'
+import m0002 from '../../../../packages/database/migrations/0002_notes.sql'
+import m0003 from '../../../../packages/database/migrations/0003_app_user.sql'
+import m0004 from '../../../../packages/database/migrations/0004_auth_session.sql'
+import m0005 from '../../../../packages/database/migrations/0005_login_attempt.sql'
+import m0006 from '../../../../packages/database/migrations/0006_login_rate_limit.sql'
+import m0007 from '../../../../packages/database/migrations/0007_drop_login_attempt.sql'
+
+export const D1_MIGRATIONS: Migration[] = [
+  { name: '0001_domains.sql', sql: m0001 },
+  { name: '0002_notes.sql', sql: m0002 },
+  { name: '0003_app_user.sql', sql: m0003 },
+  { name: '0004_auth_session.sql', sql: m0004 },
+  { name: '0005_login_attempt.sql', sql: m0005 },
+  { name: '0006_login_rate_limit.sql', sql: m0006 },
+  { name: '0007_drop_login_attempt.sql', sql: m0007 },
+]

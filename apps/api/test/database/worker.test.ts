@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
-import { createD1Miniflare, MIGRATION_NAMES, readMigration } from '../helpers/database.js'
+import { createD1Miniflare } from '../helpers/database.js'
 import { expect, it } from 'vitest'
 
 const PASSWORD = 'correct-horse-battery'
@@ -18,18 +18,17 @@ it('runs shared repository code and per-source login limits in a real local Work
       format: ['esm'],
       platform: 'neutral',
       noExternal: ['hono', 'zod', '@loom/database', '@loom/contracts'],
+      loader: { '.sql': 'text' },
       outDir: directory,
       silent: true,
     })
     const script = readFileSync(join(directory, 'worker.js'), 'utf8')
     mf = createD1Miniflare(script, { LOOM_SETUP_TOKEN: SETUP_TOKEN })
-    const db = await mf.getD1Database('DB')
+    // Worker 首次访问自动执行迁移：空 D1 也会自动建表，健康检查直接通过。
     const beforeMigration = await mf.dispatchFetch('http://localhost/api/health')
-    expect(beforeMigration.status).toBe(503)
-    expect(await beforeMigration.json()).toEqual({ status: 'error', database: 'error' })
-    for (const name of MIGRATION_NAMES) {
-      await db.prepare(readMigration(name)).run()
-    }
+    expect(beforeMigration.status).toBe(200)
+    expect(await beforeMigration.json()).toEqual({ status: 'ok', database: 'ok' })
+    const db = await mf.getD1Database('DB')
     await db
       .prepare('INSERT INTO domains (id, name, expires_on, notes) VALUES (?, ?, ?, ?)')
       .bind(1, 'worker.example', '2030-01-01', null)
