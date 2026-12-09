@@ -1,56 +1,54 @@
 # Loom
 
-Loom 是一个规划中的域名管理项目，目标是在同一套代码中支持 Cloudflare 和 Docker 两种部署方式。
+Loom 是一个自托管的域名管理工具：记录你持有的域名和到期日期，标出到期状态，避免忘记续费。单用户密码登录，数据在自己手里，提供 Docker 和 Cloudflare 两种部署方式。
 
-## 项目状态
+## 目前能做什么
 
-已有最小骨架、本地数据库与部署验证、域名管理 API，以及单用户密码认证（PBKDF2 哈希、数据库会话、登录失败限速、初始化令牌保护首次设置、Origin 来源校验）；前端已实现登录与域名列表页。尚无编辑/导入导出界面。版本发布时 Docker 镜像自动构建并推送到 GHCR。部署方式见 [Cloudflare 一键部署](#cloudflare-一键部署) 和 [Docker 部署](#docker-部署)。数据库表结构与迁移策略分别见 [数据库表设计](docs/database-schema.md) 和 [数据库迁移设计](docs/database-migrations.md)。
+- 域名的增删查（编辑界面还没有），按到期日期自动推导状态：正常 / 即将到期 / 已过期；
+- 单用户密码登录：PBKDF2 密码哈希、服务端会话、登录失败限速、首次初始化由令牌保护、跨站请求校验；
+- Docker 部署（GHCR 镜像）与 Cloudflare 部署（Workers + D1）。
 
-## 规划方向
+## 还没有的功能
 
-- 管理域名信息，并根据到期日期提供状态与提醒。
-- 支持数据导入与导出，以及后续的账号、DNS 信息和通知管理。
-- 提供 Cloudflare 和 Docker 两种部署方式。
+- 域名编辑界面（目前删了重建）；
+- 数据导入与导出；
+- 到期提醒与通知；
+- 多用户。
 
-以上为规划方向，具体功能范围和实现方式可能随开发调整。
+## 快速开始
 
-## 技术方向
-
-当前拟评估使用 React、Vite、Hono 和 TypeScript，配合 Cloudflare D1 或 Docker 中的 SQLite 存储。数据库驱动、认证、部署和双平台兼容性仍需通过实际验证，尚未确定最终方案。
-
-Cloudflare 与 Docker 部署默认各自使用独立数据库，不会自动同步数据。
-
-## Cloudflare 一键部署
+### Cloudflare（推荐）
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/huaiminyetnotsleep/loom)
 
-点击按钮，Cloudflare 会把仓库复制到你的 GitHub 账号，自动创建 Worker 与 D1 数据库并完成部署。部署页面会要求填写初始化令牌 `LOOM_SETUP_TOKEN`（至少 32 个字符，可用 `openssl rand -hex 32` 生成；只在首次设置管理员密码时使用一次）。完整说明见 [Cloudflare 部署](docs/cloudflare-deploy.md)。
+点击按钮，Cloudflare 会把仓库复制到你的 GitHub 账号，自动创建 Worker 与 D1 数据库并完成部署；部署页面会要求填写初始化令牌 `LOOM_SETUP_TOKEN`。完整步骤见 [Cloudflare 部署](docs/cloudflare-deploy.md)。本地验证已完整通过；真实账号上的部署尚未实测，遇到问题欢迎提 issue。
 
-## Docker 部署
+### Docker
 
-发布版本时镜像自动构建为多架构（amd64 / arm64）并推送到 GHCR：`ghcr.io/huaiminyetnotsleep/loom`，面向最终用户：
+镜像已发布到 GHCR：`ghcr.io/huaiminyetnotsleep/loom`，拉取即用：
 
 - [安装](docs/install.md)
 - [升级](docs/upgrade.md)
 - [备份与恢复](docs/backup-restore.md)
 
-compose 参考配置：[deploy/docker/compose.deploy.yaml](deploy/docker/compose.deploy.yaml) 直接使用 GHCR 镜像；[deploy/docker/compose.yaml](deploy/docker/compose.yaml) 是从源码构建的本地验证配置。
+## 环境变量
+
+| 变量               | 说明                                                                                                            |
+| ------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `LOOM_SETUP_TOKEN` | 首次设置管理员密码时需要填写的初始化令牌，至少 32 个字符（`openssl rand -hex 32` 生成）；密码设置完成后即失效。 |
+| `LOOM_TRUST_PROXY` | 仅 Docker/Node 部署使用：部署在可信反向代理之后时设为 `1`，登录限速改按真实访客地址计数。                       |
+
+全部示例见 [.env.example](.env.example)；Cloudflare Workers 本地调试与一键部署页使用 [.dev.vars.example](.dev.vars.example)。
 
 ## 本地开发
 
-需要 Node.js 22.12 或更新版本，以及 pnpm 10。安装依赖：
+需要 Node.js 22.12+ 和 pnpm 10：
 
 ```bash
 pnpm install
 ```
 
-首次打开页面时需要设置管理员密码，并填入环境变量 `LOOM_SETUP_TOKEN`（至少 32 个字符，密码设置完成后失效）。全部环境变量示例见 [.env.example](.env.example)：
-
-```bash
-export LOOM_SETUP_TOKEN="$(openssl rand -hex 32)"   # 记下这个值，初始化页面要填
-```
-
-分别启动 API 和前端（前端开发服务器将 `/api` 代理到 Node API 的 3000 端口）：
+日常开发分别启动 Node API 与前端（前端开发服务器把 `/api` 代理到 3000 端口）：
 
 ```bash
 pnpm dev:api
@@ -60,22 +58,30 @@ pnpm dev:api
 pnpm dev:web
 ```
 
-也可以用 `pnpm dev:worker` 验证 Cloudflare 这条部署路径：一条命令构建前端并启动本地 Worker，首次访问时应用会自动在本地 D1 上执行数据库迁移；直接在浏览器打开 `http://localhost:8787` 就是完整应用（`/api/health` 可检查数据库状态）。注意两点：前端是构建产物，改完前端要重跑这条命令；本地数据隔离在已被 git 忽略的 `.wrangler/local-dev` 目录。本地 Worker 的初始化令牌从仓库根目录的 `.dev.vars` 读取（复制 [.dev.vars.example](.dev.vars.example) 后填值）。日常前端开发仍用 `pnpm dev:api` + `pnpm dev:web`，此时 Node API 的健康检查地址为 `http://localhost:3000/api/health`。
+用 `pnpm dev:worker` 验证 Cloudflare 部署路径：一条命令构建前端并启动本地 Worker，打开 `http://localhost:8787` 就是完整应用（首次访问自动在本地 D1 上执行迁移；数据隔离在已被忽略的 `.wrangler/local-dev`；初始化令牌从根目录 `.dev.vars` 读取，复制 [.dev.vars.example](.dev.vars.example) 后填值）。
 
-执行 `pnpm typecheck`、`pnpm lint`、`pnpm test` 和 `pnpm build` 检查项目。Workers 构建使用 dry-run，不会部署或创建云资源。数据库隔离测试的范围和限制参见 [数据库兼容性验证](docs/database-validation.md)。
+检查项目：`pnpm format:check`、`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`（Workers 构建使用 dry-run，不会创建云资源）。
 
-### 代码格式化
+## 文档
 
-项目使用 Prettier 统一格式化代码、JSON、文档等文件。运行 `pnpm format` 格式化项目，运行 `pnpm format:check` 检查格式而不修改文件。VS Code 用户安装推荐的 Prettier 扩展后，项目配置会在保存时自动格式化；其他编辑器可配置使用项目本地的 Prettier 和 `.prettierrc.json`。提交前请执行格式检查。
+| 文档                                            | 说明                                       |
+| ----------------------------------------------- | ------------------------------------------ |
+| [Cloudflare 部署](docs/cloudflare-deploy.md)    | 一键部署、令牌填写、自定义域名、备份与升级 |
+| [安装（Docker）](docs/install.md)               | 从零启动到首次初始化                       |
+| [升级（Docker）](docs/upgrade.md)               | 拉新镜像重建容器                           |
+| [备份与恢复（Docker）](docs/backup-restore.md)  | 复制 SQLite 文件备份与恢复                 |
+| [数据库表设计](docs/database-schema.md)         | 每张表的用途与字段约束                     |
+| [数据库迁移设计](docs/database-migrations.md)   | 单语句迁移约定与两套执行器                 |
+| [数据库兼容性验证](docs/database-validation.md) | SQLite 与 D1 的兼容结论                    |
+| [部署验证](docs/deployment-validation.md)       | Docker 与本地 Workers 的验证记录           |
+| [登录与会话流程](docs/login-flow.md)            | 认证流程图与安全边界                       |
+| [CI 与发版流程](docs/ci-release.md)             | 提交规范、CI 校验与 release-please         |
+| [项目设计](docs/project-plan.md)                | 项目结构与技术决策                         |
 
-## 开发路线
+## 安全
 
-1. 搭建最小项目结构与开发环境。
-2. 验证 D1 和 SQLite 的数据访问及迁移。
-3. 分别验证 Cloudflare 和 Docker 部署。
-4. 逐步实现认证、域名管理及其他功能。
-5. 完善安装、升级、备份和恢复文档。
+发现问题请通过 [SECURITY.md](SECURITY.md) 中的私密渠道报告，不要公开 issue。请勿把密钥、环境变量文件或本地数据库提交进仓库。
 
-## 安全提示
+## 许可证
 
-请勿将真实密钥、环境变量文件或本地数据库提交至仓库。初始化与跨站请求防护已就位，备份与恢复流程见[备份文档](docs/backup-restore.md)；正式公开部署前，还应完成生产环境的实际验证。
+[MIT](LICENSE)
