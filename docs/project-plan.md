@@ -169,10 +169,15 @@ Loom/
 | `src/components/domains/DomainCreateForm.tsx` | 新建域名表单与提交反馈。                                                         |
 | `src/components/domains/DomainTable.tsx`      | 域名表格与删除操作。                                                             |
 | `src/components/domains/StatusBadge.tsx`      | 到期状态徽标（正常/即将到期/已过期）。                                           |
-| `src/components/layout/PageHeader.tsx`        | 页面标题、说明与右侧操作区。                                                     |
+| `src/components/layout/AppLayout.tsx`         | 路由布局：把受保护的子页面渲染进 BasicLayout。                                   |
+| `src/components/layout/BasicLayout.tsx`       | 应用外壳：左侧固定侧栏、sticky header 与内容区。                                 |
+| `src/components/layout/LogoutButton.tsx`      | header 右侧的退出登录按钮。                                                      |
+| `src/components/layout/SidebarNav.tsx`        | 侧栏导航菜单与当前项高亮。                                                       |
+| `src/components/layout/nav-links.ts`          | 菜单数据与当前项匹配逻辑。                                                       |
+| `src/components/layout/nav-links.test.ts`     | 菜单数据与匹配逻辑的单元测试。                                                   |
 | `src/pages/LoginPage.tsx`                     | 登录/初始化页面容器。                                                            |
-| `src/pages/DomainsPage.tsx`                   | 域名管理主页：列表、新建、登出。                                                 |
-| `src/routes/index.tsx`                        | 路由表与 `RequireAuth` 门控。                                                    |
+| `src/pages/DomainsPage.tsx`                   | 域名管理主页：列表与新建（登出已移至 header）。                                  |
+| `src/routes/index.tsx`                        | 路由表：`RequireAuth` 门控与嵌套布局路由。                                       |
 | `src/routes/paths.ts`                         | 路由路径常量。                                                                   |
 | `src/stores/auth.ts`                          | Zustand 认证状态与动作（refresh/login/setup/logout/expire）。                    |
 | `src/stores/auth.test.ts`                     | 认证 store 单元测试。                                                            |

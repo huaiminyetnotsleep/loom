@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router'
 import { useAuthStore } from '@/stores/auth'
+import { AppLayout } from '@/components/layout/AppLayout'
 import LoginPage from '@/pages/LoginPage'
 import DomainsPage from '@/pages/DomainsPage'
 import { paths } from './paths'
@@ -17,13 +18,14 @@ export function AppRoutes() {
     <Routes>
       <Route path={paths.login} element={<LoginPage />} />
       <Route
-        path={paths.home}
         element={
           <RequireAuth>
-            <DomainsPage />
+            <AppLayout />
           </RequireAuth>
         }
-      />
+      >
+        <Route path={paths.home} element={<DomainsPage />} />
+      </Route>
       <Route path="*" element={<Navigate to={paths.home} replace />} />
     </Routes>
   )
