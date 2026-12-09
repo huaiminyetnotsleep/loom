@@ -2,7 +2,7 @@
 
 ## 支持范围
 
-只支持最新发布的版本。升级方式见 [Docker 升级](docs/upgrade.md)；Cloudflare 部署的升级见 [Cloudflare 部署](docs/cloudflare-deploy.md)。
+只支持最新发布的版本。升级方式见 [Docker 升级](docs/docker-deploy.md#升级)；Cloudflare 部署的升级见 [Cloudflare 部署](docs/cloudflare-deploy.md)。
 
 ## 如何报告漏洞
 

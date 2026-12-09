@@ -8,6 +8,13 @@
     "node": ">=22.12.0"
   },
   "scripts": {
+    "dev": "pnpm run \"/^dev:(api|web)$/\"",
+    "dev:docker": "docker compose -f deploy/docker/compose.yaml up --build",
+    "stop:docker": "docker compose -f deploy/docker/compose.yaml down",
+    "clean": "node scripts/clean-local-data.mjs",
+    "clean:node": "node scripts/clean-local-data.mjs node",
+    "clean:worker": "node scripts/clean-local-data.mjs worker",
+    "clean:docker": "node scripts/clean-local-data.mjs docker",
     "dev:web": "pnpm --filter @loom/web dev",
     "dev:api": "pnpm --filter @loom/api dev:node",
     "dev:worker": "pnpm --filter @loom/web build && wrangler dev --persist-to .wrangler/local-dev",
@@ -16,7 +23,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "pnpm -r test",
+    "test": "pnpm -r test && node --test scripts/clean-local-data.test.mjs",
     "prepare": "husky"
   },
   "devDependencies": {

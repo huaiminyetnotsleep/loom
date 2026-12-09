@@ -1,8 +1,12 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Hono, type Context } from 'hono'
 import { describe, expect, it, vi } from 'vitest'
 import {
   isSecureRequest,
   lastForwardedFor,
+  loadDotEnv,
   nodeAppOptions,
   parseTrustProxy,
 } from '../src/platform/node-runtime.js'
@@ -19,6 +23,31 @@ const probe = async (headers: Record<string, string> = {}): Promise<Context> => 
   await app.request('/probe', { headers })
   return captured[0]
 }
+
+describe('loadDotEnv', () => {
+  it('loads a file without overriding existing environment values', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'loom-env-'))
+    const first = 'LOOM_TEST_ENV_NEW'
+    const second = 'LOOM_TEST_ENV_EXISTING'
+    const oldFirst = process.env[first]
+    const oldSecond = process.env[second]
+    try {
+      delete process.env[first]
+      process.env[second] = 'shell'
+      expect(loadDotEnv(join(dir, 'missing'))).toEqual([])
+      writeFileSync(join(dir, '.env'), `${first}=file\n${second}=file\n`)
+      expect(loadDotEnv(join(dir, '.env'))).toContain(first)
+      expect(process.env[first]).toBe('file')
+      expect(process.env[second]).toBe('shell')
+    } finally {
+      if (oldFirst === undefined) delete process.env[first]
+      else process.env[first] = oldFirst
+      if (oldSecond === undefined) delete process.env[second]
+      else process.env[second] = oldSecond
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
 
 describe('parseTrustProxy', () => {
   it('is enabled only for the literal 1', () => {

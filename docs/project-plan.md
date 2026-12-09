@@ -13,7 +13,7 @@ Loom 是自托管的域名管理工具，开发时参考了同级 `domains-manag
 
 - Loom Git 仓库和 `main` 分支已初始化，已有远程仓库和初始提交。
 - README 和 `.gitignore` 已编写；开始新工作前先检查 Git 状态，保留现有未提交修改。
-- 已完成最小骨架、数据库验证、部署验证与基础业务：pnpm workspace、域名 CRUD、单用户密码认证（含初始化令牌保护）、Secure Cookie 自动判断、登录限速代理适配、Origin 来源校验和 React 管理界面；Node SQLite、本地 D1、本地 Workers 与 Docker 均已通过验证。CI 与 release-please 发版流程已配置并发布 v0.1.0，Docker 镜像自动发布到 GHCR。Cloudflare 部署的本地部分已完成（见 deployment-validation.md），真实账户部署尚未实测；导入导出尚未实现。
+- 已完成最小骨架、数据库验证、部署验证与基础业务：pnpm workspace、域名 CRUD、单用户密码认证（含初始化令牌保护）、Secure Cookie 自动判断、登录限速代理适配、Origin 来源校验和 React 管理界面；Node SQLite、本地 D1、本地 Workers 与 Docker 均已通过验证。CI 与 release-please 发版流程已配置并发布 v0.1.0，Docker 镜像自动发布到 GHCR。Cloudflare 命令行和 Deploy 按钮部署已在真实账号验证（见 deployment-validation.md）；导入导出尚未实现。
 - 现有 `domains-manage` 使用 Next.js 和 Supabase，可用作需求、界面和业务规则参考；Loom 不需要沿用其架构或复制所有功能。
 
 ## 技术选型
@@ -80,6 +80,8 @@ Loom/
 │   └── database/                   # SQL 仓储与迁移
 ├── deploy/docker/                  # Dockerfile 与 Compose
 ├── docs/                           # 设计与验证文档
+├── scripts/                        # 本地数据清理脚本与测试
+├── .env.example                    # Node 与 Docker 环境变量示例
 ├── .vscode/                        # 编辑器共享设置
 ├── CLAUDE.md                       # 项目协作规范
 ├── README.md
@@ -98,25 +100,27 @@ Loom/
 
 ### 根目录
 
-| 文件                      | 作用                                                                                                                             |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `package.json`            | 根清单与脚本：dev:web、dev:api、dev:worker、build、typecheck、lint、format、test；`cloudflare.bindings` 描述一键部署页的待填项。 |
-| `wrangler.jsonc`          | Workers 部署配置：入口、静态资源、D1 绑定（不写 `database_id`，部署时自动创建）与 `.sql` 文本规则；本地调试与远程部署共用。      |
-| `.dev.vars.example`       | Worker 本地变量示例（`LOOM_SETUP_TOKEN`）；wrangler dev 与一键部署页共用。                                                       |
-| `pnpm-workspace.yaml`     | 工作区范围：`apps/*`、`packages/*`。                                                                                             |
-| `pnpm-lock.yaml`          | 依赖锁定；Docker 构建使用冻结锁文件。                                                                                            |
-| `tsconfig.base.json`      | 各包继承的严格 TypeScript 编译选项。                                                                                             |
-| `eslint.config.js`        | ESLint 9 扁平配置，忽略 `dist`、`node_modules`、`.wrangler`。                                                                    |
-| `.prettierrc.json`        | 统一格式规则。                                                                                                                   |
-| `.prettierignore`         | 格式化忽略范围。                                                                                                                 |
-| `.npmrc`                  | `engine-strict=true`，强制 Node 版本要求。                                                                                       |
-| `.gitignore`              | 忽略依赖、构建产物、本地数据库、密钥和 Wrangler 本地状态。                                                                       |
-| `.dockerignore`           | 缩小 Docker 构建上下文。                                                                                                         |
-| `CLAUDE.md`               | 项目协作规范：分层约定、迁移单语句约定、验证与提交要求。                                                                         |
-| `README.md`               | 快速开始、常用命令与当前项目状态。                                                                                               |
-| `.vscode/extensions.json` | 推荐的编辑器扩展。                                                                                                               |
-| `.vscode/settings.json`   | 保存时格式化等共享设置。                                                                                                         |
-| `.claude/launch.json`     | 本机浏览器预览启动配置，已被忽略，不进入仓库。                                                                                   |
+| 文件                           | 作用                                                                                                                                                                       |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `package.json`                 | 根清单与脚本：dev、dev:web、dev:api、dev:worker、dev:docker、stop:docker、clean 系列、build、typecheck、lint、format、test；`cloudflare.bindings` 描述一键部署页的待填项。 |
+| `wrangler.jsonc`               | Workers 部署配置：入口、静态资源、D1 绑定（不写 `database_id`，部署时自动创建）与 `.sql` 文本规则；本地调试与远程部署共用。                                                |
+| `.env.example`                 | Node 和 Docker 本地环境变量示例。                                                                                                                                          |
+| `scripts/clean-local-data.mjs` | 按调试方式清理本地数据。                                                                                                                                                   |
+| `.dev.vars.example`            | Worker 本地变量示例（`LOOM_SETUP_TOKEN`）；wrangler dev 与一键部署页共用。                                                                                                 |
+| `pnpm-workspace.yaml`          | 工作区范围：`apps/*`、`packages/*`。                                                                                                                                       |
+| `pnpm-lock.yaml`               | 依赖锁定；Docker 构建使用冻结锁文件。                                                                                                                                      |
+| `tsconfig.base.json`           | 各包继承的严格 TypeScript 编译选项。                                                                                                                                       |
+| `eslint.config.js`             | ESLint 9 扁平配置，忽略 `dist`、`node_modules`、`.wrangler`。                                                                                                              |
+| `.prettierrc.json`             | 统一格式规则。                                                                                                                                                             |
+| `.prettierignore`              | 格式化忽略范围。                                                                                                                                                           |
+| `.npmrc`                       | `engine-strict=true`，强制 Node 版本要求。                                                                                                                                 |
+| `.gitignore`                   | 忽略依赖、构建产物、本地数据库、密钥和 Wrangler 本地状态。                                                                                                                 |
+| `.dockerignore`                | 缩小 Docker 构建上下文。                                                                                                                                                   |
+| `CLAUDE.md`                    | 项目协作规范：分层约定、迁移单语句约定、验证与提交要求。                                                                                                                   |
+| `README.md`                    | 快速开始、常用命令与当前项目状态。                                                                                                                                         |
+| `.vscode/extensions.json`      | 推荐的编辑器扩展。                                                                                                                                                         |
+| `.vscode/settings.json`        | 保存时格式化等共享设置。                                                                                                                                                   |
+| `.claude/launch.json`          | 本机浏览器预览启动配置，已被忽略，不进入仓库。                                                                                                                             |
 
 ### apps/api —— 服务端
 
@@ -129,10 +133,12 @@ Loom/
 | `src/modules/domains/service.ts`        | 域名业务：Zod 校验、名称查重、按到期日期推导状态。                                                            |
 | `src/platform/adapters.ts`              | 把 `node:sqlite` 与 D1 binding 适配为共享仓储使用的 `Database`，生产与测试同源。                              |
 | `src/platform/d1-migrations.ts`         | Worker 侧迁移入口：调用运行时执行器；清单 `d1-migrations.generated.ts` 由脚本自动生成。                       |
-| `src/platform/node-runtime.ts`          | Node 运行时：打开 SQLite、执行迁移、组装平台选项、启动 HTTP 服务并可选托管前端。                              |
-| `src/node.ts`                           | Node 开发入口：配置数据库路径与端口，委托 `platform` 打开数据库并启动服务。                                   |
+| `src/platform/node-runtime.ts`          | Node 运行时：读取环境文件、打开 SQLite、执行迁移、组装平台选项并启动 HTTP 服务。                              |
+| `src/node.ts`                           | Node 开发入口：读取根目录 `.env`，配置数据库路径与端口并启动服务。                                            |
 | `src/docker.ts`                         | Docker 入口：SQLite 固定在 `/data`，由 Node 托管 `/app/web` 下的前端静态资源。                                |
 | `src/worker.ts`                         | Workers 入口：按请求用 D1 适配器创建应用，按协议决定 Cookie 安全标志；不缓存首个请求。                        |
+| `test/node-runtime.test.ts`             | Node 运行时和环境文件读取测试。                                                                               |
+| `test/database/d1-migrations.test.ts`   | D1 迁移执行器测试。                                                                                           |
 | `test/helpers/database.ts`              | 共享测试夹具：SQLite/D1 适配、迁移执行、Miniflare 构造与 HTTP 请求辅助。                                      |
 | `test/database/compat.test.ts`          | 数据库级唯一、非空与 CHECK 约束在 SQLite 与本地 D1 上的一致性。                                               |
 | `test/database/api.test.ts`             | 经 HTTP 的双端域名 CRUD、健康检查、404 与状态推导。                                                           |
@@ -205,16 +211,19 @@ Loom/
 
 ### deploy/docker —— 容器部署
 
-| 路径           | 作用                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------- |
-| `Dockerfile`   | 两阶段构建：安装依赖并打包前端与 Docker 服务端；运行阶段非 root，数据库位于 `/data`。 |
-| `compose.yaml` | 本地编排：仅绑定 `127.0.0.1:13001`，命名 volume 持久化 `/data`。                      |
+| 路径                  | 作用                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| `Dockerfile`          | 两阶段构建：安装依赖并打包前端与 Docker 服务端；运行阶段非 root，数据库位于 `/data`。 |
+| `compose.yaml`        | 本地源码构建：绑定 `127.0.0.1:13001`，读取根目录 `.env`，独立 volume 保存数据。       |
+| `compose.deploy.yaml` | 使用 GHCR 镜像的部署配置。                                                            |
 
 ### docs —— 文档
 
 | 路径                       | 作用                                                      |
 | -------------------------- | --------------------------------------------------------- |
 | `project-plan.md`          | 项目目标、当前状态、技术方向、结构与里程碑（本文件）。    |
+| `local-development.md`     | 三种本地调试方式及清理命令。                              |
+| `docker-deploy.md`         | Docker 安装、升级、备份与恢复。                           |
 | `database-schema.md`       | 表结构、字段含义与状态推导。                              |
 | `database-migrations.md`   | 迁移策略：单语句约定、双端执行方式与废弃说明。            |
 | `database-validation.md`   | 数据库验证的结论与两端差异记录。                          |
@@ -238,7 +247,7 @@ Loom/
 
 ## Cloudflare 一键部署方向
 
-本地部分已实现（2026-12-09）：仓库根目录统一 Wrangler 配置、根 `deploy` / `dev:worker` 脚本、Deploy 按钮与中文部署文档（[cloudflare-deploy.md](cloudflare-deploy.md)）。远程部分（真实账户上的按钮流程、Workers Builds、迁移实际执行）尚未实测；授权、密钥输入和费用确认仍需人工操作，数据库创建不等于迁移已经执行。
+仓库根目录统一 Wrangler 配置、`dev:worker` 脚本、Deploy 按钮与中文部署文档（[cloudflare-deploy.md](cloudflare-deploy.md)）。命令行和按钮部署已在真实账号验证，数据库迁移在首次访问时自动执行；Workers Builds 推送部署等未验证事项见部署验证记录。
 
 ## 下一步建议
 

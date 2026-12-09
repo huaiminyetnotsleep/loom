@@ -12,6 +12,18 @@ import { sqliteDatabase } from './adapters.js'
 
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite')
 
+/** 仅在文件不存在时跳过，已有环境变量优先。 */
+export function loadDotEnv(path: string | URL): string[] {
+  const previous = new Set(Object.keys(process.env))
+  try {
+    process.loadEnvFile(path)
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return []
+    throw error
+  }
+  return Object.keys(process.env).filter((key) => !previous.has(key))
+}
+
 /** 读取目录下按名称排序的单语句迁移文件；目录可以是路径或 file: URL。 */
 function readMigrations(directory: string | URL) {
   return readdirSync(directory)

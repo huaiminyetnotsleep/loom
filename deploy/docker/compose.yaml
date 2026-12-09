@@ -1,10 +1,13 @@
 # 本地验证配置：从源码构建镜像运行，用于开发期验证（见 docs/deployment-validation.md）。
-# 面向最终用户的镜像部署配置是同目录的 compose.deploy.yaml。
+# 使用方法见 docs/local-development.md；面向最终用户的是 compose.deploy.yaml。
+name: loom-dev
 services:
   app:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile
+    env_file:
+      - ../../.env
     ports:
       - '127.0.0.1:13001:3000'
     volumes:

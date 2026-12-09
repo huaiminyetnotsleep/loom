@@ -21,15 +21,11 @@ Loom 是一个自托管的域名管理工具：记录你持有的域名和到期
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/huaiminyetnotsleep/loom)
 
-点击按钮，Cloudflare 会把仓库复制到你的 GitHub 账号，自动创建 Worker 与 D1 数据库并完成部署；部署页面会要求填写初始化令牌 `LOOM_SETUP_TOKEN`。完整步骤见 [Cloudflare 部署](docs/cloudflare-deploy.md)。命令行部署已在真实账号实测通过；Deploy 按钮流程尚未实测，遇到问题欢迎提 issue。
+点击按钮，Cloudflare 会把仓库复制到你的 GitHub 账号，自动创建 Worker 与 D1 数据库并完成部署；部署页面会要求填写初始化令牌 `LOOM_SETUP_TOKEN`。完整步骤见 [Cloudflare 部署](docs/cloudflare-deploy.md)。命令行部署与 Deploy 按钮流程均已在真实账号实测通过。
 
 ### Docker
 
-镜像已发布到 GHCR：`ghcr.io/huaiminyetnotsleep/loom`，拉取即用：
-
-- [安装](docs/install.md)
-- [升级](docs/upgrade.md)
-- [备份与恢复](docs/backup-restore.md)
+镜像已发布到 GHCR：`ghcr.io/huaiminyetnotsleep/loom`，拉取即用。安装、升级与备份步骤见 [Docker 部署](docs/docker-deploy.md)。
 
 ## 环境变量
 
@@ -48,17 +44,19 @@ Loom 是一个自托管的域名管理工具：记录你持有的域名和到期
 pnpm install
 ```
 
-日常开发分别启动 Node API 与前端（前端开发服务器把 `/api` 代理到 3000 端口）：
+复制 `.env.example` 为 `.env`，填入初始化令牌：
 
 ```bash
-pnpm dev:api
+cp .env.example .env
 ```
+
+启动前端和 API：
 
 ```bash
-pnpm dev:web
+pnpm dev
 ```
 
-用 `pnpm dev:worker` 验证 Cloudflare 部署路径：一条命令构建前端并启动本地 Worker，打开 `http://localhost:8787` 就是完整应用（首次访问自动在本地 D1 上执行迁移；数据隔离在已被忽略的 `.wrangler/local-dev`；初始化令牌从根目录 `.dev.vars` 读取，复制 [.dev.vars.example](.dev.vars.example) 后填值）。
+打开 `http://localhost:5173`。其他调试方式、停止和清空数据见 [本地开发](docs/local-development.md)。
 
 检查项目：`pnpm format:check`、`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`（Workers 构建使用 dry-run，不会创建云资源）。
 
@@ -67,9 +65,8 @@ pnpm dev:web
 | 文档                                            | 说明                                       |
 | ----------------------------------------------- | ------------------------------------------ |
 | [Cloudflare 部署](docs/cloudflare-deploy.md)    | 一键部署、令牌填写、自定义域名、备份与升级 |
-| [安装（Docker）](docs/install.md)               | 从零启动到首次初始化                       |
-| [升级（Docker）](docs/upgrade.md)               | 拉新镜像重建容器                           |
-| [备份与恢复（Docker）](docs/backup-restore.md)  | 复制 SQLite 文件备份与恢复                 |
+| [Docker 部署](docs/docker-deploy.md)            | 安装、升级、备份与恢复                     |
+| [本地开发](docs/local-development.md)           | 本地调试命令与数据管理                     |
 | [数据库表设计](docs/database-schema.md)         | 每张表的用途与字段约束                     |
 | [数据库迁移设计](docs/database-migrations.md)   | 单语句迁移约定与两套执行器                 |
 | [数据库兼容性验证](docs/database-validation.md) | SQLite 与 D1 的兼容结论                    |
