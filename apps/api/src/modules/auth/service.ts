@@ -48,7 +48,7 @@ export type AuthServiceResult<T> = { ok: true; value: T } | { ok: false; error: 
  */
 export function createAuthService(
   db: AuthDatabase,
-  options: { now?: () => Date; setupToken?: string } = {},
+  options: { now?: () => Date; setupToken?: string; passwordIterations?: number } = {},
 ) {
   const repo = auth(db)
   const now = options.now ?? (() => new Date())
@@ -93,7 +93,7 @@ export function createAuthService(
       if (!matches) return { ok: false, error: 'invalid_setup_token' }
       const parsed = authSetupSchema.safeParse(body)
       if (!parsed.success) return { ok: false, error: 'invalid_input' }
-      const user = await hashPassword(parsed.data.password)
+      const user = await hashPassword(parsed.data.password, options.passwordIterations)
       await repo.setUser(
         {
           password_salt: user.salt,

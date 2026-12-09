@@ -54,6 +54,9 @@ export default {
       db: d1Database(binding),
       secureCookies: new URL(request.url).protocol === 'https:',
       setupToken: env.LOOM_SETUP_TOKEN,
+      // Cloudflare Workers 运行时限制 PBKDF2 迭代次数不超过 100,000（本地 workerd 不强制，
+      // 因此该差异只在真实环境暴露）；Node/Docker 无此限制，维持默认 310,000。
+      passwordIterations: 100_000,
       clientIdentity,
     } satisfies AppOptions)
     return app.fetch(request, env, context)

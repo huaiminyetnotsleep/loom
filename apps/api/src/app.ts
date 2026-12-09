@@ -9,6 +9,8 @@ export interface AppOptions {
   secureCookies?: boolean | ((c: Context) => boolean)
   /** 首次初始化所需令牌；未配置或过短时拒绝初始化。 */
   setupToken?: string
+  /** 新密码的 PBKDF2 迭代次数；缺省 310,000。Workers 运行时上限 100,000，入口需按平台传入。 */
+  passwordIterations?: number
   now?: () => Date
   clientIdentity?: (c: Context) => string | undefined
 }
@@ -47,6 +49,7 @@ export function createApp(options: AppOptions) {
   const { routes, requireAuth } = createAuth(db, {
     secureCookies: secureOf,
     setupToken: options.setupToken,
+    passwordIterations: options.passwordIterations,
     now: options.now,
     clientIdentity: options.clientIdentity,
   })

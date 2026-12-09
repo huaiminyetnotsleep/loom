@@ -8,6 +8,8 @@ export interface AuthOptions {
   secureCookies: boolean | ((c: Context) => boolean)
   /** 首次初始化所需令牌；来自部署环境，未配置或过短时拒绝初始化。 */
   setupToken?: string
+  /** 新密码的 PBKDF2 迭代次数；缺省 310,000，Workers 入口传 100,000（运行时上限）。 */
+  passwordIterations?: number
   now?: () => Date
   /** Only a platform adapter may supply a trusted client address. */
   clientIdentity?: (c: Context) => string | undefined
@@ -25,7 +27,11 @@ const errorStatus: Record<AuthServiceError, 400 | 401 | 403 | 409 | 429 | 503> =
 }
 
 export function createAuth(db: AuthDatabase, options: AuthOptions) {
-  const service = createAuthService(db, { now: options.now, setupToken: options.setupToken })
+  const service = createAuthService(db, {
+    now: options.now,
+    setupToken: options.setupToken,
+    passwordIterations: options.passwordIterations,
+  })
 
   // Cookie 安全标志按请求解析；布尔值视为所有请求相同的静态判断。
   const secureOf = (c: Context): boolean =>
