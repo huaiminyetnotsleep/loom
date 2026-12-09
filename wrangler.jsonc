@@ -3,6 +3,8 @@
   // Worker 名称：默认 loom；Workers Builds 要求与 dashboard 中的 Worker 名一致。
   // D1 不写 database_id：wrangler 4.45+ 部署时自动创建（本地开发自动创建本地库）。
   "name": "loom",
+  // 部署时保留 dashboard 上配置的普通变量（Secret 类型无需此项，部署总是保留）。
+  "keep_vars": true,
   "main": "apps/api/src/worker.ts",
   "compatibility_date": "2025-04-01",
   // 迁移 SQL 以文本模块打进 Worker 包，由 Worker 首次访问时自动执行，

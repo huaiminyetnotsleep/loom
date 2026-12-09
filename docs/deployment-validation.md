@@ -12,6 +12,22 @@ pnpm dev:worker
 
 它会构建前端、启动本地 Worker（数据隔离在 `.wrangler/local-dev`，不创建云资源）。注意：wrangler CLI 迁移时代留下的旧本地库（有业务表但没有 `loom_migrations` 记录）无法被运行时执行器接管，迁移会报 "table already exists"——删除对应的本地状态目录后重跑本命令即可。2026-12-09 在本机验证：空库首次访问自动完成迁移；静态首页、SPA 深链接回退 `index.html`、带 D1 的 `/api/health` 返回数据库正常、初始化/登录/建域名全流程、不存在 API 路由返回 404 而非页面；`pnpm build` 的 dry-run 能用根配置打包 Worker（前端产物必须先存在，`pnpm build` 已按此排序）。缺失数据库绑定时默认健康检查仅表示服务进程可用，并不证明数据库可用。
 
+## 真实 Cloudflare 首次部署（2026-12-09）
+
+用命令行 `wrangler deploy` 完成首次真实部署（Worker 与 D1 均名为 loom）。实测结果：
+
+- 部署自动创建 Worker 与 D1（配置不写 `database_id`）；
+- 迁移在首次访问时自动执行，`/api/health` 直接返回数据库正常，没有手动迁移步骤；
+- `LOOM_SETUP_TOKEN` 设置后生效：错误令牌返回 403 `invalid_setup_token` 而非"未配置"；
+- 管理员密码设置与登录由用户在浏览器完成。
+
+过程中发现并修复两个只在真实环境暴露的问题：
+
+1. **Workers 的 PBKDF2 迭代上限**：生产运行时限制 PBKDF2 迭代不超过 100,000（本机 miniflare 的 workerd 不强制该上限，本地测试无法复现），默认 310,000 次导致初始化接口 500；修复为 Worker 入口传 100,000（差异说明见[登录与会话流程](login-flow.md)）。
+2. **部署会清除 dashboard 上配置的普通变量**：`wrangler deploy` 默认按配置重建绑定，普通变量不在配置即被删除；Secret 类型总是保留（wrangler 源码与官方文档确认）。已在 wrangler.jsonc 配置 `keep_vars: true`。
+
+尚未验证：Deploy 按钮完整流程、Workers Builds 推送部署、自定义域名、Time Travel 恢复与导出。
+
 ## Docker
 
 Docker 相关文件：[deploy/docker/Dockerfile](../deploy/docker/Dockerfile)、[compose.yaml](../deploy/docker/compose.yaml)（从源码构建的本地验证配置）与 [compose.deploy.yaml](../deploy/docker/compose.deploy.yaml)（面向用户的镜像部署参考配置，配套文档见[安装](install.md)、[升级](upgrade.md)、[备份与恢复](backup-restore.md)）。

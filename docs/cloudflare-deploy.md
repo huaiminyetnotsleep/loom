@@ -2,7 +2,7 @@
 
 本文面向想把 Loom 部署到自己 Cloudflare 账号的用户。整个过程只用到 Cloudflare 免费额度内的资源：1 个 Worker 和 1 个 D1 数据库（个人自用规模足够，具体限额以 Cloudflare 官方文档为准）。
 
-> 说明：Loom 的本地验证已完整通过；真实 Cloudflare 账号上的部署尚未实测。本文按 Cloudflare 官方文档编写，实际页面和步骤可能与之略有出入，以控制台为准。
+> 说明：命令行部署路径已在真实 Cloudflare 账号上实测通过（2026-12-09，见[部署验证](deployment-validation.md)）；Deploy 按钮完整流程尚未实测。实际页面和步骤可能与本文略有出入，以控制台为准。
 
 部署后的效果：Cloudflare 分配的 `*.workers.dev` 网址（或你自己的域名）直接打开 Loom，数据存在 D1 数据库里。
 
@@ -103,11 +103,18 @@ pnpm exec wrangler deploy
 
 注意：同一 Cloudflare 账号里 Worker 和 D1 的名字都是 `loom`，一键部署和命令行部署指向的是同一组资源；但若你**尚未部署过**，两条路径只能先走一条——第二条会因资源重名而失败。
 
+## 变量与密钥
+
+`LOOM_SETUP_TOKEN` 等敏感值请用 **Secret** 类型添加：控制台该 Worker → Settings → Variables and Secrets → 类型选 Secret，或执行 `pnpm exec wrangler secret put LOOM_SETUP_TOKEN`。Secret 不会被部署清除，也不会以明文出现在配置里。
+
+控制台里配置的**普通变量**默认会被 `wrangler deploy` 清除（部署按配置重建绑定）。本仓库已在 wrangler.jsonc 配置 `keep_vars: true`，部署时会保留它们；用其他配置部署时请加同样的选项。
+
 ## 已知未验证事项
 
 以下环节依赖真实 Cloudflare 账号，尚未实测：
 
 - Deploy 按钮完整流程（含 monorepo 根目录配置能否被按钮流程接受）；
 - 初始化令牌在部署页的呈现形式，以及填入后是否成为 Secret；
-- Workers Builds 预填命令与构建环境的行为；
+- Workers Builds 推送部署的预填命令与构建环境行为；
+- 自定义域名配置；
 - Time Travel 恢复与导出命令在真实库上的执行。

@@ -21,7 +21,7 @@ Loom 是一个自托管的域名管理工具：记录你持有的域名和到期
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/huaiminyetnotsleep/loom)
 
-点击按钮，Cloudflare 会把仓库复制到你的 GitHub 账号，自动创建 Worker 与 D1 数据库并完成部署；部署页面会要求填写初始化令牌 `LOOM_SETUP_TOKEN`。完整步骤见 [Cloudflare 部署](docs/cloudflare-deploy.md)。本地验证已完整通过；真实账号上的部署尚未实测，遇到问题欢迎提 issue。
+点击按钮，Cloudflare 会把仓库复制到你的 GitHub 账号，自动创建 Worker 与 D1 数据库并完成部署；部署页面会要求填写初始化令牌 `LOOM_SETUP_TOKEN`。完整步骤见 [Cloudflare 部署](docs/cloudflare-deploy.md)。命令行部署已在真实账号实测通过；Deploy 按钮流程尚未实测，遇到问题欢迎提 issue。
 
 ### Docker
 
