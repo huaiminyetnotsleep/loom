@@ -6,6 +6,7 @@ import { paths } from '@/routes/paths'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { ThemeToggle } from '@/components/theme/ThemeToggle'
 import { isActive, navGroups } from './nav-links'
 import { LogoutButton } from './LogoutButton'
 import { SidebarNav } from './SidebarNav'
@@ -107,6 +108,7 @@ export function BasicLayout({ children }: { children: ReactNode }) {
               )}
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-2">
+              <ThemeToggle />
               <LogoutButton />
             </div>
           </div>
