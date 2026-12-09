@@ -2,7 +2,7 @@
 
 ## 项目目标
 
-Loom 是规划中的域名管理平台，参考同级 `domains-manage` 项目的产品思路，使用一个代码仓库支持两种独立部署：
+Loom 是自托管的域名管理工具，开发时参考了同级 `domains-manage` 项目的产品思路，使用一个代码仓库支持两种独立部署：
 
 - Cloudflare Workers + D1。
 - Docker + Node.js + 本地 SQLite，使用持久化 volume。
@@ -13,7 +13,7 @@ Loom 是规划中的域名管理平台，参考同级 `domains-manage` 项目的
 
 - Loom Git 仓库和 `main` 分支已初始化，已有远程仓库和初始提交。
 - README 和 `.gitignore` 已编写；开始新工作前先检查 Git 状态，保留现有未提交修改。
-- 已完成最小骨架、数据库验证、部署验证与基础业务：pnpm workspace、域名 CRUD、单用户密码认证（含初始化令牌保护）、Secure Cookie 自动判断、登录限速代理适配、Origin 来源校验和 React 管理界面；Node SQLite、本地 D1、本地 Workers 与 Docker 均已通过验证。CI 与 release-please 发版流程已配置并发布 v0.0.1。真实 Cloudflare 账户部署尚未实测；镜像发布与导入导出尚未实现。
+- 已完成最小骨架、数据库验证、部署验证与基础业务：pnpm workspace、域名 CRUD、单用户密码认证（含初始化令牌保护）、Secure Cookie 自动判断、登录限速代理适配、Origin 来源校验和 React 管理界面；Node SQLite、本地 D1、本地 Workers 与 Docker 均已通过验证。CI 与 release-please 发版流程已配置并发布 v0.1.0，Docker 镜像自动发布到 GHCR。Cloudflare 部署的本地部分已完成（见 deployment-validation.md），真实账户部署尚未实测；导入导出尚未实现。
 - 现有 `domains-manage` 使用 Next.js 和 Supabase，可用作需求、界面和业务规则参考；Loom 不需要沿用其架构或复制所有功能。
 
 ## 技术选型

@@ -1,6 +1,6 @@
 # 登录与会话流程
 
-本文描述当前代码中的单用户密码登录、会话校验和退出流程。它不是生产安全认证方案；部署前仍需完成文末列出的安全加固。
+本文描述当前代码中的单用户密码登录、会话校验和退出流程。
 
 ## 总体流程
 
@@ -72,7 +72,7 @@ flowchart TD
 - 当前仅 `/api/domains` 和 `/api/domains/*` 明确配置了会话守卫；新增业务 API 必须显式接入保护。
 - Secure Cookie 按请求自动判断：HTTPS 或 `X-Forwarded-Proto: https` 时开启。伪造该请求头只会让自己的浏览器拒发 Cookie，影响限于请求者自身。
 - 初始化已由 `LOOM_SETUP_TOKEN` 保护（至少 32 个字符）。增删改接口校验 Origin：来自其他站点的请求返回 `403 origin_mismatch`，且不消耗登录限速配额。反向代理必须保留 `Host` 与 `X-Forwarded-Proto`（Caddy 默认满足；Nginx 需配置 `proxy_set_header Host $host` 与协议头）。
-- 真实 Cloudflare D1、生产网络与并发限速尚未验证；当前项目不应直接公开部署。
+- 真实 Cloudflare D1 与生产网络尚未实测。
 
 ## 代码位置
 
