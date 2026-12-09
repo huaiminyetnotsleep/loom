@@ -34,11 +34,11 @@ pnpm dev:worker
 
 ## Docker
 
-Docker 相关文件：[deploy/docker/Dockerfile](../deploy/docker/Dockerfile)、[compose.yaml](../deploy/docker/compose.yaml)（从源码构建的本地验证配置）与 [compose.deploy.yaml](../deploy/docker/compose.deploy.yaml)（面向用户的镜像部署参考配置，配套文档见[安装](install.md)、[升级](upgrade.md)、[备份与恢复](backup-restore.md)）。
+Docker 相关文件：[deploy/docker/Dockerfile](../deploy/docker/Dockerfile)、[compose.yaml](../deploy/docker/compose.yaml)（从源码构建的本地验证配置）与 [compose.deploy.yaml](../deploy/docker/compose.deploy.yaml)（面向用户的镜像部署参考配置）；面向用户的部署文档见 [Docker 部署](docker-deploy.md)。
 
 ### 源码构建验证
 
-[compose.yaml](../deploy/docker/compose.yaml) 仅绑定 `127.0.0.1:13001`（本机 3001 已被无关进程占用），使用独立命名 volume 和测试数据。构建命令：
+[compose.yaml](../deploy/docker/compose.yaml) 仅绑定 `127.0.0.1:13001`（本机 3001 已被无关进程占用），项目名固定为 `loom-dev`，使用独立命名 volume 和测试数据。它通过 `env_file` 读取仓库根目录的 `.env`：验证前先复制 [.env.example](../.env.example) 为 `.env` 并填好 `LOOM_SETUP_TOKEN`，否则启动后设不了管理员密码。日常调试直接用 [本地开发](local-development.md) 的 `pnpm dev:docker`、`pnpm stop:docker` 与 `pnpm clean:docker`；以下 docker compose 命令与之等价：
 
 ```bash
 docker compose -f deploy/docker/compose.yaml build
@@ -67,4 +67,4 @@ docker compose -f deploy/docker/compose.yaml up -d
 
 ## 远程 Cloudflare
 
-真实 Cloudflare Worker、D1、权限、费用和部署尚未验证；创建云资源前须取得明确确认。
+部署链路（自动建库、自动迁移、Secret、初始化与登录）已于 2026-12-09 在真实账号实测，见上文；自定义域名、Workers Builds 推送部署与 Time Travel 恢复、导出尚未验证。创建云资源前须取得明确确认。
