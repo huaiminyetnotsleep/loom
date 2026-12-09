@@ -1,6 +1,6 @@
 # 部署验证
 
-本文记录的都是开发期验证，全部使用独立测试数据；认证已就位，但生产部署（远程 Cloudflare、真实环境备份）尚未验证，不要导入真实数据。
+本文记录的都是开发期验证，全部使用独立测试数据。远程 Cloudflare 的部署链路已实测（见下）；备份相关能力（Time Travel 恢复与导出）尚未在真实库上验证，不要在验证环境导入真实数据。
 
 ## 本地 Cloudflare Workers
 
@@ -26,7 +26,11 @@ pnpm dev:worker
 1. **Workers 的 PBKDF2 迭代上限**：生产运行时限制 PBKDF2 迭代不超过 100,000（本机 miniflare 的 workerd 不强制该上限，本地测试无法复现），默认 310,000 次导致初始化接口 500；修复为 Worker 入口传 100,000（差异说明见[登录与会话流程](login-flow.md)）。
 2. **部署会清除 dashboard 上配置的普通变量**：`wrangler deploy` 默认按配置重建绑定，普通变量不在配置即被删除；Secret 类型总是保留（wrangler 源码与官方文档确认）。已在 wrangler.jsonc 配置 `keep_vars: true`。
 
-尚未验证：Deploy 按钮完整流程、Workers Builds 推送部署、自定义域名、Time Travel 恢复与导出。
+### Deploy 按钮验收（2026-12-09）
+
+用另一个全新的 Cloudflare 账号完整走通一键部署：部署配置页出现 `LOOM_SETUP_TOKEN` 填写栏；Worker 与数据库名可自定义（默认 loom）；构建与部署命令自动预填、流程与 [cloudflare-deploy.md](cloudflare-deploy.md) 描述一致。填入的令牌以**普通变量**形式落到 Worker（控制台明文可见，非 Secret）。用户删除了命令行部署的实例，以按钮部署的实例取代。
+
+尚未验证：Workers Builds 推送部署、自定义域名、Time Travel 恢复与导出。
 
 ## Docker
 
