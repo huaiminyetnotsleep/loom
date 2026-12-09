@@ -1,6 +1,6 @@
 # 部署验证
 
-当前仅用于开发验证，没有认证和生产部署方案，不要公开部署或导入真实数据。
+本文记录的都是开发期验证，全部使用独立测试数据；认证已就位，但生产部署（远程 Cloudflare、真实环境备份）尚未验证，不要导入真实数据。
 
 ## 本地 Cloudflare Workers
 
@@ -22,7 +22,11 @@ pnpm --filter @loom/api exec wrangler dev --local --config wrangler.local.jsonc 
 
 ## Docker
 
-Docker 验证配置使用 [deploy/docker/Dockerfile](../deploy/docker/Dockerfile) 和 [compose.yaml](../deploy/docker/compose.yaml)，仅绑定 `127.0.0.1:13001`（本机 3001 已被无关进程占用），使用独立命名 volume 和测试数据。构建命令：
+Docker 相关文件：[deploy/docker/Dockerfile](../deploy/docker/Dockerfile)、[compose.yaml](../deploy/docker/compose.yaml)（从源码构建的本地验证配置）与 [compose.deploy.yaml](../deploy/docker/compose.deploy.yaml)（面向用户的镜像部署参考配置，配套文档见[安装](install.md)、[升级](upgrade.md)、[备份与恢复](backup-restore.md)）。
+
+### 源码构建验证
+
+[compose.yaml](../deploy/docker/compose.yaml) 仅绑定 `127.0.0.1:13001`（本机 3001 已被无关进程占用），使用独立命名 volume 和测试数据。构建命令：
 
 ```bash
 docker compose -f deploy/docker/compose.yaml build
@@ -34,7 +38,20 @@ docker compose -f deploy/docker/compose.yaml up -d
 
 本机已验证：镜像构建；启动时自动应用迁移后 `/api/health` 返回数据库正常；静态首页、SPA 深链接回退 `index.html`、不存在的 API 路由返回 404 而非页面；向 volume 写入受控测试数据并 `--force-recreate` 重建容器后，数据与迁移历史保留。`docker compose down -v` 会删除该测试 volume。
 
-镜像内通过 `process.getBuiltinModule('node:sqlite')` 加载 SQLite：打包器会把 `node:sqlite` 改写为无效的 `sqlite` 导入（`node:fs` 等可以去掉前缀，`node:sqlite` 不行），运行时获取模块可避免该问题。容器以非 root 用户运行，端口仅绑定本机回环地址；该配置仍无认证和备份方案，不应用于生产或真实数据。
+镜像内通过 `process.getBuiltinModule('node:sqlite')` 加载 SQLite：打包器会把 `node:sqlite` 改写为无效的 `sqlite` 导入（`node:fs` 等可以去掉前缀，`node:sqlite` 不行），运行时获取模块可避免该问题。容器以非 root 用户运行，端口仅绑定本机回环地址。
+
+### 用户部署演练（2026-12-08）
+
+按用户文档从零走了一遍 [compose.deploy.yaml](../deploy/docker/compose.deploy.yaml) 的完整流程，使用一次性测试令牌与测试数据，演练后已删除 volume 与临时文件。本机 3000 端口被开发服务器占用，宿主端口临时改用 13002（文档默认 3000 对最终用户不变）；镜像为同内容构建的本地 tag `ghcr.io/huaiminyetnotsleep/loom:0.0.1`。已验证：
+
+- 镜像带 OCI 标签（title、description、source、licenses）与 HEALTHCHECK（探测 `/api/health`，30 秒间隔）；容器启动后进入 `healthy`，重启策略为 `unless-stopped`。
+- `.env` 缺少 `LOOM_SETUP_TOKEN` 时 `docker compose` 启动直接报错提示，不会静默漏配。
+- 启动自动迁移后 `/api/health` 返回数据库正常；用令牌完成初始化（增删改请求携带跨站 Origin 被拒 403）、登录、创建并删除域名；重建容器后重新登录，保留的域名还在、已删除的不再出现。
+- 备份恢复：停止容器后 `/data` 下只有 `loom.sqlite` 单文件（无 WAL 附属文件）；按文档用临时容器复制并 `chown 1000:1000` 恢复到删空的 volume，启动后数据完整、可正常登录。
+
+### 镜像发布链路
+
+工作流接线见 [CI 与发版流程](ci-release.md)：合并 Release PR 后在同一工作流内构建镜像并推送到 GHCR（完整版本、主版本、`latest` 三个标签）。本地验证（buildx，不推送）：两个目标平台分别构建成功——linux/arm64 本机原生、linux/amd64 经 Rosetta 模拟，amd64 依赖下载在模拟环境内完成。本机 docker 驱动不支持多平台清单合并，该步骤与真实推送只能由 CI 在下次版本发布时完成。
 
 ## 远程 Cloudflare
 

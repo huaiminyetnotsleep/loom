@@ -4,7 +4,7 @@ Loom 是一个规划中的域名管理项目，目标是在同一套代码中支
 
 ## 项目状态
 
-已有最小骨架、本地数据库与部署验证、域名管理 API，以及单用户密码认证（PBKDF2 哈希、数据库会话、登录失败限速、初始化令牌保护首次设置、Origin 来源校验）；前端已实现登录与域名列表页。尚无编辑/导入导出界面，不能公开部署。数据库表结构与迁移策略分别见 [数据库表设计](docs/database-schema.md) 和 [数据库迁移设计](docs/database-migrations.md)。
+已有最小骨架、本地数据库与部署验证、域名管理 API，以及单用户密码认证（PBKDF2 哈希、数据库会话、登录失败限速、初始化令牌保护首次设置、Origin 来源校验）；前端已实现登录与域名列表页。尚无编辑/导入导出界面。版本发布时 Docker 镜像自动构建并推送到 GHCR，部署方式见 [Docker 部署](#docker-部署)。数据库表结构与迁移策略分别见 [数据库表设计](docs/database-schema.md) 和 [数据库迁移设计](docs/database-migrations.md)。
 
 ## 规划方向
 
@@ -19,6 +19,16 @@ Loom 是一个规划中的域名管理项目，目标是在同一套代码中支
 当前拟评估使用 React、Vite、Hono 和 TypeScript，配合 Cloudflare D1 或 Docker 中的 SQLite 存储。数据库驱动、认证、部署和双平台兼容性仍需通过实际验证，尚未确定最终方案。
 
 Cloudflare 与 Docker 部署默认各自使用独立数据库，不会自动同步数据。
+
+## Docker 部署
+
+发布版本时镜像自动构建为多架构（amd64 / arm64）并推送到 GHCR：`ghcr.io/huaiminyetnotsleep/loom`，面向最终用户：
+
+- [安装](docs/install.md)
+- [升级](docs/upgrade.md)
+- [备份与恢复](docs/backup-restore.md)
+
+compose 参考配置：[deploy/docker/compose.deploy.yaml](deploy/docker/compose.deploy.yaml) 直接使用 GHCR 镜像；[deploy/docker/compose.yaml](deploy/docker/compose.yaml) 是从源码构建的本地验证配置。
 
 ## 本地开发
 
@@ -62,4 +72,4 @@ pnpm dev:web
 
 ## 安全提示
 
-请勿将真实密钥、环境变量文件或本地数据库提交至仓库。初始化与跨站请求防护已就位；正式公开部署前，还应完成备份方案与生产环境的实际验证。
+请勿将真实密钥、环境变量文件或本地数据库提交至仓库。初始化与跨站请求防护已就位，备份与恢复流程见[备份文档](docs/backup-restore.md)；正式公开部署前，还应完成生产环境的实际验证。

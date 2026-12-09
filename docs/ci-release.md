@@ -2,12 +2,12 @@
 
 本文描述从提交代码到发布版本的完整自动化链路，以及每个环节的校验规则。配置入口：
 
-| 文件                            | 作用                                   |
-| ------------------------------- | -------------------------------------- |
-| `.github/workflows/ci.yml`      | 代码检查、测试与镜像构建               |
-| `.github/workflows/release.yml` | release-please 发版自动化              |
-| `commitlint.config.js`          | 提交消息规范规则，本地钩子与 CI 共用   |
-| `.husky/commit-msg`             | 本地提交拦截钩子（安装依赖时自动激活） |
+| 文件                            | 作用                                        |
+| ------------------------------- | ------------------------------------------- |
+| `.github/workflows/ci.yml`      | 代码检查、测试与镜像构建                    |
+| `.github/workflows/release.yml` | release-please 发版自动化与 Docker 镜像发布 |
+| `commitlint.config.js`          | 提交消息规范规则，本地钩子与 CI 共用        |
+| `.husky/commit-msg`             | 本地提交拦截钩子（安装依赖时自动激活）      |
 
 除仓库内文件外，GitHub 上还有两处**仓库设置**与这套流程相关：一处是发版必需、需要立即配置，一处是开源后启用，见[仓库设置](#仓库设置)。
 
@@ -43,7 +43,7 @@ flowchart TD
     B -- "想发版：合并 Release PR" --> D["自动打 v0.x.y 标签"]
     D --> E["自动更新 CHANGELOG.md"]
     D --> F["自动创建 GitHub Release"]
-    D --> G["（第 3 步后）自动构建镜像<br/>推送到 GHCR 多标签"]
+    D --> G["自动构建多架构镜像<br/>推送 GHCR：完整版本 · 主版本 · latest"]
     C -.-> A
 ```
 
@@ -99,8 +99,10 @@ flowchart TD
 发版唯一入口是合并 release-please 维护的常驻 Release PR：
 
 1. 日常 `feat:` / `fix:` 提交进 main 后，Release PR 自动累积变更并算好下一个版本号。
-2. 想发版时合并它，标签、`CHANGELOG.md`、GitHub Release 全部自动生成；Docker 镜像发布接入后也在此自动完成。
+2. 想发版时合并它，标签、`CHANGELOG.md`、GitHub Release 全部自动生成；随后同一工作流自动构建多架构镜像（amd64 / arm64）并推送到 GHCR，打上完整版本（如 `0.0.2`）、主版本（`0`）与 `latest` 三个标签。
 3. 不想发版就放着不动，零成本。
+
+镜像构建放在发版工作流内而不是单独的工作流，是因为 `GITHUB_TOKEN` 创建的 tag 和 release 不会触发其他工作流（GitHub 防止递归触发的设计）；发版任务用 release-please 的 `version` / `major` 输出生成镜像标签，普通提交合并时 `releases_created` 为 false，镜像任务自动跳过。
 
 版本号、`package.json` 的 `version` 字段、`CHANGELOG.md` 由同一次合并更新，三者天然一致。首个版本通过提交消息里的 `Release-As: 0.0.1` 脚注钉住。合并策略建议始终选 squash；普通合并产生的 `Merge pull request …` 提交会被校验自动放行，不受影响。
 

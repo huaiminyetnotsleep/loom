@@ -1,0 +1,24 @@
+# 面向最终用户的部署配置：直接使用 GHCR 镜像，不从源码构建。
+# 使用方法见 docs/install.md；把本文件与 .env 放在同一目录后执行 docker compose up -d。
+services:
+  loom:
+    image: ghcr.io/huaiminyetnotsleep/loom:latest
+    ports:
+      # 仅绑定本机回环地址：3000 端口不直接暴露到公网，对外访问交给反向代理。
+      - '127.0.0.1:3000:3000'
+    environment:
+      # 预设开启：假定部署在可信反向代理（Nginx、Caddy 等）之后，登录限速按
+      # 真实访客地址计数。未使用反向代理、仅局域网 HTTP 访问时改为 '0'，
+      # 两种场景的说明见 docs/install.md。
+      LOOM_TRUST_PROXY: '1'
+      # 从同目录 .env 读取初始化令牌；缺失时启动直接报错，避免静默漏配。
+      # 令牌仅用于首次设置管理员密码，设置完成后即可从 .env 删除。
+      LOOM_SETUP_TOKEN: ${LOOM_SETUP_TOKEN:?请先在同目录 .env 中填写 LOOM_SETUP_TOKEN}
+    volumes:
+      - loom-data:/data
+    restart: unless-stopped
+
+volumes:
+  loom-data:
+    # 固定 volume 名称，不随 compose 项目名（目录名）变化，方便备份时定位。
+    name: loom-data

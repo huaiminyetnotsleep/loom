@@ -16,4 +16,12 @@ COPY --from=build /app/packages/database/migrations /app/migrations
 RUN mkdir /data && chown node:node /data
 USER node
 EXPOSE 3000
+# OCI 标准标签：GHCR 依据 source 自动把镜像包关联到 GitHub 仓库。
+LABEL org.opencontainers.image.title="Loom" \
+      org.opencontainers.image.description="自托管的域名管理工具" \
+      org.opencontainers.image.source="https://github.com/huaiminyetnotsleep/loom" \
+      org.opencontainers.image.licenses="MIT"
+# 基础镜像没有 curl/wget，用 Node 内置 fetch 探测健康检查接口。
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
 CMD ["node", "--experimental-sqlite", "/app/server.mjs"]

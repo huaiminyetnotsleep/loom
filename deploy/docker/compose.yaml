@@ -1,3 +1,5 @@
+# 本地验证配置：从源码构建镜像运行，用于开发期验证（见 docs/deployment-validation.md）。
+# 面向最终用户的镜像部署配置是同目录的 compose.deploy.yaml。
 services:
   app:
     build:
