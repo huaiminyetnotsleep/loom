@@ -10,8 +10,17 @@ import { DOMAINS_PAGE_SIZE, hasActiveFilters } from '@/components/domains/domain
 import { useDomainList } from '@/components/domains/use-domain-list'
 
 export default function DomainsPage() {
-  const { state, searchInput, setSearchInput, setStatus, setSort, setPage, clearFilters, query } =
-    useDomainList()
+  const {
+    state,
+    searchInput,
+    setSearchInput,
+    setStatus,
+    setTag,
+    setSort,
+    setPage,
+    clearFilters,
+    query,
+  } = useDomainList()
 
   const domains = query.data?.domains ?? []
   const total = query.data?.total ?? 0
@@ -67,6 +76,8 @@ export default function DomainsPage() {
         onSearchChange={setSearchInput}
         status={state.status}
         onStatusChange={setStatus}
+        tag={state.tag}
+        onTagChange={setTag}
         sort={state.sort}
         order={state.order}
         onSortChange={setSort}

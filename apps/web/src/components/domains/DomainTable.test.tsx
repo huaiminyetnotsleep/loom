@@ -26,8 +26,27 @@ describe('DomainTable', () => {
     expect(markup).toContain('wrap-anywhere')
     expect(markup).toContain('查看')
     expect(markup).toContain('aria-label="查看 example.com 的完整备注"')
+    expect(markup).toContain('注册日期 - 到期日期')
     expect(markup).toContain(domain.expires_on)
     expect(markup).toContain(formatExpiryCountdown(domain.expires_on))
+  })
+
+  it('renders tags in their own column and a placeholder when there are none', () => {
+    const tagged = renderToStaticMarkup(
+      <DomainTable
+        domains={[{ ...domain, tags: ['personal', 'very-long-'.repeat(4)] }]}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+    const untagged = renderToStaticMarkup(
+      <DomainTable domains={[domain]} onEdit={vi.fn()} onDelete={vi.fn()} />,
+    )
+
+    expect(tagged).toContain('标签</th>')
+    expect(tagged).toContain('personal')
+    expect(tagged).toContain('break-all')
+    expect(untagged).toContain('—')
   })
 
   it('shows a placeholder when a domain has no notes', () => {

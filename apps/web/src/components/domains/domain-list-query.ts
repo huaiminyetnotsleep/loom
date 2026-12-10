@@ -11,6 +11,7 @@ export type DomainStatusFilter = DomainStatus | 'all'
 export interface DomainListState {
   q: string
   status: DomainStatusFilter
+  tag: string | null
   sort: DomainListSort
   order: DomainListOrder
   page: number
@@ -19,6 +20,7 @@ export interface DomainListState {
 export const initialDomainListState: DomainListState = {
   q: '',
   status: 'all',
+  tag: null,
   sort: 'id',
   order: 'asc',
   page: 1,
@@ -27,6 +29,7 @@ export const initialDomainListState: DomainListState = {
 export type DomainListAction =
   | { type: 'search'; q: string }
   | { type: 'status'; status: DomainStatusFilter }
+  | { type: 'tag'; tag: string | null }
   | { type: 'sort'; sort: DomainListSort; order: DomainListOrder }
   | { type: 'page'; page: number }
   | { type: 'resetFilters' }
@@ -50,6 +53,8 @@ export function domainListReducer(
     }
     case 'status':
       return action.status === state.status ? state : { ...state, status: action.status, page: 1 }
+    case 'tag':
+      return action.tag === state.tag ? state : { ...state, tag: action.tag, page: 1 }
     case 'sort':
       return action.sort === state.sort && action.order === state.order
         ? state
@@ -59,7 +64,7 @@ export function domainListReducer(
       return page === state.page ? state : { ...state, page }
     }
     case 'resetFilters':
-      return { ...state, q: '', status: 'all', page: 1 }
+      return { ...state, q: '', status: 'all', tag: null, page: 1 }
     case 'clampPage': {
       const page = clampPage(state.page, action.total, action.pageSize)
       return page === state.page ? state : { ...state, page }
@@ -69,7 +74,7 @@ export function domainListReducer(
 
 /** 是否存在搜索或状态筛选；排序不算筛选，用于区分两类空状态。 */
 export function hasActiveFilters(state: DomainListState): boolean {
-  return state.q !== '' || state.status !== 'all'
+  return state.q !== '' || state.status !== 'all' || state.tag !== null
 }
 
 /** 把查询条件转换为请求参数；空筛选值不发送。 */
@@ -77,6 +82,7 @@ export function toDomainListParams(state: DomainListState): DomainListParams {
   return {
     q: state.q || undefined,
     status: state.status === 'all' ? undefined : state.status,
+    tag: state.tag ?? undefined,
     sort: state.sort,
     order: state.order,
     page: state.page,

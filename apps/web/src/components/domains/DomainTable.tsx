@@ -66,8 +66,9 @@ export function DomainTable({
           <TableHeader>
             <TableRow>
               <TableHead>域名</TableHead>
+              <TableHead className="min-w-36">标签</TableHead>
               <TableHead className="w-[30%]">备注</TableHead>
-              <TableHead>到期日期</TableHead>
+              <TableHead>注册日期 - 到期日期</TableHead>
               <TableHead>状态</TableHead>
               <TableHead className="text-right">操作</TableHead>
             </TableRow>
@@ -75,7 +76,7 @@ export function DomainTable({
           <TableBody>
             {domains.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="whitespace-normal">
+                <TableCell colSpan={6} className="whitespace-normal">
                   <DomainEmptyState
                     filtered={filtered}
                     onClearFilters={onClearFilters}
@@ -86,7 +87,28 @@ export function DomainTable({
             ) : (
               domains.map((domain) => (
                 <TableRow key={domain.id}>
-                  <TableCell className="font-mono">{domain.name}</TableCell>
+                  <TableCell className="max-w-56 whitespace-normal">
+                    <span className="font-mono break-all">{domain.name}</span>
+                  </TableCell>
+                  <TableCell className="min-w-36 max-w-64 whitespace-normal">
+                    {domain.tags.length > 0 ? (
+                      <div
+                        className="flex min-w-0 flex-wrap gap-1"
+                        aria-label={`${domain.name} 的标签`}
+                      >
+                        {domain.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
                   <TableCell className="w-[30%] max-w-64 whitespace-normal">
                     {domain.notes ? (
                       <div className="flex max-w-64 min-w-0 flex-col items-start gap-1">
@@ -110,7 +132,11 @@ export function DomainTable({
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-col gap-0.5">
-                      <span className="tabular-nums">{domain.expires_on}</span>
+                      <span className="whitespace-nowrap tabular-nums">
+                        {domain.registered_on
+                          ? `${domain.registered_on} - ${domain.expires_on}`
+                          : domain.expires_on}
+                      </span>
                       <span className={cn('text-xs tabular-nums', COUNTDOWN_STYLE[domain.status])}>
                         {formatExpiryCountdown(domain.expires_on)}
                       </span>

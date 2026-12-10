@@ -10,10 +10,11 @@ describe('buildDomainListSearchParams', () => {
       order: 'asc',
       page: 2,
       pageSize: 20,
+      tag: 'hosting',
     })
 
     expect(search.toString()).toBe(
-      'status=expiring_soon&q=example.com&sort=expires_on&order=asc&page=2&pageSize=20',
+      'status=expiring_soon&q=example.com&sort=expires_on&order=asc&page=2&pageSize=20&tag=hosting',
     )
   })
 

@@ -20,7 +20,17 @@ export interface DomainListParams {
   order?: DomainListOrder
   page?: number
   pageSize?: number
+  tag?: string
 }
+
+export interface DomainTag {
+  name: string
+  count: number
+}
+
+export const tagsQueryKey = ['tags'] as const
+
+export const listTags = () => request<{ tags: DomainTag[] }>('/api/tags')
 
 /** 域名列表的 React Query 缓存键前缀；增删改后用该前缀失效所有参数组合。 */
 export const domainsQueryKey = ['domains'] as const
@@ -38,6 +48,7 @@ export function buildDomainListSearchParams(params: DomainListParams): URLSearch
   if (params.order) search.set('order', params.order)
   if (params.page !== undefined) search.set('page', String(params.page))
   if (params.pageSize !== undefined) search.set('pageSize', String(params.pageSize))
+  if (params.tag?.trim()) search.set('tag', params.tag.trim())
   return search
 }
 

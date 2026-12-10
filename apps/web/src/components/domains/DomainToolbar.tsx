@@ -1,4 +1,6 @@
 import { Plus, Search, X } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { listTags, tagsQueryKey } from '@/api'
 import type { Ref } from 'react'
 import type { DomainListOrder, DomainListSort } from '@loom/contracts/domains'
 import { Button } from '@/components/ui/button'
@@ -40,6 +42,8 @@ export interface DomainToolbarProps {
   onSearchChange: (value: string) => void
   status: DomainStatusFilter
   onStatusChange: (status: DomainStatusFilter) => void
+  tag: string | null
+  onTagChange: (tag: string | null) => void
   sort: DomainListSort
   order: DomainListOrder
   onSortChange: (sort: DomainListSort, order: DomainListOrder) => void
@@ -54,6 +58,8 @@ export function DomainToolbar({
   onSearchChange,
   status,
   onStatusChange,
+  tag,
+  onTagChange,
   sort,
   order,
   onSortChange,
@@ -61,6 +67,7 @@ export function DomainToolbar({
   createButtonRef,
 }: DomainToolbarProps) {
   const sortValue = `${sort}:${order}`
+  const tagsQuery = useQuery({ queryKey: tagsQueryKey, queryFn: listTags })
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -102,7 +109,10 @@ export function DomainToolbar({
           if (option) onStatusChange(option.value)
         }}
       >
-        <SelectTrigger className="w-full sm:w-36" aria-label="状态筛选">
+        <SelectTrigger
+          className="w-[calc(50%-0.25rem)] min-w-0 sm:w-36 [&>span]:truncate"
+          aria-label="状态筛选"
+        >
           <SelectValue placeholder="全部状态" />
         </SelectTrigger>
         <SelectContent>
@@ -113,6 +123,40 @@ export function DomainToolbar({
           ))}
         </SelectContent>
       </Select>
+
+      <Select
+        value={tag ?? 'all'}
+        onValueChange={(value) => onTagChange(value === 'all' ? null : value)}
+      >
+        <SelectTrigger
+          className="w-[calc(50%-0.25rem)] min-w-0 sm:w-40 [&>span]:truncate"
+          aria-label="标签筛选"
+        >
+          <SelectValue placeholder="全部标签" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">全部标签</SelectItem>
+          {tagsQuery.data?.tags.map(({ name }) => (
+            <SelectItem key={name} value={name}>
+              {name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {tagsQuery.isError && (
+        <span className="flex w-full items-center gap-2 text-xs text-destructive" role="alert">
+          标签列表加载失败。
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="h-auto p-0"
+            onClick={() => void tagsQuery.refetch()}
+          >
+            重试
+          </Button>
+        </span>
+      )}
 
       <Select
         value={sortValue}

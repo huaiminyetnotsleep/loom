@@ -45,6 +45,7 @@ export function useDomainList() {
     searchInput,
     setSearchInput,
     setStatus: (status: DomainStatusFilter) => dispatch({ type: 'status', status }),
+    setTag: (tag: string | null) => dispatch({ type: 'tag', tag }),
     setSort: (sort: DomainListSort, order: DomainListOrder) =>
       dispatch({ type: 'sort', sort, order }),
     setPage: (page: number) => dispatch({ type: 'page', page }),

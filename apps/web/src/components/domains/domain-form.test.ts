@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { toDomainInput } from './domain-form'
+import { addTag, normalizeDomainTags, splitTagInput, toDomainInput } from './domain-form'
+
+describe('tag input helpers', () => {
+  it('normalizes ASCII case, trims, deduplicates, and preserves CJK', () => {
+    expect(normalizeDomainTags([' Main ', 'MAIN', '中文'])).toEqual({
+      tags: ['main', '中文'],
+      error: null,
+    })
+  })
+
+  it('reports invalid tags and splits comma-confirmed input', () => {
+    expect(normalizeDomainTags(['x'.repeat(21)]).error).toContain('20')
+    expect(
+      normalizeDomainTags(Array.from({ length: 11 }, (_, index) => `t${index}`)).error,
+    ).toContain('10')
+    expect(splitTagInput('one，two,unfinished')).toEqual({
+      confirmed: ['one', 'two'],
+      remainder: 'unfinished',
+    })
+    expect(addTag(['one'], 'ONE')).toEqual({ tags: ['one'], error: null })
+  })
+})
 
 describe('toDomainInput', () => {
   it('trims notes', () => {
@@ -7,32 +28,70 @@ describe('toDomainInput', () => {
       toDomainInput({
         name: 'Example.com',
         expiresOn: '2026-01-31',
+        registeredOn: '2020-02-01',
+        tags: ['personal'],
+        tagInput: '',
         notes: '  在 Namecheap 续费  ',
       }),
     ).toEqual({
       name: 'Example.com',
       expires_on: '2026-01-31',
+      registered_on: '2020-02-01',
+      tags: ['personal'],
       notes: '在 Namecheap 续费',
     })
   })
 
   it('converts empty or whitespace-only notes to null', () => {
-    expect(toDomainInput({ name: 'Example.com', expiresOn: '2026-01-31', notes: '' })).toEqual({
+    expect(
+      toDomainInput({
+        name: 'Example.com',
+        expiresOn: '2026-01-31',
+        registeredOn: '',
+        tags: [],
+        tagInput: '',
+        notes: '',
+      }),
+    ).toEqual({
       name: 'Example.com',
       expires_on: '2026-01-31',
+      registered_on: null,
+      tags: [],
       notes: null,
     })
-    expect(toDomainInput({ name: 'Example.com', expiresOn: '2026-01-31', notes: '   ' })).toEqual({
+    expect(
+      toDomainInput({
+        name: 'Example.com',
+        expiresOn: '2026-01-31',
+        registeredOn: '',
+        tags: [],
+        tagInput: '',
+        notes: '   ',
+      }),
+    ).toEqual({
       name: 'Example.com',
       expires_on: '2026-01-31',
+      registered_on: null,
+      tags: [],
       notes: null,
     })
   })
 
   it('passes name and date through unchanged', () => {
-    expect(toDomainInput({ name: ' Example.com ', expiresOn: '2026-01-31', notes: 'n' })).toEqual({
+    expect(
+      toDomainInput({
+        name: ' Example.com ',
+        expiresOn: '2026-01-31',
+        registeredOn: '',
+        tags: [],
+        tagInput: '',
+        notes: 'n',
+      }),
+    ).toEqual({
       name: ' Example.com ',
       expires_on: '2026-01-31',
+      registered_on: null,
+      tags: [],
       notes: 'n',
     })
   })

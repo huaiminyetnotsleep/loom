@@ -201,6 +201,18 @@ function DomainCard({
           </h3>
           <StatusBadge status={domain.status} className="mt-0.5 shrink-0" />
         </div>
+        {domain.tags.length > 0 && (
+          <div className="mt-2 flex min-w-0 flex-wrap gap-1.5" aria-label="标签">
+            {domain.tags.map((tag) => (
+              <span
+                key={tag}
+                className="max-w-full break-all rounded-md bg-secondary px-2 py-1 text-[11px] text-secondary-foreground"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+        )}
         {domain.notes && <DomainNotes notes={domain.notes} />}
       </div>
 
@@ -224,6 +236,11 @@ function DomainCard({
               <span className="truncate pl-5 text-[11px] tabular-nums">
                 {formatExpiryCountdown(domain.expires_on)}
               </span>
+              {domain.registered_on && (
+                <span className="truncate pl-5 text-[11px] tabular-nums text-muted-foreground">
+                  注册于 {domain.registered_on}
+                </span>
+              )}
             </div>
           )}
         </div>

@@ -11,6 +11,7 @@ import {
 const onPage: DomainListState = {
   q: 'example',
   status: 'active',
+  tag: 'work',
   sort: 'name',
   order: 'desc',
   page: 3,
@@ -34,6 +35,14 @@ describe('domainListReducer', () => {
 
     expect(next.status).toBe('expired')
     expect(next.page).toBe(1)
+  })
+
+  it('resets to page 1 when the tag changes and clears it with other filters', () => {
+    const filtered = domainListReducer(onPage, { type: 'tag', tag: 'personal' })
+    expect(filtered.tag).toBe('personal')
+    expect(filtered.page).toBe(1)
+    const cleared = domainListReducer(filtered, { type: 'resetFilters' })
+    expect(cleared.tag).toBeNull()
   })
 
   it('resets to page 1 when sorting changes', () => {
@@ -96,6 +105,7 @@ describe('hasActiveFilters', () => {
     expect(hasActiveFilters(initialDomainListState)).toBe(false)
     expect(hasActiveFilters({ ...initialDomainListState, q: 'example' })).toBe(true)
     expect(hasActiveFilters({ ...initialDomainListState, status: 'expired' })).toBe(true)
+    expect(hasActiveFilters({ ...initialDomainListState, tag: 'work' })).toBe(true)
     expect(hasActiveFilters({ ...initialDomainListState, sort: 'name', order: 'asc' })).toBe(false)
   })
 })
@@ -105,6 +115,7 @@ describe('toDomainListParams', () => {
     expect(toDomainListParams(initialDomainListState)).toEqual({
       q: undefined,
       status: undefined,
+      tag: undefined,
       sort: 'id',
       order: 'asc',
       page: 1,
@@ -116,6 +127,7 @@ describe('toDomainListParams', () => {
     expect(toDomainListParams(onPage)).toEqual({
       q: 'example',
       status: 'active',
+      tag: 'work',
       sort: 'name',
       order: 'desc',
       page: 3,
