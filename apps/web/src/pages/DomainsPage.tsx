@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { domainsQueryKey, listDomains } from '@/api'
 import type { DomainRow } from '@/api'
+import { DomainCardList } from '@/components/domains/DomainCardList'
 import { DomainDeleteDialog } from '@/components/domains/DomainDeleteDialog'
 import { DomainFormDialog } from '@/components/domains/DomainFormDialog'
 import { DomainTable } from '@/components/domains/DomainTable'
@@ -48,7 +49,8 @@ export default function DomainsPage() {
   const restoreFocus = (event: Event) => {
     event.preventDefault()
     const opener = openerRef.current
-    if (opener && opener.isConnected) opener.focus()
+    // 跨断点后原操作按钮仍连接在 DOM，但会被 hidden 隐藏，不能把焦点送到不可见视图。
+    if (opener && opener.isConnected && opener.getClientRects().length > 0) opener.focus()
     else createButtonRef.current?.focus()
   }
 
@@ -58,7 +60,22 @@ export default function DomainsPage() {
       {domainsQuery.isPending ? (
         <p className="text-muted-foreground">加载中…</p>
       ) : (
-        <DomainTable domains={domainsQuery.data ?? []} onEdit={openEdit} onDelete={openDelete} />
+        <>
+          <div className="lg:hidden">
+            <DomainCardList
+              domains={domainsQuery.data ?? []}
+              onEdit={openEdit}
+              onDelete={openDelete}
+            />
+          </div>
+          <div className="hidden lg:block">
+            <DomainTable
+              domains={domainsQuery.data ?? []}
+              onEdit={openEdit}
+              onDelete={openDelete}
+            />
+          </div>
+        </>
       )}
       <DomainFormDialog
         open={formOpen}

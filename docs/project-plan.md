@@ -166,9 +166,10 @@ Loom/
 | `src/api/index.ts`                              | API 模块汇总导出（client、domains）。                                                                                                         |
 | `src/components/ui/*.tsx`                       | shadcn/ui 基础组件（alert-dialog、badge、button、card、dialog、dropdown-menu、input、label、sheet、table、textarea、tooltip），只放通用样式。 |
 | `src/components/auth/AuthForm.tsx`              | 登录与首次设置密码共用表单。                                                                                                                  |
+| `src/components/domains/DomainCardList.tsx`     | 窄于 1024px 时显示域名卡片与操作按钮，备注截断并提供完整内容提示。                                                                            |
 | `src/components/domains/DomainDeleteDialog.tsx` | 应用内删除确认对话框。                                                                                                                        |
 | `src/components/domains/DomainFormDialog.tsx`   | 新建与编辑共用的弹窗表单。                                                                                                                    |
-| `src/components/domains/DomainTable.tsx`        | 域名表格与行操作回调（编辑、删除）。                                                                                                          |
+| `src/components/domains/DomainTable.tsx`        | 1024px 及以上显示域名表格与行操作回调（编辑、删除）。                                                                                         |
 | `src/components/domains/DomainToolbar.tsx`      | 域名页顶部工具栏，含新建域名按钮。                                                                                                            |
 | `src/components/domains/domain-form.ts`         | 表单值转请求体：备注去首尾空格、为空时传 null。                                                                                               |
 | `src/components/domains/domain-form.test.ts`    | 表单值转换的单元测试。                                                                                                                        |
@@ -183,12 +184,14 @@ Loom/
 | `src/components/theme/theme.ts`                 | 主题纯逻辑：选项常量、存储值解析、深色判定与 `dark` 类应用。                                                                                  |
 | `src/components/theme/theme.test.ts`            | 主题逻辑单元测试。                                                                                                                            |
 | `src/pages/LoginPage.tsx`                       | 登录/初始化页面容器。                                                                                                                         |
-| `src/pages/DomainsPage.tsx`                     | 域名管理主页：列表、空态与新建/编辑弹窗表单、删除确认。                                                                                       |
+| `src/pages/DomainsPage.tsx`                     | 域名管理主页：按 1024px 断点切换卡片/表格列表，管理新建/编辑弹窗、删除确认与焦点恢复。                                                        |
 | `src/routes/index.tsx`                          | 路由表：`RequireAuth` 门控与嵌套布局路由。                                                                                                    |
 | `src/routes/paths.ts`                           | 路由路径常量。                                                                                                                                |
 | `src/stores/auth.ts`                            | Zustand 认证状态与动作（refresh/login/setup/logout/expire）。                                                                                 |
 | `src/stores/auth.test.ts`                       | 认证 store 单元测试。                                                                                                                         |
 | `src/lib/api-errors.ts`                         | 将 `ApiError` 映射为用户可读文案。                                                                                                            |
+| `src/lib/clipboard.ts`                          | 复制文本到剪贴板：优先 Clipboard API，不可用时回退到 DOM。                                                                                    |
+| `src/lib/clipboard.test.ts`                     | 剪贴板复制的单元测试。                                                                                                                        |
 | `src/lib/query-client.ts`                       | 共享 TanStack QueryClient。                                                                                                                   |
 | `src/lib/storage.ts`                            | localStorage 读写封装：不可用或失败时按无数据处理。                                                                                           |
 | `src/lib/storage.test.ts`                       | storage 封装的单元测试。                                                                                                                      |
