@@ -5,6 +5,7 @@ import {
   ChevronDown,
   CircleAlert,
   Copy,
+  FileText,
   LoaderCircle,
   MoreHorizontal,
   Pencil,
@@ -46,9 +47,9 @@ const STATUS_CARD_STYLE: Record<DomainRow['status'], string> = {
 }
 
 const STATUS_EXPIRY_STYLE: Record<DomainRow['status'], string> = {
-  expired: 'font-medium text-red-600 dark:text-red-400',
-  expiring_soon: 'font-medium text-amber-600 dark:text-amber-400',
-  active: 'text-muted-foreground',
+  expired: 'font-semibold text-red-600 dark:text-red-400',
+  expiring_soon: 'font-semibold text-amber-600 dark:text-amber-400',
+  active: 'font-medium text-foreground/80',
 }
 
 function DomainNotes({ notes }: { notes: string }) {
@@ -81,8 +82,8 @@ function DomainNotes({ notes }: { notes: string }) {
   return (
     <div
       className={cn(
-        'mt-2.5 min-w-0 rounded-lg bg-muted/45 px-3 py-2 text-xs leading-relaxed text-muted-foreground',
-        !expanded && overflowing && 'cursor-pointer active:bg-muted/70',
+        'mt-2.5 min-w-0 rounded-xl border border-border/50 bg-muted/25 px-3 py-2 text-xs leading-relaxed text-muted-foreground',
+        !expanded && overflowing && 'cursor-pointer active:bg-muted/50',
       )}
       onClick={() => {
         if (expanded || !overflowing) return
@@ -90,12 +91,21 @@ function DomainNotes({ notes }: { notes: string }) {
         setExpanded(true)
       }}
     >
-      <p
-        ref={textRef}
-        className={cn('min-w-0 wrap-anywhere whitespace-pre-wrap', !expanded && 'line-clamp-2')}
-      >
-        {notes}
-      </p>
+      <div className="flex min-w-0 items-start gap-2">
+        <FileText
+          aria-hidden="true"
+          className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/70"
+        />
+        <p
+          ref={textRef}
+          className={cn(
+            'min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap',
+            !expanded && 'line-clamp-2',
+          )}
+        >
+          {notes}
+        </p>
+      </div>
       {canExpand && (
         <button
           type="button"
@@ -104,7 +114,7 @@ function DomainNotes({ notes }: { notes: string }) {
             event.stopPropagation()
             setExpanded((prev) => !prev)
           }}
-          className="-mx-1.5 -mb-1 mt-1 inline-flex min-h-9 touch-manipulation items-center gap-1 rounded-md px-1.5 text-xs font-medium text-foreground/75 transition-colors hover:text-foreground active:bg-muted"
+          className="-mb-1 ml-5 mt-1 inline-flex min-h-8 touch-manipulation items-center gap-1 rounded-md px-1.5 text-xs font-medium text-foreground/75 transition-colors hover:text-foreground active:bg-muted"
         >
           <span>{expanded ? '收起备注' : '展开全部'}</span>
           <ChevronDown
@@ -123,7 +133,7 @@ export function CopyFeedback({ state }: { state: 'copying' | 'success' | 'failur
     return (
       <span
         role="status"
-        className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+        className="inline-flex min-h-10 items-center gap-1.5 px-2 text-xs text-muted-foreground"
       >
         <LoaderCircle aria-hidden="true" className="size-3.5 shrink-0 animate-spin" />
         <span>正在复制…</span>
@@ -138,7 +148,7 @@ export function CopyFeedback({ state }: { state: 'copying' | 'success' | 'failur
       role="status"
       aria-live="polite"
       className={cn(
-        'inline-flex items-center gap-1.5 text-xs font-medium',
+        'inline-flex min-h-10 items-center gap-1.5 px-2 text-xs font-medium',
         success ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive',
       )}
     >
@@ -149,6 +159,66 @@ export function CopyFeedback({ state }: { state: 'copying' | 'success' | 'failur
       )}
       <span>{success ? '已复制域名' : '复制失败，请重试'}</span>
     </span>
+  )
+}
+
+function DomainLifecycleBlock({ domain }: { domain: DomainRow }) {
+  const countdown = formatExpiryCountdown(domain.expires_on)
+
+  if (!domain.registered_on) {
+    return (
+      <div className="mt-3 flex min-w-0 items-center justify-between gap-2 rounded-xl bg-muted/45 px-3 py-2 text-xs">
+        <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+          <Calendar aria-hidden="true" className="size-3.5 shrink-0 opacity-75" />
+          <span className="shrink-0">到期</span>
+          <time
+            dateTime={domain.expires_on}
+            className="truncate font-semibold tabular-nums text-foreground"
+          >
+            {formatDomainDate(domain.expires_on)}
+          </time>
+        </div>
+        <span
+          className={cn('shrink-0 text-[11px] tabular-nums', STATUS_EXPIRY_STYLE[domain.status])}
+        >
+          {countdown}
+        </span>
+      </div>
+    )
+  }
+
+  return (
+    <div className="mt-3 rounded-xl bg-muted/45 px-3 py-2.5">
+      <div
+        className={cn(
+          'flex items-center gap-1.5 text-xs tabular-nums',
+          STATUS_EXPIRY_STYLE[domain.status],
+        )}
+      >
+        <Calendar aria-hidden="true" className="size-3.5 shrink-0 opacity-85" />
+        <span className="truncate">{countdown}</span>
+      </div>
+      <div className="mt-2 grid grid-cols-2 gap-3 border-t border-border/50 pt-2">
+        <div className="min-w-0">
+          <p className="text-[11px] text-muted-foreground">注册日期</p>
+          <time
+            dateTime={domain.registered_on}
+            className="mt-0.5 block truncate text-[13px] font-medium tabular-nums text-foreground/85"
+          >
+            {formatDomainDate(domain.registered_on)}
+          </time>
+        </div>
+        <div className="min-w-0">
+          <p className="text-[11px] text-muted-foreground">到期日期</p>
+          <time
+            dateTime={domain.expires_on}
+            className="mt-0.5 block truncate text-[13px] font-semibold tabular-nums text-foreground"
+          >
+            {formatDomainDate(domain.expires_on)}
+          </time>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -193,59 +263,55 @@ function DomainCard({
   }
 
   return (
-    <Card className={cn('relative min-w-0 gap-0 py-0', STATUS_CARD_STYLE[domain.status])}>
+    <Card
+      className={cn(
+        'relative min-w-0 gap-0 rounded-2xl py-0 shadow-xs',
+        STATUS_CARD_STYLE[domain.status],
+      )}
+    >
       <div className="min-w-0 px-4 pt-3.5 pb-3">
-        <div className="flex min-w-0 items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start justify-between gap-2.5">
           <h3 className="min-w-0 flex-1 break-all font-mono text-[15px] leading-snug font-semibold tracking-tight text-foreground">
             {domain.name}
           </h3>
           <StatusBadge status={domain.status} className="mt-0.5 shrink-0" />
         </div>
+
         {domain.tags.length > 0 && (
           <div className="mt-2 flex min-w-0 flex-wrap gap-1.5" aria-label="标签">
             {domain.tags.map((tag) => (
               <span
                 key={tag}
-                className="max-w-full break-all rounded-md bg-secondary px-2 py-1 text-[11px] text-secondary-foreground"
+                className="max-w-full break-all rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-medium text-secondary-foreground"
               >
                 {tag}
               </span>
             ))}
           </div>
         )}
+
+        <DomainLifecycleBlock domain={domain} />
+
         {domain.notes && <DomainNotes notes={domain.notes} />}
       </div>
 
-      <div className="flex items-center justify-between gap-2 border-t border-border/60 bg-muted/25 py-1 pr-2 pl-4">
-        <div className="min-w-0 flex-1">
+      <div className="flex items-center justify-between gap-2 border-t border-border/60 bg-muted/20 px-2 py-1">
+        <div className="min-w-0">
           {copyFeedback ? (
             <CopyFeedback state={copyFeedback} />
           ) : (
-            <div
-              className={cn(
-                'flex min-w-0 flex-col gap-0.5 text-xs',
-                STATUS_EXPIRY_STYLE[domain.status],
-              )}
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-10 touch-manipulation gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground active:scale-[0.98]"
+              aria-label={`复制域名 ${domain.name}`}
+              onClick={() => {
+                void handleCopy()
+              }}
             >
-              <div className="flex min-w-0 items-center gap-1.5">
-                <Calendar aria-hidden="true" className="size-3.5 shrink-0 opacity-80" />
-                <span className="truncate tabular-nums">
-                  到期{' '}
-                  <time dateTime={domain.expires_on}>{formatDomainDate(domain.expires_on)}</time>
-                </span>
-              </div>
-              <span className="truncate pl-5 text-[11px] tabular-nums">
-                {formatExpiryCountdown(domain.expires_on)}
-              </span>
-              {domain.registered_on && (
-                <span className="truncate pl-5 text-[11px] tabular-nums text-muted-foreground">
-                  注册于{' '}
-                  <time dateTime={domain.registered_on}>
-                    {formatDomainDate(domain.registered_on)}
-                  </time>
-                </span>
-              )}
-            </div>
+              <Copy aria-hidden="true" className="size-3.5" />
+              <span>复制</span>
+            </Button>
           )}
         </div>
 
@@ -253,7 +319,7 @@ function DomainCard({
           <Button
             type="button"
             variant="ghost"
-            className="min-h-11 touch-manipulation gap-1.5 px-3 text-xs font-medium text-foreground/85 hover:text-foreground active:scale-[0.98]"
+            className="min-h-10 touch-manipulation gap-1.5 px-3 text-xs font-medium text-foreground/85 hover:text-foreground active:scale-[0.98]"
             aria-label={`编辑 ${domain.name}`}
             onClick={() => onEdit(domain)}
           >
@@ -267,7 +333,7 @@ function DomainCard({
                 ref={menuTriggerRef}
                 variant="ghost"
                 size="icon"
-                className="size-11 touch-manipulation text-muted-foreground hover:text-foreground active:scale-[0.98]"
+                className="size-10 touch-manipulation text-muted-foreground hover:text-foreground active:scale-[0.98]"
                 aria-label={`更多操作：${domain.name}`}
               >
                 <MoreHorizontal aria-hidden="true" className="size-4" />
@@ -323,7 +389,7 @@ export function DomainCardList({
 }: DomainCardListProps) {
   if (domains.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed bg-muted/20">
+      <div className="rounded-2xl border border-dashed bg-muted/20">
         <DomainEmptyState filtered={filtered} onClearFilters={onClearFilters} />
       </div>
     )

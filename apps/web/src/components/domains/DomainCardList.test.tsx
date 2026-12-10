@@ -28,9 +28,33 @@ describe('DomainCardList', () => {
     expect(markup).toContain('line-clamp-2')
     expect(markup).toContain('wrap-anywhere')
     expect(markup.match(new RegExp(domain.notes!, 'g'))).toHaveLength(1)
+    expect(markup).toContain(`aria-label="复制域名 ${domain.name}"`)
     expect(markup).toContain(`aria-label="编辑 ${domain.name}"`)
     expect(markup).toContain('编辑')
     expect(markup).toContain(`aria-label="更多操作：${domain.name}"`)
+  })
+
+  it('renders a two-column date block when registered_on and tags are present', () => {
+    const markup = renderToStaticMarkup(
+      <DomainCardList
+        domains={[
+          {
+            ...domain,
+            registered_on: '2020-02-01',
+            tags: ['personal', 'cloudflare'],
+          },
+        ]}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+
+    expect(markup).toContain('注册日期')
+    expect(markup).toContain('2020/02/01')
+    expect(markup).toContain('到期日期')
+    expect(markup).toContain('2027/01/31')
+    expect(markup).toContain('personal')
+    expect(markup).toContain('cloudflare')
   })
 
   it('applies status emphasis for expiring and expired domains', () => {
