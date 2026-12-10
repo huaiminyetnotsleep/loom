@@ -15,7 +15,7 @@ const domain: DomainRow = {
 }
 
 describe('DomainTable', () => {
-  it('renders a notes preview with a view action and the expiry countdown', () => {
+  it('renders clickable notes preview without a separate view button and shows expiry tooltip trigger', () => {
     const markup = renderToStaticMarkup(
       <DomainTable domains={[domain]} onEdit={vi.fn()} onDelete={vi.fn()} />,
     )
@@ -24,7 +24,7 @@ describe('DomainTable', () => {
     expect(markup).toContain('第一行备注')
     expect(markup).toContain('line-clamp-2')
     expect(markup).toContain('wrap-anywhere')
-    expect(markup).toContain('查看')
+    expect(markup).not.toContain('>查看<')
     expect(markup).toContain('aria-label="查看 example.com 的完整备注"')
     expect(markup).toContain('注册日期 - 到期日期')
     expect(markup).toContain(`dateTime="${domain.expires_on}"`)

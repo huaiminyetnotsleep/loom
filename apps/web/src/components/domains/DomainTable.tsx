@@ -45,7 +45,7 @@ export function DomainTable({
   fallbackFocusRef,
 }: DomainTableProps) {
   const [notesDomain, setNotesDomain] = useState<DomainRow | null>(null)
-  // 备注弹窗没有 DialogTrigger，需要自己记录打开它的「查看」按钮。
+  // 备注弹窗没有 DialogTrigger，需要自己记录触发它的备注按钮。
   const notesOpenerRef = useRef<HTMLButtonElement | null>(null)
 
   const openNotes = (event: React.MouseEvent<HTMLButtonElement>, domain: DomainRow) => {
@@ -156,21 +156,16 @@ export function DomainTable({
                     </TableCell>
                     <TableCell className="w-[30%] max-w-64 whitespace-normal">
                       {domain.notes ? (
-                        <div className="flex max-w-64 min-w-0 flex-col items-start gap-1">
-                          <p className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+                        <button
+                          type="button"
+                          aria-label={`查看 ${domain.name} 的完整备注`}
+                          onClick={(event) => openNotes(event, domain)}
+                          className="-mx-1.5 -my-1 block w-full max-w-64 cursor-pointer rounded-md px-1.5 py-1 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        >
+                          <p className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">
                             {domain.notes}
                           </p>
-                          <Button
-                            type="button"
-                            variant="link"
-                            size="sm"
-                            className="h-auto px-0 py-0 text-xs"
-                            aria-label={`查看 ${domain.name} 的完整备注`}
-                            onClick={(event) => openNotes(event, domain)}
-                          >
-                            查看
-                          </Button>
-                        </div>
+                        </button>
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}
