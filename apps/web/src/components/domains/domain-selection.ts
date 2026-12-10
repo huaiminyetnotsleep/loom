@@ -1,0 +1,109 @@
+import type { DomainRow } from '@/api'
+import type { DomainListOrder, DomainListSort } from '@loom/contracts/domains'
+import type { DomainStatusFilter } from './domain-list-query'
+
+/** 与勾选绑定的查询条件：翻页不在此列，其余条件变化时勾选整体失效。 */
+export interface SelectionConditions {
+  q: string
+  status: DomainStatusFilter
+  tag: string | null
+  sort: DomainListSort
+  order: DomainListOrder
+}
+
+/** 一条勾选记录：确认框要列出域名，而翻页后当前页已没有其他页的数据。 */
+export interface SelectedDomain {
+  id: number
+  name: string
+}
+
+/** 勾选状态 = 已选条目 + 生效时的查询条件；条件对不上时视为没有勾选。 */
+export interface DomainSelection {
+  conditions: SelectionConditions
+  items: SelectedDomain[]
+}
+
+/** 表头勾选框的状态：`partial` 渲染为半选。 */
+export type PageSelectionState = 'all' | 'partial' | 'none'
+
+/** 新建一份勾选状态；带 `items` 时用给定条目替换（批量删除部分失败后只保留失败的记录）。 */
+export function createSelection(
+  conditions: SelectionConditions,
+  items: SelectedDomain[] = [],
+): DomainSelection {
+  return { conditions, items }
+}
+
+function sameConditions(a: SelectionConditions, b: SelectionConditions): boolean {
+  return (
+    a.q === b.q &&
+    a.status === b.status &&
+    a.tag === b.tag &&
+    a.sort === b.sort &&
+    a.order === b.order
+  )
+}
+
+/**
+ * 当前条件下有效的勾选；条件（搜索、状态、标签、排序）已变化时返回空数组。
+ * 页码不在比较范围内，因此翻页后勾选保留。
+ */
+export function resolveSelection(
+  selection: DomainSelection,
+  conditions: SelectionConditions,
+): SelectedDomain[] {
+  return sameConditions(selection.conditions, conditions) ? selection.items : []
+}
+
+/** 勾选或取消一条记录；新勾选的记录排在末尾，确认框按勾选顺序列出。 */
+export function toggleDomain(
+  selection: DomainSelection,
+  domain: DomainRow,
+  conditions: SelectionConditions,
+): DomainSelection {
+  const items = resolveSelection(selection, conditions)
+  const next = items.some((item) => item.id === domain.id)
+    ? items.filter((item) => item.id !== domain.id)
+    : [...items, { id: domain.id, name: domain.name }]
+  return { conditions, items: next }
+}
+
+/** 表头全选：加入当前页全部记录；取消全选：只移除当前页的记录，不影响其他页的勾选。 */
+export function togglePage(
+  selection: DomainSelection,
+  domains: DomainRow[],
+  select: boolean,
+  conditions: SelectionConditions,
+): DomainSelection {
+  const items = resolveSelection(selection, conditions)
+  if (select) {
+    const known = new Set(items.map((item) => item.id))
+    const additions = domains
+      .filter((domain) => !known.has(domain.id))
+      .map((domain) => ({ id: domain.id, name: domain.name }))
+    return { conditions, items: [...items, ...additions] }
+  }
+  const pageIds = new Set(domains.map((domain) => domain.id))
+  return { conditions, items: items.filter((item) => !pageIds.has(item.id)) }
+}
+
+/** 单条删除成功后把该记录移出勾选，其余保持不变。 */
+export function removeSelected(
+  selection: DomainSelection,
+  id: number,
+  conditions: SelectionConditions,
+): DomainSelection {
+  const items = resolveSelection(selection, conditions)
+  return { conditions, items: items.filter((item) => item.id !== id) }
+}
+
+/** 表头勾选框状态：当前页全部已选为 all，部分为 partial，没有勾选或当前页为空为 none。 */
+export function pageSelectionState(
+  selectedIds: ReadonlySet<number>,
+  domains: DomainRow[],
+): PageSelectionState {
+  if (domains.length === 0) return 'none'
+  const selectedCount = domains.filter((domain) => selectedIds.has(domain.id)).length
+  if (selectedCount === 0) return 'none'
+  return selectedCount === domains.length ? 'all' : 'partial'
+}

@@ -1,5 +1,7 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { DomainRow } from '@/api'
+import { DomainBatchBar } from '@/components/domains/DomainBatchBar'
+import { DomainBatchDeleteDialog } from '@/components/domains/DomainBatchDeleteDialog'
 import { DomainCardList } from '@/components/domains/DomainCardList'
 import { DomainDeleteDialog } from '@/components/domains/DomainDeleteDialog'
 import { DomainFormDialog } from '@/components/domains/DomainFormDialog'
@@ -7,10 +9,19 @@ import { DomainPagination } from '@/components/domains/DomainPagination'
 import { DomainTable } from '@/components/domains/DomainTable'
 import { DomainToolbar } from '@/components/domains/DomainToolbar'
 import { DOMAINS_PAGE_SIZE, hasActiveFilters } from '@/components/domains/domain-list-query'
+import {
+  createSelection,
+  removeSelected,
+  resolveSelection,
+  toggleDomain,
+  togglePage,
+  type DomainSelection,
+} from '@/components/domains/domain-selection'
 import { useDomainList } from '@/components/domains/use-domain-list'
 import { focusFirstVisible } from '@/lib/focus'
 import { useGlobalLoading } from '@/stores/loading'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 export default function DomainsPage() {
   const {
@@ -45,6 +56,32 @@ export default function DomainsPage() {
   const openerRef = useRef<HTMLElement | null>(null)
   const createButtonRef = useRef<HTMLButtonElement | null>(null)
 
+  // 勾选状态：与查询条件（不含页码）一起保存，条件对不上时视为没有勾选，翻页保留。
+  const [selection, setSelection] = useState<DomainSelection>(() => createSelection(state))
+  const selectedItems = resolveSelection(selection, state)
+  const selectedIds = useMemo(() => new Set(selectedItems.map((item) => item.id)), [selectedItems])
+  // 表头勾选框；“取消选择”后焦点回到这里。
+  const headerCheckboxRef = useRef<HTMLButtonElement | null>(null)
+
+  const handleToggleDomain = (domain: DomainRow) => {
+    setSelection((current) => toggleDomain(current, domain, state))
+  }
+
+  const handleTogglePage = (select: boolean) => {
+    setSelection((current) => togglePage(current, domains, select, state))
+  }
+
+  const clearSelected = () => {
+    // 操作栏随勾选消失，先把焦点移回表头勾选框（表格无数据时退回新建按钮）。
+    focusFirstVisible(headerCheckboxRef.current, createButtonRef.current)
+    setSelection(createSelection(state))
+  }
+
+  // 单条删除成功后把该记录移出勾选。
+  const handleSingleDeleted = (id: number) => {
+    setSelection((current) => removeSelected(current, id, state))
+  }
+
   const captureOpener = () => {
     openerRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -74,6 +111,22 @@ export default function DomainsPage() {
     setDeleteDomain(domain)
   }
 
+  // 批量删除确认框：每次打开递增序号作为 key，重新挂载让它以当时的勾选为本轮目标。
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
+  const [batchDeleteSeq, setBatchDeleteSeq] = useState(0)
+  // 操作栏的删除按钮；确认框关闭后焦点回到这里，全部成功后操作栏已消失则退回新建按钮。
+  const batchDeleteButtonRef = useRef<HTMLButtonElement | null>(null)
+
+  const openBatchDelete = () => {
+    setBatchDeleteSeq((seq) => seq + 1)
+    setBatchDeleteOpen(true)
+  }
+
+  const restoreBatchDeleteFocus = (event: Event) => {
+    event.preventDefault()
+    focusFirstVisible(batchDeleteButtonRef.current, createButtonRef.current)
+  }
+
   // 状态驱动的对话框没有触发器，Radix 关闭后不会自动恢复焦点，这里手动恢复。
   const restoreFocus = (event: Event) => {
     event.preventDefault()
@@ -82,7 +135,13 @@ export default function DomainsPage() {
   }
 
   return (
-    <div className="w-full">
+    <div
+      className={cn(
+        'w-full',
+        // 操作栏悬浮在底部，有勾选时给页面底部留出空间，避免遮挡分页和最后几行。
+        selectedItems.length > 0 && 'lg:pb-24',
+      )}
+    >
       <DomainToolbar
         searchInput={searchInput}
         onSearchChange={setSearchInput}
@@ -123,6 +182,10 @@ export default function DomainsPage() {
           <div className="hidden lg:block">
             <DomainTable
               domains={domains}
+              selectedIds={selectedIds}
+              onToggleDomain={handleToggleDomain}
+              onTogglePage={handleTogglePage}
+              headerCheckboxRef={headerCheckboxRef}
               onEdit={openEdit}
               onDelete={openDelete}
               onCreateFrom={openCreateFrom}
@@ -141,6 +204,15 @@ export default function DomainsPage() {
           )}
         </div>
       )}
+      {/* 批量操作栏：放在动画容器之外，transform 会让 fixed 失效。 */}
+      {selectedItems.length > 0 && (
+        <DomainBatchBar
+          count={selectedItems.length}
+          onDelete={openBatchDelete}
+          onClear={clearSelected}
+          deleteButtonRef={batchDeleteButtonRef}
+        />
+      )}
       <DomainFormDialog
         open={formOpen}
         onOpenChange={(next) => {
@@ -158,7 +230,19 @@ export default function DomainsPage() {
         onOpenChange={(next) => {
           if (!next) setDeleteDomain(null)
         }}
+        onDeleted={handleSingleDeleted}
         onCloseAutoFocus={restoreFocus}
+      />
+      <DomainBatchDeleteDialog
+        key={batchDeleteSeq}
+        open={batchDeleteOpen}
+        onOpenChange={(next) => {
+          if (!next) setBatchDeleteOpen(false)
+        }}
+        items={selectedItems}
+        onAllDeleted={() => setSelection(createSelection(state))}
+        onPartialDeleted={(remaining) => setSelection(createSelection(state, remaining))}
+        onCloseAutoFocus={restoreBatchDeleteFocus}
       />
     </div>
   )

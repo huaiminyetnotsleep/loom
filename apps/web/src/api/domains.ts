@@ -1,4 +1,4 @@
-import { request } from './client'
+import { ApiError, request } from './client'
 import type {
   DomainDto,
   DomainInput,
@@ -63,3 +63,34 @@ export const updateDomain = (id: number, input: CreateDomainInput) =>
 
 export const removeDomain = (id: number) =>
   request<void>(`/api/domains/${id}`, { method: 'DELETE' })
+
+export interface RemoveDomainsResult {
+  /** 删除成功（含 404 视为已删除）的 id。 */
+  deleted: number[]
+  /** 删除失败的 id。 */
+  failed: number[]
+}
+
+function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404
+}
+
+/** 并发删除多条域名。404（记录已不存在）算已删除；其余错误算失败，交由调用方重试。 */
+export async function removeDomains(ids: number[]): Promise<RemoveDomainsResult> {
+  const settled = await Promise.allSettled(
+    ids.map((id) =>
+      removeDomain(id).then(
+        () => ({ id, failed: false }),
+        (error: unknown) => ({ id, failed: !isNotFound(error) }),
+      ),
+    ),
+  )
+  const deleted: number[] = []
+  const failed: number[] = []
+  for (const entry of settled) {
+    if (entry.status !== 'fulfilled') continue
+    if (entry.value.failed) failed.push(entry.value.id)
+    else deleted.push(entry.value.id)
+  }
+  return { deleted, failed }
+}

@@ -17,7 +17,15 @@ const domain: DomainRow = {
 describe('DomainTable', () => {
   it('renders clickable notes preview without a separate view button and shows expiry tooltip trigger', () => {
     const markup = renderToStaticMarkup(
-      <DomainTable domains={[domain]} onEdit={vi.fn()} onDelete={vi.fn()} onCreateFrom={vi.fn()} />,
+      <DomainTable
+        domains={[domain]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
     )
 
     expect(markup).toContain('备注')
@@ -46,7 +54,15 @@ describe('DomainTable', () => {
 
   it('offers create-from-template before the edit action in each row', () => {
     const markup = renderToStaticMarkup(
-      <DomainTable domains={[domain]} onEdit={vi.fn()} onDelete={vi.fn()} onCreateFrom={vi.fn()} />,
+      <DomainTable
+        domains={[domain]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
     )
 
     const createFrom = markup.indexOf(`aria-label="以 ${domain.name} 为模板新建"`)
@@ -61,6 +77,9 @@ describe('DomainTable', () => {
     const markup = renderToStaticMarkup(
       <DomainTable
         domains={[{ ...domain, registered_on: '2020-02-01' }]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
         onCreateFrom={vi.fn()}
@@ -76,13 +95,24 @@ describe('DomainTable', () => {
     const tagged = renderToStaticMarkup(
       <DomainTable
         domains={[{ ...domain, tags: ['personal', 'very-long-'.repeat(4)] }]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
         onCreateFrom={vi.fn()}
       />,
     )
     const untagged = renderToStaticMarkup(
-      <DomainTable domains={[domain]} onEdit={vi.fn()} onDelete={vi.fn()} onCreateFrom={vi.fn()} />,
+      <DomainTable
+        domains={[domain]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
     )
 
     expect(tagged).toContain('标签</th>')
@@ -95,6 +125,9 @@ describe('DomainTable', () => {
     const markup = renderToStaticMarkup(
       <DomainTable
         domains={[{ ...domain, notes: null }]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
         onCreateFrom={vi.fn()}
@@ -111,13 +144,24 @@ describe('DomainTable', () => {
         domains={[]}
         filtered
         onClearFilters={vi.fn()}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
         onCreateFrom={vi.fn()}
       />,
     )
     const empty = renderToStaticMarkup(
-      <DomainTable domains={[]} onEdit={vi.fn()} onDelete={vi.fn()} onCreateFrom={vi.fn()} />,
+      <DomainTable
+        domains={[]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
     )
 
     expect(filtered).toContain('没有符合条件的域名')
@@ -125,5 +169,61 @@ describe('DomainTable', () => {
     expect(filtered).not.toContain('还没有域名')
     expect(empty).toContain('还没有域名')
     expect(empty).not.toContain('清除筛选')
+  })
+
+  it('renders header and row checkboxes with accessible names', () => {
+    const markup = renderToStaticMarkup(
+      <DomainTable
+        domains={[domain]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+
+    expect(markup).toContain('aria-label="全选本页"')
+    expect(markup).toContain('aria-label="选择 example.com"')
+    expect(markup).toContain('aria-checked="false"')
+    expect(markup).not.toContain('data-state="selected"')
+  })
+
+  it('marks partially selected pages with an indeterminate header checkbox', () => {
+    const markup = renderToStaticMarkup(
+      <DomainTable
+        domains={[domain, { ...domain, id: 2, name: 'other.com' }]}
+        selectedIds={new Set([1])}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+
+    expect(markup).toContain('data-state="indeterminate"')
+    expect(markup).toContain('data-state="checked"')
+    expect(markup).toContain('data-state="selected"')
+    expect(markup).toContain('aria-selected="true"')
+    expect(markup).toContain('aria-selected="false"')
+  })
+
+  it('renders the empty state across all seven columns without a header checkbox', () => {
+    const markup = renderToStaticMarkup(
+      <DomainTable
+        domains={[]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+
+    expect(markup).not.toContain('全选本页')
+    expect(markup).toContain('colSpan="7"')
   })
 })

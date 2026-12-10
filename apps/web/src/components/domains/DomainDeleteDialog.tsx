@@ -19,6 +19,8 @@ export interface DomainDeleteDialogProps {
   onOpenChange: (open: boolean) => void
   /** 为 null 表示对话框关闭。 */
   domain: DomainRow | null
+  /** 删除成功并完成缓存刷新后的回调，参数为被删除的 id；用于同步页面状态（如勾选）。 */
+  onDeleted?: (id: number) => void
   /** 对话框关闭动画结束后的回调；用于把焦点还给打开前的元素。 */
   onCloseAutoFocus?: (event: Event) => void
 }
@@ -27,6 +29,7 @@ export function DomainDeleteDialog({
   open,
   onOpenChange,
   domain,
+  onDeleted,
   onCloseAutoFocus,
 }: DomainDeleteDialogProps) {
   const queryClient = useQueryClient()
@@ -49,6 +52,7 @@ export function DomainDeleteDialog({
         queryClient.invalidateQueries({ queryKey: domainsQueryKey }),
         queryClient.invalidateQueries({ queryKey: tagsQueryKey }),
       ])
+      onDeleted?.(id)
     },
     onSuccess: () => {
       onOpenChange(false)

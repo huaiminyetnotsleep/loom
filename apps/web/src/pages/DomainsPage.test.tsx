@@ -41,6 +41,10 @@ vi.mock('@/components/domains/use-domain-list', () => ({
 vi.mock('@/components/domains/DomainToolbar', () => ({ DomainToolbar: () => null }))
 vi.mock('@/components/domains/DomainFormDialog', () => ({ DomainFormDialog: () => null }))
 vi.mock('@/components/domains/DomainDeleteDialog', () => ({ DomainDeleteDialog: () => null }))
+vi.mock('@/components/domains/DomainBatchBar', () => ({ DomainBatchBar: () => null }))
+vi.mock('@/components/domains/DomainBatchDeleteDialog', () => ({
+  DomainBatchDeleteDialog: () => null,
+}))
 
 const oldData = {
   domains: [

@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest'
+import type { DomainRow } from '@/api'
+import { initialDomainListState } from './domain-list-query'
+import {
+  createSelection,
+  pageSelectionState,
+  removeSelected,
+  resolveSelection,
+  toggleDomain,
+  togglePage,
+} from './domain-selection'
+
+// DomainListState 结构上包含 SelectionConditions 的五个字段，页码不参与比较。
+const conditions = initialDomainListState
+
+const row = (id: number): DomainRow => ({
+  id,
+  name: `domain-${id}.com`,
+  expires_on: '2027-01-31',
+  notes: null,
+  tags: [],
+  registered_on: null,
+  status: 'active',
+})
+
+const pageOne = [row(1), row(2), row(3)]
+const pageTwo = [row(11), row(12)]
+
+describe('resolveSelection', () => {
+  it('returns the items when conditions match', () => {
+    const selection = toggleDomain(createSelection(conditions), row(1), conditions)
+    expect(resolveSelection(selection, conditions)).toHaveLength(1)
+    expect(resolveSelection(selection, { ...conditions, status: 'expired' })).toEqual([])
+  })
+})
+
+describe('toggleDomain', () => {
+  it('adds a domain when unchecked and removes it when checked again', () => {
+    const added = toggleDomain(createSelection(conditions), row(1), conditions)
+    expect(added.items).toEqual([{ id: 1, name: 'domain-1.com' }])
+    const removed = toggleDomain(added, row(1), conditions)
+    expect(removed.items).toEqual([])
+  })
+
+  it('appends newly checked domains in check order', () => {
+    let selection = createSelection(conditions)
+    selection = toggleDomain(selection, row(3), conditions)
+    selection = toggleDomain(selection, row(1), conditions)
+    expect(selection.items.map((item) => item.id)).toEqual([3, 1])
+  })
+
+  it('starts over from the new domain when the query conditions changed', () => {
+    const stale = createSelection({ ...conditions, q: 'old' }, [{ id: 1, name: 'domain-1.com' }])
+    const next = toggleDomain(stale, row(2), conditions)
+    expect(next.items).toEqual([{ id: 2, name: 'domain-2.com' }])
+  })
+})
+
+describe('togglePage', () => {
+  it('selects the whole page after the existing picks', () => {
+    let selection = toggleDomain(createSelection(conditions), row(12), conditions)
+    selection = togglePage(selection, pageOne, true, conditions)
+    expect(selection.items.map((item) => item.id)).toEqual([12, 1, 2, 3])
+  })
+
+  it('skips domains that are already selected when selecting the page', () => {
+    let selection = toggleDomain(createSelection(conditions), row(2), conditions)
+    selection = togglePage(selection, pageOne, true, conditions)
+    expect(selection.items.map((item) => item.id)).toEqual([2, 1, 3])
+  })
+
+  it('deselects only the current page and keeps other pages', () => {
+    let selection = togglePage(createSelection(conditions), pageOne, true, conditions)
+    selection = togglePage(selection, pageTwo, true, conditions)
+    selection = togglePage(selection, pageTwo, false, conditions)
+    expect(selection.items.map((item) => item.id)).toEqual([1, 2, 3])
+  })
+})
+
+describe('removeSelected', () => {
+  it('removes one id and keeps the rest of the selection', () => {
+    let selection = togglePage(createSelection(conditions), pageOne, true, conditions)
+    selection = removeSelected(selection, 2, conditions)
+    expect(selection.items.map((item) => item.id)).toEqual([1, 3])
+  })
+})
+
+describe('pageSelectionState', () => {
+  it('reports all, partial and none for the current page', () => {
+    expect(pageSelectionState(new Set([1, 2, 3]), pageOne)).toBe('all')
+    expect(pageSelectionState(new Set([1, 2]), pageOne)).toBe('partial')
+    expect(pageSelectionState(new Set([11]), pageOne)).toBe('none')
+  })
+
+  it('treats an empty page as none', () => {
+    expect(pageSelectionState(new Set([1]), [])).toBe('none')
+  })
+})
