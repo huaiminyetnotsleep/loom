@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { isDarkTheme, readStoredTheme, THEME_STORAGE_KEY, writeStoredTheme } from './theme'
+import { isDarkTheme, parseStoredTheme, THEME_STORAGE_KEY } from './theme'
 
 describe('isDarkTheme', () => {
   it('跟随系统时取决于系统偏好', () => {
@@ -18,57 +20,37 @@ describe('isDarkTheme', () => {
   })
 })
 
-describe('readStoredTheme', () => {
+describe('parseStoredTheme', () => {
   it('没有存储时返回 system', () => {
-    expect(readStoredTheme({ getItem: () => null })).toBe('system')
+    expect(parseStoredTheme(null)).toBe('system')
   })
 
   it('存储了合法值时原样返回', () => {
-    expect(readStoredTheme({ getItem: () => 'system' })).toBe('system')
-    expect(readStoredTheme({ getItem: () => 'light' })).toBe('light')
-    expect(readStoredTheme({ getItem: () => 'dark' })).toBe('dark')
+    expect(parseStoredTheme('system')).toBe('system')
+    expect(parseStoredTheme('light')).toBe('light')
+    expect(parseStoredTheme('dark')).toBe('dark')
   })
 
   it('存储了非法值时返回 system', () => {
-    expect(readStoredTheme({ getItem: () => 'blue' })).toBe('system')
-    expect(readStoredTheme({ getItem: () => '' })).toBe('system')
-  })
-
-  it('读取抛异常时返回 system', () => {
-    expect(
-      readStoredTheme({
-        getItem: () => {
-          throw new Error('storage unavailable')
-        },
-      }),
-    ).toBe('system')
+    expect(parseStoredTheme('blue')).toBe('system')
+    expect(parseStoredTheme('')).toBe('system')
   })
 })
 
-describe('writeStoredTheme', () => {
-  it('写入存储时使用约定的键名', () => {
-    const writes = new Map<string, string>()
-    writeStoredTheme(
-      {
-        setItem: (key, value) => {
-          writes.set(key, value)
-        },
-      },
-      'dark',
-    )
-    expect(writes.get(THEME_STORAGE_KEY)).toBe('dark')
+describe('index.html 防闪烁内联脚本', () => {
+  // 内联脚本先于 JS 模块执行、无法 import 本模块，判断逻辑只能与 theme.ts 人工同步；
+  // 这条测试让两处漂移在 pnpm test 时就暴露出来。
+  const indexHtml = readFileSync(
+    fileURLToPath(new URL('../../../index.html', import.meta.url)),
+    'utf8',
+  )
+
+  it('使用与 theme.ts 相同的存储键', () => {
+    expect(indexHtml).toContain(`localStorage.getItem('${THEME_STORAGE_KEY}')`)
   })
 
-  it('写入抛异常时不向外抛出', () => {
-    expect(() =>
-      writeStoredTheme(
-        {
-          setItem: () => {
-            throw new Error('quota exceeded')
-          },
-        },
-        'light',
-      ),
-    ).not.toThrow()
+  it('使用与 isDarkTheme 相同的深色判定要素', () => {
+    expect(indexHtml).toContain('(prefers-color-scheme: dark)')
+    expect(indexHtml).toContain("classList.toggle('dark', dark)")
   })
 })

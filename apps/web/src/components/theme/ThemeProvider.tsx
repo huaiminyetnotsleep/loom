@@ -1,48 +1,38 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { applyTheme, isDarkTheme, readStoredTheme, writeStoredTheme } from './theme'
+import { readStoredValue, writeStoredValue } from '@/lib/storage'
+import { applyTheme, parseStoredTheme, THEME_STORAGE_KEY } from './theme'
 import type { Theme } from './theme'
 
 interface ThemeContextValue {
   theme: Theme
-  isDark: boolean
   setTheme: (next: Theme) => void
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null)
 
-function getSystemPrefersDark(): boolean {
-  return window.matchMedia('(prefers-color-scheme: dark)').matches
-}
-
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>(() => readStoredTheme(window.localStorage))
-  const [systemPrefersDark, setSystemPrefersDark] = useState(getSystemPrefersDark)
+  const [theme, setThemeState] = useState<Theme>(() =>
+    parseStoredTheme(readStoredValue(THEME_STORAGE_KEY)),
+  )
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = (event: MediaQueryListEvent) => {
-      setSystemPrefersDark(event.matches)
-    }
-    media.addEventListener('change', onChange)
-    return () => media.removeEventListener('change', onChange)
-  }, [])
-
-  useEffect(() => {
-    applyTheme(document.documentElement, theme, systemPrefersDark)
-  }, [theme, systemPrefersDark])
+    const apply = () => applyTheme(document.documentElement, theme, media.matches)
+    apply()
+    media.addEventListener('change', apply)
+    return () => media.removeEventListener('change', apply)
+  }, [theme])
 
   const value = useMemo<ThemeContextValue>(
     () => ({
       theme,
-      isDark: isDarkTheme(theme, systemPrefersDark),
       setTheme: (next) => {
-        setSystemPrefersDark(getSystemPrefersDark())
         setThemeState(next)
-        writeStoredTheme(window.localStorage, next)
+        writeStoredValue(THEME_STORAGE_KEY, next)
       },
     }),
-    [theme, systemPrefersDark],
+    [theme],
   )
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
