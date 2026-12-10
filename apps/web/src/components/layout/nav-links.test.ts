@@ -16,13 +16,12 @@ describe('isActive', () => {
 })
 
 describe('navGroups', () => {
-  it('has unique hrefs and non-empty labels and descriptions', () => {
+  it('has unique hrefs and non-empty labels', () => {
     const items = navGroups.flatMap((group) => group.items)
     const hrefs = items.map((item) => item.href)
     expect(new Set(hrefs).size).toBe(hrefs.length)
     for (const item of items) {
       expect(item.label.length).toBeGreaterThan(0)
-      expect(item.description.length).toBeGreaterThan(0)
     }
   })
 })

@@ -4,7 +4,6 @@ import { paths } from '@/routes/paths'
 export interface NavLink {
   href: string
   label: string
-  description: string
   icon: LucideIcon
 }
 
@@ -16,7 +15,7 @@ export interface NavGroup {
 export const navGroups: NavGroup[] = [
   {
     title: '管理',
-    items: [{ href: paths.home, label: '域名', description: '域名到期管理', icon: Globe }],
+    items: [{ href: paths.home, label: '域名', icon: Globe }],
   },
 ]
 

@@ -67,20 +67,20 @@ export function AppLayout() {
       <main className="transition-[padding] duration-200 lg:pl-(--sidebar-width)">
         <header className="sticky top-0 z-20 border-b border-border/75 bg-background/85 backdrop-blur-xl">
           <div className="flex h-14 items-center justify-between gap-4 px-4 md:px-8">
-            <div className="flex min-w-0 items-center gap-3.5">
+            <div className="flex min-w-0 items-center gap-2.5">
               <Button
-                variant="outline"
+                variant="ghost"
                 size="icon-sm"
-                className="lg:hidden"
+                className="-ml-1.5 text-muted-foreground hover:text-foreground lg:hidden"
                 aria-label="打开菜单"
                 onClick={() => setMobileNavOpen(true)}
               >
                 <Menu aria-hidden="true" />
               </Button>
               <Button
-                variant="outline"
+                variant="ghost"
                 size="icon-sm"
-                className="hidden lg:inline-flex"
+                className="-ml-1.5 hidden text-muted-foreground hover:text-foreground lg:inline-flex"
                 aria-label={collapsed ? '展开菜单' : '收起菜单'}
                 onClick={toggleCollapsed}
               >
@@ -92,15 +92,10 @@ export function AppLayout() {
               </Button>
               {activeItem && (
                 <>
-                  <div className="hidden h-5 w-px shrink-0 bg-border/80 sm:block" />
-                  <div className="min-w-0">
-                    <h1 className="truncate text-sm font-semibold leading-tight tracking-tight">
-                      {activeItem.label}
-                    </h1>
-                    <p className="truncate text-xs leading-tight text-muted-foreground">
-                      {activeItem.description}
-                    </p>
-                  </div>
+                  <div className="h-4 w-px shrink-0 bg-border/80" aria-hidden="true" />
+                  <h1 className="min-w-0 truncate text-sm font-medium tracking-tight text-foreground">
+                    {activeItem.label}
+                  </h1>
                 </>
               )}
             </div>
