@@ -32,6 +32,12 @@ describe('DomainTable', () => {
     expect(markup).not.toContain('–')
     expect(markup).toContain('data-slot="tooltip-trigger"')
     expect(markup).not.toContain(formatExpiryCountdown(domain.expires_on))
+
+    const headerOrder = ['域名', '状态', '注册日期 - 到期日期', '标签', '备注', '操作'].map(
+      (label) => markup.indexOf(`${label}</th>`),
+    )
+    expect(headerOrder.every((idx) => idx >= 0)).toBe(true)
+    expect([...headerOrder].sort((a, b) => a - b)).toEqual(headerOrder)
   })
 
   it('formats registered_on and expires_on cleanly when both are present', () => {

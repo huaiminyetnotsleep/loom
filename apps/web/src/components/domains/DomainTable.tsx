@@ -68,11 +68,11 @@ export function DomainTable({
             <TableHeader>
               <TableRow>
                 <TableHead>域名</TableHead>
+                <TableHead className="whitespace-nowrap">状态</TableHead>
+                <TableHead className="whitespace-nowrap">注册日期 - 到期日期</TableHead>
                 <TableHead className="min-w-36">标签</TableHead>
                 <TableHead className="w-[30%]">备注</TableHead>
-                <TableHead>注册日期 - 到期日期</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead className="text-right">操作</TableHead>
+                <TableHead className="text-right whitespace-nowrap">操作</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -92,45 +92,8 @@ export function DomainTable({
                     <TableCell className="max-w-56 whitespace-normal">
                       <span className="font-mono break-all">{domain.name}</span>
                     </TableCell>
-                    <TableCell className="min-w-36 max-w-64 whitespace-normal">
-                      {domain.tags.length > 0 ? (
-                        <div
-                          className="flex min-w-0 flex-wrap gap-1"
-                          aria-label={`${domain.name} 的标签`}
-                        >
-                          {domain.tags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
-                            >
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="w-[30%] max-w-64 whitespace-normal">
-                      {domain.notes ? (
-                        <div className="flex max-w-64 min-w-0 flex-col items-start gap-1">
-                          <p className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
-                            {domain.notes}
-                          </p>
-                          <Button
-                            type="button"
-                            variant="link"
-                            size="sm"
-                            className="h-auto px-0 py-0 text-xs"
-                            aria-label={`查看 ${domain.name} 的完整备注`}
-                            onClick={(event) => openNotes(event, domain)}
-                          >
-                            查看
-                          </Button>
-                        </div>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
+                    <TableCell className="whitespace-nowrap">
+                      <StatusBadge status={domain.status} />
                     </TableCell>
                     <TableCell>
                       <Tooltip>
@@ -172,8 +135,45 @@ export function DomainTable({
                         </TooltipContent>
                       </Tooltip>
                     </TableCell>
-                    <TableCell>
-                      <StatusBadge status={domain.status} />
+                    <TableCell className="min-w-36 max-w-64 whitespace-normal">
+                      {domain.tags.length > 0 ? (
+                        <div
+                          className="flex min-w-0 flex-wrap gap-1"
+                          aria-label={`${domain.name} 的标签`}
+                        >
+                          {domain.tags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="w-[30%] max-w-64 whitespace-normal">
+                      {domain.notes ? (
+                        <div className="flex max-w-64 min-w-0 flex-col items-start gap-1">
+                          <p className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+                            {domain.notes}
+                          </p>
+                          <Button
+                            type="button"
+                            variant="link"
+                            size="sm"
+                            className="h-auto px-0 py-0 text-xs"
+                            aria-label={`查看 ${domain.name} 的完整备注`}
+                            onClick={(event) => openNotes(event, domain)}
+                          >
+                            查看
+                          </Button>
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
