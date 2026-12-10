@@ -9,6 +9,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { ThemeToggle } from '@/components/theme/ThemeToggle'
 import { isActive, navGroups } from './nav-links'
 import { LogoutButton } from './LogoutButton'
+import { LoomIcon } from './LoomIcon'
 import { SidebarNav } from './SidebarNav'
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'loom-sidebar-collapsed'
@@ -24,12 +25,14 @@ function BrandLink({
     <Link
       to={paths.home}
       onClick={onNavigate}
+      aria-label={collapsed ? 'Loom' : undefined}
       className={cn(
         'flex h-14 shrink-0 items-center border-b border-sidebar-border/75 text-sm font-semibold tracking-tight',
-        collapsed ? 'justify-center px-0' : 'px-4',
+        collapsed ? 'justify-center px-0' : 'gap-2.5 px-4',
       )}
     >
-      {collapsed ? 'L' : 'Loom'}
+      <LoomIcon className={collapsed ? 'size-7' : 'size-6'} />
+      {!collapsed && <span>Loom</span>}
     </Link>
   )
 }

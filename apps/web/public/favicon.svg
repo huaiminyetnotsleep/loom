@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <style>
+    .loom-bg {
+      fill: #171717;
+    }
+    .loom-fg {
+      stroke: #fafafa;
+    }
+    .loom-dot {
+      fill: #fafafa;
+    }
+    @media (prefers-color-scheme: dark) {
+      .loom-bg {
+        fill: #fafafa;
+      }
+      .loom-fg {
+        stroke: #171717;
+      }
+      .loom-dot {
+        fill: #171717;
+      }
+    }
+  </style>
+  <rect class="loom-bg" width="32" height="32" rx="8" />
+  <path
+    class="loom-fg"
+    d="M9.5 9.5V22.5H22.5"
+    stroke-width="3"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    class="loom-fg"
+    d="M15 9.5H22.5V17"
+    stroke-width="3"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-opacity="0.45"
+  />
+  <circle class="loom-dot" cx="16" cy="16" r="2" />
+</svg>
