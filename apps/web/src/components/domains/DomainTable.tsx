@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { DomainRow } from '@/api'
-import { formatExpiryCountdown } from '@/lib/domain-expiry'
+import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
 import { focusFirstVisible } from '@/lib/focus'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -132,10 +132,20 @@ export function DomainTable({
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-col gap-0.5">
-                      <span className="whitespace-nowrap tabular-nums">
-                        {domain.registered_on
-                          ? `${domain.registered_on} - ${domain.expires_on}`
-                          : domain.expires_on}
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm tabular-nums">
+                        {domain.registered_on && (
+                          <>
+                            <time dateTime={domain.registered_on} className="text-muted-foreground">
+                              {formatDomainDate(domain.registered_on)}
+                            </time>
+                            <span aria-hidden="true" className="text-muted-foreground/50">
+                              –
+                            </span>
+                          </>
+                        )}
+                        <time dateTime={domain.expires_on} className="font-medium text-foreground">
+                          {formatDomainDate(domain.expires_on)}
+                        </time>
                       </span>
                       <span className={cn('text-xs tabular-nums', COUNTDOWN_STYLE[domain.status])}>
                         {formatExpiryCountdown(domain.expires_on)}

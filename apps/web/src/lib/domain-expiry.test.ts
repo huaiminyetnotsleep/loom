@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { daysUntilExpiry, formatExpiryCountdown } from './domain-expiry'
+import { daysUntilExpiry, formatDomainDate, formatExpiryCountdown } from './domain-expiry'
+
+describe('formatDomainDate', () => {
+  it('formats ISO YYYY-MM-DD dates as YYYY/MM/DD', () => {
+    expect(formatDomainDate('2026-12-10')).toBe('2026/12/10')
+    expect(formatDomainDate('2020-02-01')).toBe('2020/02/01')
+  })
+
+  it('returns non-ISO strings untouched', () => {
+    expect(formatDomainDate('2026/12/10')).toBe('2026/12/10')
+  })
+})
 
 describe('daysUntilExpiry', () => {
   it('returns 0 on the expiry day', () => {

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { DomainRow } from '@/api'
-import { formatExpiryCountdown } from '@/lib/domain-expiry'
+import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
 import { DomainCardList, CopyFeedback } from './DomainCardList'
 
 const domain: DomainRow = {
@@ -22,6 +22,7 @@ describe('DomainCardList', () => {
 
     expect(markup).toContain(domain.name)
     expect(markup).toContain(`dateTime="${domain.expires_on}"`)
+    expect(markup).toContain(formatDomainDate(domain.expires_on))
     expect(markup).toContain(formatExpiryCountdown(domain.expires_on))
     expect(markup).toContain('正常')
     expect(markup).toContain('line-clamp-2')

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { DomainRow } from '@/api'
-import { formatExpiryCountdown } from '@/lib/domain-expiry'
+import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
 import { DomainTable } from './DomainTable'
 
 const domain: DomainRow = {
@@ -27,8 +27,24 @@ describe('DomainTable', () => {
     expect(markup).toContain('查看')
     expect(markup).toContain('aria-label="查看 example.com 的完整备注"')
     expect(markup).toContain('注册日期 - 到期日期')
-    expect(markup).toContain(domain.expires_on)
+    expect(markup).toContain(`dateTime="${domain.expires_on}"`)
+    expect(markup).toContain(formatDomainDate(domain.expires_on))
+    expect(markup).not.toContain('–')
     expect(markup).toContain(formatExpiryCountdown(domain.expires_on))
+  })
+
+  it('formats registered_on and expires_on cleanly when both are present', () => {
+    const markup = renderToStaticMarkup(
+      <DomainTable
+        domains={[{ ...domain, registered_on: '2020-02-01' }]}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+
+    expect(markup).toContain('2020/02/01')
+    expect(markup).toContain('2027/01/31')
+    expect(markup).toContain('–')
   })
 
   it('renders tags in their own column and a placeholder when there are none', () => {

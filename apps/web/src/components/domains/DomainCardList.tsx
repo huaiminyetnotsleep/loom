@@ -11,7 +11,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import type { DomainRow } from '@/api'
-import { formatExpiryCountdown } from '@/lib/domain-expiry'
+import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
 import { cn } from '@/lib/utils'
 import { copyText } from '@/lib/clipboard'
 import { Button } from '@/components/ui/button'
@@ -230,7 +230,8 @@ function DomainCard({
               <div className="flex min-w-0 items-center gap-1.5">
                 <Calendar aria-hidden="true" className="size-3.5 shrink-0 opacity-80" />
                 <span className="truncate tabular-nums">
-                  到期 <time dateTime={domain.expires_on}>{domain.expires_on}</time>
+                  到期{' '}
+                  <time dateTime={domain.expires_on}>{formatDomainDate(domain.expires_on)}</time>
                 </span>
               </div>
               <span className="truncate pl-5 text-[11px] tabular-nums">
@@ -238,7 +239,10 @@ function DomainCard({
               </span>
               {domain.registered_on && (
                 <span className="truncate pl-5 text-[11px] tabular-nums text-muted-foreground">
-                  注册于 {domain.registered_on}
+                  注册于{' '}
+                  <time dateTime={domain.registered_on}>
+                    {formatDomainDate(domain.registered_on)}
+                  </time>
                 </span>
               )}
             </div>
