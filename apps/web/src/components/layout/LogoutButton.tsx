@@ -18,7 +18,11 @@ export function LogoutButton() {
       disabled={logoutMutation.isPending}
       onClick={() => logoutMutation.mutate()}
     >
-      {logoutMutation.isPending ? '退出中…' : '退出登录'}
+      {logoutMutation.isError
+        ? '退出失败，请重试'
+        : logoutMutation.isPending
+          ? '退出中…'
+          : '退出登录'}
     </Button>
   )
 }
