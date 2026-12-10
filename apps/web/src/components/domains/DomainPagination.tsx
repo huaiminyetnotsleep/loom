@@ -8,7 +8,7 @@ export interface DomainPaginationProps {
   onPageChange: (page: number) => void
 }
 
-/** 域名列表分页：每页条数固定，只提供上一页/下一页并播报当前范围。 */
+/** 域名列表分页：每页条数固定，窄屏单行展示摘要与图标翻页，宽屏展示完整范围。 */
 export function DomainPagination({ page, pageSize, total, onPageChange }: DomainPaginationProps) {
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
   const currentPage = Math.min(Math.max(1, page), pageCount)
@@ -18,31 +18,44 @@ export function DomainPagination({ page, pageSize, total, onPageChange }: Domain
   return (
     <nav
       aria-label="域名列表分页"
-      className="mt-4 flex flex-wrap items-center justify-between gap-3"
+      className="mt-4 flex flex-nowrap items-center justify-between gap-2 sm:gap-3"
     >
-      <p className="text-sm text-muted-foreground" role="status" aria-live="polite">
-        第 {currentPage} / {pageCount} 页，第 {start}–{end} 条，共 {total} 条
+      <p
+        className="min-w-0 truncate text-xs text-muted-foreground tabular-nums sm:text-sm"
+        role="status"
+        aria-live="polite"
+      >
+        <span className="sm:hidden">
+          第 {currentPage} / {pageCount} 页 · 共 {total} 条
+        </span>
+        <span className="hidden sm:inline">
+          第 {currentPage} / {pageCount} 页，第 {start}–{end} 条，共 {total} 条
+        </span>
       </p>
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         <Button
           type="button"
           variant="outline"
           size="sm"
+          aria-label="上一页"
+          className="size-9 touch-manipulation p-0 sm:h-7 sm:w-auto sm:px-2.5"
           disabled={currentPage <= 1}
           onClick={() => onPageChange(currentPage - 1)}
         >
-          <ChevronLeft aria-hidden="true" />
-          上一页
+          <ChevronLeft aria-hidden="true" className="size-4 sm:size-3.5" />
+          <span className="hidden sm:inline">上一页</span>
         </Button>
         <Button
           type="button"
           variant="outline"
           size="sm"
+          aria-label="下一页"
+          className="size-9 touch-manipulation p-0 sm:h-7 sm:w-auto sm:px-2.5"
           disabled={currentPage >= pageCount}
           onClick={() => onPageChange(currentPage + 1)}
         >
-          下一页
-          <ChevronRight aria-hidden="true" />
+          <span className="hidden sm:inline">下一页</span>
+          <ChevronRight aria-hidden="true" className="size-4 sm:size-3.5" />
         </Button>
       </div>
     </nav>
