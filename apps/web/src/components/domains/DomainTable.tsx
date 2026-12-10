@@ -13,14 +13,15 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { DomainEmptyState } from './DomainEmptyState'
 import { DomainNotesDialog } from './DomainNotesDialog'
 import { StatusBadge } from './StatusBadge'
 
-const COUNTDOWN_STYLE: Record<DomainRow['status'], string> = {
-  expired: 'text-red-600 dark:text-red-400',
-  expiring_soon: 'text-amber-600 dark:text-amber-400',
-  active: 'text-muted-foreground',
+const COUNTDOWN_DOT_STYLE: Record<DomainRow['status'], string> = {
+  expired: 'bg-red-400',
+  expiring_soon: 'bg-amber-400',
+  active: 'bg-emerald-400',
 }
 
 export interface DomainTableProps {
@@ -62,119 +63,139 @@ export function DomainTable({
   return (
     <>
       <div className="overflow-hidden rounded-lg border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>域名</TableHead>
-              <TableHead className="min-w-36">标签</TableHead>
-              <TableHead className="w-[30%]">备注</TableHead>
-              <TableHead>注册日期 - 到期日期</TableHead>
-              <TableHead>状态</TableHead>
-              <TableHead className="text-right">操作</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {domains.length === 0 ? (
+        <TooltipProvider delayDuration={150}>
+          <Table>
+            <TableHeader>
               <TableRow>
-                <TableCell colSpan={6} className="whitespace-normal">
-                  <DomainEmptyState
-                    filtered={filtered}
-                    onClearFilters={onClearFilters}
-                    className="min-h-36 py-6"
-                  />
-                </TableCell>
+                <TableHead>域名</TableHead>
+                <TableHead className="min-w-36">标签</TableHead>
+                <TableHead className="w-[30%]">备注</TableHead>
+                <TableHead>注册日期 - 到期日期</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead className="text-right">操作</TableHead>
               </TableRow>
-            ) : (
-              domains.map((domain) => (
-                <TableRow key={domain.id}>
-                  <TableCell className="max-w-56 whitespace-normal">
-                    <span className="font-mono break-all">{domain.name}</span>
-                  </TableCell>
-                  <TableCell className="min-w-36 max-w-64 whitespace-normal">
-                    {domain.tags.length > 0 ? (
-                      <div
-                        className="flex min-w-0 flex-wrap gap-1"
-                        aria-label={`${domain.name} 的标签`}
-                      >
-                        {domain.tags.map((tag) => (
-                          <span
-                            key={tag}
-                            className="max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
-                          >
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="w-[30%] max-w-64 whitespace-normal">
-                    {domain.notes ? (
-                      <div className="flex max-w-64 min-w-0 flex-col items-start gap-1">
-                        <p className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
-                          {domain.notes}
-                        </p>
-                        <Button
-                          type="button"
-                          variant="link"
-                          size="sm"
-                          className="h-auto px-0 py-0 text-xs"
-                          aria-label={`查看 ${domain.name} 的完整备注`}
-                          onClick={(event) => openNotes(event, domain)}
-                        >
-                          查看
-                        </Button>
-                      </div>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col gap-0.5">
-                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm tabular-nums">
-                        {domain.registered_on && (
-                          <>
-                            <time dateTime={domain.registered_on} className="text-muted-foreground">
-                              {formatDomainDate(domain.registered_on)}
-                            </time>
-                            <span aria-hidden="true" className="text-muted-foreground/50">
-                              –
-                            </span>
-                          </>
-                        )}
-                        <time dateTime={domain.expires_on} className="font-medium text-foreground">
-                          {formatDomainDate(domain.expires_on)}
-                        </time>
-                      </span>
-                      <span className={cn('text-xs tabular-nums', COUNTDOWN_STYLE[domain.status])}>
-                        {formatExpiryCountdown(domain.expires_on)}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge status={domain.status} />
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-1">
-                      <Button variant="ghost" size="sm" onClick={() => onEdit(domain)}>
-                        编辑
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-destructive hover:text-destructive"
-                        onClick={() => onDelete(domain)}
-                      >
-                        删除
-                      </Button>
-                    </div>
+            </TableHeader>
+            <TableBody>
+              {domains.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="whitespace-normal">
+                    <DomainEmptyState
+                      filtered={filtered}
+                      onClearFilters={onClearFilters}
+                      className="min-h-36 py-6"
+                    />
                   </TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+              ) : (
+                domains.map((domain) => (
+                  <TableRow key={domain.id}>
+                    <TableCell className="max-w-56 whitespace-normal">
+                      <span className="font-mono break-all">{domain.name}</span>
+                    </TableCell>
+                    <TableCell className="min-w-36 max-w-64 whitespace-normal">
+                      {domain.tags.length > 0 ? (
+                        <div
+                          className="flex min-w-0 flex-wrap gap-1"
+                          aria-label={`${domain.name} 的标签`}
+                        >
+                          {domain.tags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="w-[30%] max-w-64 whitespace-normal">
+                      {domain.notes ? (
+                        <div className="flex max-w-64 min-w-0 flex-col items-start gap-1">
+                          <p className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+                            {domain.notes}
+                          </p>
+                          <Button
+                            type="button"
+                            variant="link"
+                            size="sm"
+                            className="h-auto px-0 py-0 text-xs"
+                            aria-label={`查看 ${domain.name} 的完整备注`}
+                            onClick={(event) => openNotes(event, domain)}
+                          >
+                            查看
+                          </Button>
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span
+                            tabIndex={0}
+                            className="inline-flex cursor-default items-center gap-1.5 rounded-sm whitespace-nowrap text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {domain.registered_on && (
+                              <>
+                                <time
+                                  dateTime={domain.registered_on}
+                                  className="text-muted-foreground"
+                                >
+                                  {formatDomainDate(domain.registered_on)}
+                                </time>
+                                <span aria-hidden="true" className="text-muted-foreground/50">
+                                  –
+                                </span>
+                              </>
+                            )}
+                            <time
+                              dateTime={domain.expires_on}
+                              className="font-medium text-foreground"
+                            >
+                              {formatDomainDate(domain.expires_on)}
+                            </time>
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent sideOffset={6}>
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              'size-1.5 rounded-full',
+                              COUNTDOWN_DOT_STYLE[domain.status],
+                            )}
+                          />
+                          <span>{formatExpiryCountdown(domain.expires_on)}</span>
+                        </TooltipContent>
+                      </Tooltip>
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={domain.status} />
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex justify-end gap-1">
+                        <Button variant="ghost" size="sm" onClick={() => onEdit(domain)}>
+                          编辑
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => onDelete(domain)}
+                        >
+                          删除
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TooltipProvider>
       </div>
       <DomainNotesDialog
         domain={notesDomain}

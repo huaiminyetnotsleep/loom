@@ -30,7 +30,8 @@ describe('DomainTable', () => {
     expect(markup).toContain(`dateTime="${domain.expires_on}"`)
     expect(markup).toContain(formatDomainDate(domain.expires_on))
     expect(markup).not.toContain('–')
-    expect(markup).toContain(formatExpiryCountdown(domain.expires_on))
+    expect(markup).toContain('data-slot="tooltip-trigger"')
+    expect(markup).not.toContain(formatExpiryCountdown(domain.expires_on))
   })
 
   it('formats registered_on and expires_on cleanly when both are present', () => {
