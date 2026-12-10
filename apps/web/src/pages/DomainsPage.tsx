@@ -9,6 +9,7 @@ import { DomainToolbar } from '@/components/domains/DomainToolbar'
 import { DOMAINS_PAGE_SIZE, hasActiveFilters } from '@/components/domains/domain-list-query'
 import { useDomainList } from '@/components/domains/use-domain-list'
 import { focusFirstVisible } from '@/lib/focus'
+import { useGlobalLoading } from '@/stores/loading'
 import { Button } from '@/components/ui/button'
 
 export default function DomainsPage() {
@@ -28,8 +29,10 @@ export default function DomainsPage() {
   const total = query.data?.total ?? 0
   const pageSize = query.data?.pageSize ?? DOMAINS_PAGE_SIZE
   const filtered = hasActiveFilters(state)
-  // 页码超出总页数时先显示加载态，等待回落到最后一页，避免闪出错误的空状态。
+  // 页码超出总页数时先保持加载态，等待回落到最后一页，避免闪出错误的空状态。
   const correctingPage = domains.length === 0 && total > 0
+  const loading = !query.isError && (query.isPending || correctingPage)
+  useGlobalLoading(loading)
 
   // 表单为谁打开：null + 关闭 = 没打开；null + 打开 = 新建；某个域名 = 编辑。
   const [formDomain, setFormDomain] = useState<DomainRow | null>(null)
@@ -94,10 +97,10 @@ export default function DomainsPage() {
             重试
           </Button>
         </div>
-      ) : query.isPending || correctingPage ? (
-        <p className="text-muted-foreground">加载中…</p>
+      ) : loading ? (
+        <div className="min-h-64" aria-busy="true" />
       ) : (
-        <>
+        <div className="animate-in fade-in-0 duration-200">
           <div className="lg:hidden">
             <DomainCardList
               domains={domains}
@@ -125,7 +128,7 @@ export default function DomainsPage() {
               onPageChange={setPage}
             />
           )}
-        </>
+        </div>
       )}
       <DomainFormDialog
         open={formOpen}

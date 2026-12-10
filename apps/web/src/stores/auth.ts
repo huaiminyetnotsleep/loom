@@ -20,8 +20,12 @@ export const useAuthStore = create<AuthStore>((set) => ({
   isAuthenticated: false,
 
   refresh: async () => {
-    const state = await authState()
-    set({ ...state, initialized: true })
+    try {
+      const state = await authState()
+      set({ ...state, initialized: true })
+    } catch {
+      set({ initialized: true })
+    }
   },
 
   login: async (password) => {

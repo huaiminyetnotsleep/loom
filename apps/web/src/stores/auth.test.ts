@@ -40,4 +40,12 @@ describe('session state', () => {
     )
     expect(useAuthStore.getState().isAuthenticated).toBe(true)
   })
+
+  it('marks initialized true even when refresh fails', async () => {
+    useAuthStore.setState({ initialized: false, isAuthenticated: false })
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network error')))
+    await useAuthStore.getState().refresh()
+    expect(useAuthStore.getState().initialized).toBe(true)
+    expect(useAuthStore.getState().isAuthenticated).toBe(false)
+  })
 })

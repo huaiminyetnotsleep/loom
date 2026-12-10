@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router'
 import { useAuthStore } from '@/stores/auth'
+import { useGlobalLoading } from '@/stores/loading'
 import { AppLayout } from '@/components/layout/AppLayout'
 import LoginPage from '@/pages/LoginPage'
 import DomainsPage from '@/pages/DomainsPage'
@@ -8,7 +9,8 @@ import { paths } from './paths'
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { isAuthenticated, initialized } = useAuthStore()
-  if (!initialized) return <p className="p-8 text-muted-foreground">加载中…</p>
+  useGlobalLoading(!initialized, { solid: true })
+  if (!initialized) return null
   if (!isAuthenticated) return <Navigate to={paths.login} replace />
   return children
 }

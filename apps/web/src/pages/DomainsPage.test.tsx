@@ -72,11 +72,11 @@ describe('DomainsPage list states', () => {
     expect(markup).not.toContain('old.example')
   })
 
-  it('shows loading rather than old rows while the next page is pending', () => {
+  it('keeps rows hidden and marks busy while the next page is pending for global loading', () => {
     mocks.query.data = undefined
     mocks.query.isPending = true
     const markup = renderToStaticMarkup(<DomainsPage />)
-    expect(markup).toContain('加载中')
+    expect(markup).toContain('aria-busy="true"')
     expect(markup).not.toContain('old.example')
     expect(markup).not.toContain('没有符合条件的域名')
   })
