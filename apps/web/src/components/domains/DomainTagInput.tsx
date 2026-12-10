@@ -59,7 +59,7 @@ export function DomainTagInput({
             <span className="break-all">{tag}</span>
             <button
               type="button"
-              className="rounded-sm text-muted-foreground hover:text-foreground"
+              className="-mr-0.5 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
               aria-label={`移除标签 ${tag}`}
               onClick={() => onTagsChange(tags.filter((item) => item !== tag))}
             >
@@ -72,7 +72,7 @@ export function DomainTagInput({
           id="domain-form-tags"
           value={tagInput}
           maxLength={80}
-          className="h-7 min-w-24 flex-1 border-0 px-1 shadow-none focus-visible:ring-0"
+          className="h-8 min-w-24 flex-1 border-0 px-1 shadow-none focus-visible:ring-0 sm:h-7"
           placeholder={tags.length ? '添加标签…' : '输入标签，回车确认'}
           aria-describedby="domain-tags-help domain-tags-error"
           aria-autocomplete="list"
@@ -139,7 +139,7 @@ export function DomainTagInput({
               <button
                 key={name}
                 type="button"
-                className="rounded-md border px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                className="min-h-8 touch-manipulation rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground sm:min-h-0 sm:rounded-md sm:px-2"
                 onClick={() => confirmTag(name)}
               >
                 {name}

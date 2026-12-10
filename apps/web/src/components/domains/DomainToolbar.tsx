@@ -86,7 +86,7 @@ export function DomainToolbar({
           value={searchInput}
           maxLength={100}
           placeholder="搜索域名或备注"
-          className="pr-8 pl-8"
+          className="h-9 pr-8 pl-8 sm:h-8"
           onChange={(event) => onSearchChange(event.target.value)}
         />
         {searchInput && (
@@ -111,7 +111,7 @@ export function DomainToolbar({
         }}
       >
         <SelectTrigger
-          className="w-[calc(50%-0.25rem)] min-w-0 sm:w-36 [&>span]:truncate"
+          className="h-9 w-[calc(50%-0.25rem)] min-w-0 sm:h-8 sm:w-36 [&>span]:truncate"
           aria-label="状态筛选"
         >
           <SelectValue placeholder="全部状态" />
@@ -130,7 +130,7 @@ export function DomainToolbar({
         onValueChange={(value) => onTagChange(value === 'all' ? null : value.slice(4))}
       >
         <SelectTrigger
-          className="w-[calc(50%-0.25rem)] min-w-0 sm:w-40 [&>span]:truncate"
+          className="h-9 w-[calc(50%-0.25rem)] min-w-0 sm:h-8 sm:w-40 [&>span]:truncate"
           aria-label="标签筛选"
         >
           <SelectValue placeholder="全部标签" />
@@ -159,29 +159,38 @@ export function DomainToolbar({
         </span>
       )}
 
-      <Select
-        value={sortValue}
-        onValueChange={(value) => {
-          const option = SORT_OPTIONS.find((item) => sortOptionValue(item) === value)
-          if (option) onSortChange(option.sort, option.order)
-        }}
-      >
-        <SelectTrigger className="w-full sm:w-44" aria-label="排序方式">
-          <SelectValue placeholder="默认排序" />
-        </SelectTrigger>
-        <SelectContent>
-          {SORT_OPTIONS.map((option) => (
-            <SelectItem key={sortOptionValue(option)} value={sortOptionValue(option)}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <div className="flex w-full items-center gap-2 sm:contents">
+        <Select
+          value={sortValue}
+          onValueChange={(value) => {
+            const option = SORT_OPTIONS.find((item) => sortOptionValue(item) === value)
+            if (option) onSortChange(option.sort, option.order)
+          }}
+        >
+          <SelectTrigger
+            className="h-9 min-w-0 flex-1 sm:h-8 sm:w-44 sm:flex-none [&>span]:truncate"
+            aria-label="排序方式"
+          >
+            <SelectValue placeholder="默认排序" />
+          </SelectTrigger>
+          <SelectContent>
+            {SORT_OPTIONS.map((option) => (
+              <SelectItem key={sortOptionValue(option)} value={sortOptionValue(option)}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
 
-      <Button ref={createButtonRef} className="w-full sm:ml-auto sm:w-auto" onClick={onCreate}>
-        <Plus aria-hidden="true" />
-        新建域名
-      </Button>
+        <Button
+          ref={createButtonRef}
+          className="h-9 shrink-0 touch-manipulation px-3.5 sm:ml-auto sm:h-8 sm:px-2.5"
+          onClick={onCreate}
+        >
+          <Plus aria-hidden="true" />
+          新建域名
+        </Button>
+      </div>
     </div>
   )
 }

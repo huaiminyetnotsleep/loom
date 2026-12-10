@@ -10,7 +10,6 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
@@ -106,80 +105,100 @@ export function DomainFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         onCloseAutoFocus={onCloseAutoFocus}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
       >
-        <DialogHeader>
-          <DialogTitle>{editing ? '编辑域名' : '新建域名'}</DialogTitle>
-          <DialogDescription className="sr-only">
-            填写域名、注册日期、到期日期、标签与备注
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={submit} className="grid grid-cols-1 gap-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="domain-form-name">域名</Label>
-            <Input
-              id="domain-form-name"
-              value={values.name}
-              onChange={(event) => setValues((prev) => ({ ...prev, name: event.target.value }))}
-              placeholder="example.com"
-              required
+        <div className="shrink-0 border-b border-border/70 px-5 py-4">
+          <DialogHeader className="pr-8">
+            <DialogTitle>{editing ? '编辑域名' : '新建域名'}</DialogTitle>
+            <DialogDescription className="sr-only">
+              填写域名、注册日期、到期日期、标签与备注
+            </DialogDescription>
+          </DialogHeader>
+        </div>
+        <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="domain-form-name">域名</Label>
+              <Input
+                id="domain-form-name"
+                value={values.name}
+                onChange={(event) => setValues((prev) => ({ ...prev, name: event.target.value }))}
+                placeholder="example.com"
+                className="h-10 sm:h-8"
+                required
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="domain-form-registered">注册日期（选填）</Label>
+                <Input
+                  id="domain-form-registered"
+                  type="date"
+                  value={values.registeredOn}
+                  onChange={(event) =>
+                    setValues((prev) => ({ ...prev, registeredOn: event.target.value }))
+                  }
+                  className="h-10 sm:h-8"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="domain-form-expires">到期日期</Label>
+                <Input
+                  id="domain-form-expires"
+                  type="date"
+                  value={values.expiresOn}
+                  onChange={(event) =>
+                    setValues((prev) => ({ ...prev, expiresOn: event.target.value }))
+                  }
+                  className="h-10 sm:h-8"
+                  required
+                />
+              </div>
+            </div>
+            <DomainTagInput
+              tags={values.tags}
+              tagInput={values.tagInput}
+              error={tagMessage}
+              inputRef={tagInputRef}
+              suggestions={tagsQuery.data?.tags}
+              queryError={tagsQuery.isError}
+              onRetry={() => void tagsQuery.refetch()}
+              onChange={(tags, tagInput) => setValues((prev) => ({ ...prev, tags, tagInput }))}
+              onTagsChange={(tags) => setValues((prev) => ({ ...prev, tags }))}
+              onTagInputChange={(tagInput) => setValues((prev) => ({ ...prev, tagInput }))}
+              onErrorChange={setTagMessage}
             />
+            <div className="space-y-1.5">
+              <Label htmlFor="domain-form-notes">备注</Label>
+              <Textarea
+                id="domain-form-notes"
+                value={values.notes}
+                onChange={(event) => setValues((prev) => ({ ...prev, notes: event.target.value }))}
+                maxLength={2000}
+                className="min-h-20 sm:min-h-16"
+                placeholder="可选，比如在哪注册、怎么续费"
+              />
+            </div>
+            {message && <p className="text-sm text-destructive">{message}</p>}
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="domain-form-registered">注册日期（选填）</Label>
-            <Input
-              id="domain-form-registered"
-              type="date"
-              value={values.registeredOn}
-              onChange={(event) =>
-                setValues((prev) => ({ ...prev, registeredOn: event.target.value }))
-              }
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="domain-form-expires">到期日期</Label>
-            <Input
-              id="domain-form-expires"
-              type="date"
-              value={values.expiresOn}
-              onChange={(event) =>
-                setValues((prev) => ({ ...prev, expiresOn: event.target.value }))
-              }
-              required
-            />
-          </div>
-          <DomainTagInput
-            tags={values.tags}
-            tagInput={values.tagInput}
-            error={tagMessage}
-            inputRef={tagInputRef}
-            suggestions={tagsQuery.data?.tags}
-            queryError={tagsQuery.isError}
-            onRetry={() => void tagsQuery.refetch()}
-            onChange={(tags, tagInput) => setValues((prev) => ({ ...prev, tags, tagInput }))}
-            onTagsChange={(tags) => setValues((prev) => ({ ...prev, tags }))}
-            onTagInputChange={(tagInput) => setValues((prev) => ({ ...prev, tagInput }))}
-            onErrorChange={setTagMessage}
-          />
-          <div className="space-y-1.5">
-            <Label htmlFor="domain-form-notes">备注</Label>
-            <Textarea
-              id="domain-form-notes"
-              value={values.notes}
-              onChange={(event) => setValues((prev) => ({ ...prev, notes: event.target.value }))}
-              maxLength={2000}
-              placeholder="可选，比如在哪注册、怎么续费"
-            />
-          </div>
-          {message && <p className="text-sm text-destructive">{message}</p>}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+          <div className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-border/70 bg-muted/40 px-5 py-3 sm:flex sm:flex-row sm:justify-end sm:gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-10 w-full touch-manipulation sm:h-8 sm:w-auto"
+              disabled={mutation.isPending}
+              onClick={() => onOpenChange(false)}
+            >
               取消
             </Button>
-            <Button type="submit" disabled={mutation.isPending}>
+            <Button
+              type="submit"
+              className="h-10 w-full touch-manipulation sm:h-8 sm:w-auto"
+              disabled={mutation.isPending}
+            >
               {mutation.isPending ? '保存中…' : editing ? '保存' : '新建'}
             </Button>
-          </DialogFooter>
+          </div>
         </form>
       </DialogContent>
     </Dialog>
