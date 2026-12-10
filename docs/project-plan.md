@@ -130,7 +130,7 @@ Loom/
 | `src/modules/auth/routes.ts`            | 认证 HTTP 层：读取 Cookie、映射状态码，并导出 `requireAuth` 守卫。                                            |
 | `src/modules/auth/service.ts`           | 认证业务：首次设置密码、登录、原子限速预扣、会话创建/校验/撤销。                                              |
 | `src/modules/domains/routes.ts`         | 域名 HTTP 层：注册路由、内置认证守卫，把服务错误映射为状态码与 `details`。                                    |
-| `src/modules/domains/service.ts`        | 域名业务：Zod 校验、名称查重、按到期日期推导状态。                                                            |
+| `src/modules/domains/service.ts`        | 域名业务：Zod 校验、名称查重、按到期日期推导状态，以及列表筛选/搜索/排序/分页。                               |
 | `src/platform/adapters.ts`              | 把 `node:sqlite` 与 D1 binding 适配为共享仓储使用的 `Database`，生产与测试同源。                              |
 | `src/platform/d1-migrations.ts`         | Worker 侧迁移入口：调用运行时执行器；清单 `d1-migrations.generated.ts` 由脚本自动生成。                       |
 | `src/platform/node-runtime.ts`          | Node 运行时：读取环境文件、打开 SQLite、执行迁移、组装平台选项并启动 HTTP 服务。                              |
@@ -141,7 +141,7 @@ Loom/
 | `test/database/d1-migrations.test.ts`   | D1 迁移执行器测试。                                                                                           |
 | `test/helpers/database.ts`              | 共享测试夹具：SQLite/D1 适配、迁移执行、Miniflare 构造与 HTTP 请求辅助。                                      |
 | `test/database/compat.test.ts`          | 数据库级唯一、非空与 CHECK 约束在 SQLite 与本地 D1 上的一致性。                                               |
-| `test/database/api.test.ts`             | 经 HTTP 的双端域名 CRUD、健康检查、404 与状态推导。                                                           |
+| `test/database/api.test.ts`             | 经 HTTP 的双端域名 CRUD、列表筛选/搜索/排序/分页、健康检查、404 与状态推导。                                  |
 | `test/database/auth.test.ts`            | 双端认证：初始化、登录、会话撤销、并发限速、8 小时过期。                                                      |
 | `test/database/node-migrations.test.ts` | Node 迁移执行器：记录、漂移检测、重复执行、持久化与失败回滚。                                                 |
 | `test/database/worker.test.ts`          | 在真实本地 Worker + D1 binding 中运行共享仓储。                                                               |
@@ -205,7 +205,7 @@ Loom/
 
 | 路径             | 作用                                                                     |
 | ---------------- | ------------------------------------------------------------------------ |
-| `src/domains.ts` | 域名创建/更新 schema、记录与 DTO 类型、状态推导和日期工具。              |
+| `src/domains.ts` | 域名创建/更新/列表查询 schema、记录与 DTO 类型、状态推导和日期工具。     |
 | `src/auth.ts`    | 密码哈希参数、会话时长与 Cookie 格式、`AuthState` 等共享认证契约。       |
 | `package.json`   | 子路径导出（`./domains`、`./auth`），避免 barrel 把无关模块带入 Worker。 |
 
@@ -220,7 +220,7 @@ Loom/
 | `migrations/0005_login_attempt.sql`      | 旧版单行限速表，已废弃；由 `0007` 删除。                                         |
 | `migrations/0006_login_rate_limit.sql`   | 按来源分桶的登录限速表。                                                         |
 | `migrations/0007_drop_login_attempt.sql` | 删除废弃的 `login_attempt` 表。                                                  |
-| `src/domains.ts`                         | `Database` 最小 SQL 接口与域名仓储（CRUD、按名称查询、计数）。                   |
+| `src/domains.ts`                         | `Database` 最小 SQL 接口与域名仓储（CRUD、按名称查询、计数、筛选排序分页列表）。 |
 | `src/auth.ts`                            | 认证仓储：用户凭据、会话查询/删除、限速原子预扣。                                |
 | `src/node-migrations.ts`                 | Node 迁移执行器：校验和记录、漂移检测、单事务回滚。                              |
 | `src/d1-migrations.ts`                   | D1 运行时迁移执行器：单 batch 事务（失败边界与 Node 一致）、并发安全、漂移检测。 |

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { addDays, todayUtc } from '@loom/contracts/domains'
+import { addDays, todayUtc, type DomainListDto } from '@loom/contracts/domains'
 import { createApp } from '../../src/app.js'
 import {
   applyFixtureMigrations,
@@ -25,6 +25,38 @@ const setupApp = async (createFixture: () => Promise<Fixture>) => {
   const cookie = setupResponse.headers.get('set-cookie')?.split(';')[0]
   if (!cookie) throw new Error('setup did not return a session cookie')
   return { fixture, app, cookie }
+}
+
+/** 新建域名并断言成功；测试数据都通过真实接口写入。 */
+const createDomain = async (
+  app: ReturnType<typeof createApp>,
+  cookie: string,
+  name: string,
+  expiresOn: string,
+  notes?: string,
+) => {
+  const created = await post(app, '/api/domains', { name, expires_on: expiresOn, notes }, cookie)
+  expect(created.status).toBe(201)
+  return (await created.json()) as { id: number; name: string }
+}
+
+/** 请求域名列表并断言 200；查询参数统一交给 URLSearchParams 编码。 */
+const listDomains = async (
+  app: ReturnType<typeof createApp>,
+  cookie: string,
+  params: Record<string, string | number> = {},
+) => {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) query.set(key, String(value))
+  const queryString = query.toString()
+  const response = await send(
+    app,
+    `/api/domains${queryString ? `?${queryString}` : ''}`,
+    {},
+    cookie,
+  )
+  expect(response.status).toBe(200)
+  return (await response.json()) as DomainListDto
 }
 
 for (const [name, createFixture] of [
@@ -223,6 +255,193 @@ for (const [name, createFixture] of [
         'soon.example': 'expiring_soon',
         'active.example': 'active',
       })
+    })
+
+    it('returns the default pagination shape', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      const expiresOn = addDays(today, 60)
+      await createDomain(app, cookie, 'default.example', expiresOn)
+
+      const response = await send(app, '/api/domains', {}, cookie)
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({
+        domains: [
+          { id: 1, name: 'default.example', expires_on: expiresOn, notes: null, status: 'active' },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+      })
+    })
+
+    it('filters by status using the UTC boundaries shared with status derivation', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      await createDomain(app, cookie, 'expired.example', addDays(today, -1))
+      await createDomain(app, cookie, 'today.example', today)
+      await createDomain(app, cookie, 'boundary.example', addDays(today, 30))
+      await createDomain(app, cookie, 'later.example', addDays(today, 31))
+
+      const namesFor = async (status: string) =>
+        (await listDomains(app, cookie, { status })).domains.map((domain) => domain.name)
+
+      expect(await namesFor('expired')).toEqual(['expired.example'])
+      expect(await namesFor('expiring_soon')).toEqual(['today.example', 'boundary.example'])
+      expect(await namesFor('active')).toEqual(['later.example'])
+
+      const soon = await listDomains(app, cookie, { status: 'expiring_soon' })
+      expect(soon.total).toBe(2)
+      expect(soon.domains.map((domain) => domain.status)).toEqual([
+        'expiring_soon',
+        'expiring_soon',
+      ])
+    })
+
+    it('searches name and notes with ASCII case folding and LIKE escaping', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      await createDomain(app, cookie, 'alpha.example', addDays(today, 60), 'Team Alpha')
+      await createDomain(app, cookie, 'needle.example', addDays(today, 60), 'only in notes')
+      await createDomain(app, cookie, 'percent.example', addDays(today, 60), '100% uptime')
+      await createDomain(app, cookie, 'percent-control.example', addDays(today, 60), '100x uptime')
+      await createDomain(app, cookie, 'under.example', addDays(today, 60), 'foo_bar')
+      await createDomain(app, cookie, 'wildcard-control.example', addDays(today, 60), 'fooXbar')
+      await createDomain(app, cookie, 'path.example', addDays(today, 60), 'path\\to')
+      await createDomain(app, cookie, 'path-control.example', addDays(today, 60), 'pathto')
+
+      const namesFor = async (q: string) =>
+        (await listDomains(app, cookie, { q })).domains.map((domain) => domain.name)
+
+      // 域名和备注都参与匹配，ASCII 大小写不敏感。
+      expect(await namesFor('ALPHA')).toEqual(['alpha.example'])
+      expect(await namesFor('only')).toEqual(['needle.example'])
+
+      // %、_ 与 \ 都按字面量匹配，不会当作 LIKE 通配符或转义符。
+      expect(await namesFor('100%')).toEqual(['percent.example'])
+      expect(await namesFor('foo_bar')).toEqual(['under.example'])
+      expect(await namesFor('path\\to')).toEqual(['path.example'])
+
+      // 全空白关键词视为未提供。
+      const whitespace = await listDomains(app, cookie, { q: '   ' })
+      expect(whitespace.total).toBe(8)
+      expect(whitespace.domains).toHaveLength(8)
+    })
+
+    it('sorts by whitelisted fields with id as the stable tiebreaker', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      await createDomain(app, cookie, 'b.example', addDays(today, 50))
+      await createDomain(app, cookie, 'a.example', addDays(today, 10))
+      await createDomain(app, cookie, 'c.example', addDays(today, 10))
+
+      const names = async (params: Record<string, string>) =>
+        (await listDomains(app, cookie, params)).domains.map((domain) => domain.name)
+
+      expect(await names({ sort: 'name' })).toEqual(['a.example', 'b.example', 'c.example'])
+      expect(await names({ sort: 'name', order: 'desc' })).toEqual([
+        'c.example',
+        'b.example',
+        'a.example',
+      ])
+      // 到期日相同时按 id 升序，分页次序稳定。
+      expect(await names({ sort: 'expires_on' })).toEqual(['a.example', 'c.example', 'b.example'])
+      expect(await names({ sort: 'expires_on', order: 'desc' })).toEqual([
+        'b.example',
+        'a.example',
+        'c.example',
+      ])
+      expect(await names({ sort: 'id', order: 'desc' })).toEqual([
+        'c.example',
+        'a.example',
+        'b.example',
+      ])
+      // 默认按 id 升序。
+      expect(await names({})).toEqual(['b.example', 'a.example', 'c.example'])
+    })
+
+    it('paginates results and keeps the filtered total', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      const expiresOn = addDays(today, 60)
+      for (const name of ['p1.example', 'p2.example', 'p3.example', 'p4.example', 'p5.example'])
+        await createDomain(app, cookie, name, expiresOn)
+      await createDomain(app, cookie, 'old1.example', addDays(today, -2))
+      await createDomain(app, cookie, 'old2.example', addDays(today, -1))
+
+      const first = await listDomains(app, cookie, { page: 1, pageSize: 2 })
+      expect(first).toMatchObject({ total: 7, page: 1, pageSize: 2 })
+      expect(first.domains.map((domain) => domain.name)).toEqual(['p1.example', 'p2.example'])
+
+      const third = await listDomains(app, cookie, { page: 3, pageSize: 2 })
+      expect(third).toMatchObject({ total: 7, page: 3, pageSize: 2 })
+      expect(third.domains.map((domain) => domain.name)).toEqual(['p5.example', 'old1.example'])
+
+      const last = await listDomains(app, cookie, { page: 4, pageSize: 2 })
+      expect(last.domains.map((domain) => domain.name)).toEqual(['old2.example'])
+
+      // 超出最后一页返回空数组，total 保持不变。
+      const beyond = await listDomains(app, cookie, { page: 5, pageSize: 2 })
+      expect(beyond).toMatchObject({ total: 7, page: 5, pageSize: 2 })
+      expect(beyond.domains).toEqual([])
+
+      // total 与列表使用同一套筛选条件。
+      const expiredSecond = await listDomains(app, cookie, {
+        status: 'expired',
+        page: 2,
+        pageSize: 1,
+      })
+      expect(expiredSecond).toMatchObject({ total: 2, page: 2, pageSize: 1 })
+      expect(expiredSecond.domains.map((domain) => domain.name)).toEqual(['old2.example'])
+
+      const expiredBeyond = await listDomains(app, cookie, {
+        status: 'expired',
+        page: 3,
+        pageSize: 1,
+      })
+      expect(expiredBeyond).toMatchObject({ total: 2, page: 3, pageSize: 1 })
+      expect(expiredBeyond.domains).toEqual([])
+    })
+
+    it('rejects invalid list query parameters with 400 and details', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      const cases: [Record<string, string>, string][] = [
+        [{ status: 'unknown' }, 'status'],
+        [{ sort: 'notes' }, 'sort'],
+        [{ order: 'up' }, 'order'],
+        [{ page: '0' }, 'page'],
+        [{ page: '1.5' }, 'page'],
+        [{ page: 'abc' }, 'page'],
+        [{ pageSize: '0' }, 'pageSize'],
+        [{ pageSize: '101' }, 'pageSize'],
+        [{ q: 'x'.repeat(101) }, 'q'],
+      ]
+
+      for (const [params, field] of cases) {
+        const query = new URLSearchParams(params)
+        const response = await send(app, `/api/domains?${query.toString()}`, {}, cookie)
+        expect(response.status).toBe(400)
+        const body = (await response.json()) as {
+          error: string
+          details: { path: string; message: string }[]
+        }
+        expect(body.error).toBe('invalid_input')
+        expect(body.details.length).toBeGreaterThan(0)
+        expect(body.details[0]?.path).toBe(field)
+      }
     })
   })
 }

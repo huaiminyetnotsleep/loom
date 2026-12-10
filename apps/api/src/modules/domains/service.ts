@@ -1,10 +1,14 @@
 import { domains, type Database } from '@loom/database/domains'
 import {
+  addDays,
   domainCreateSchema,
+  domainListQuerySchema,
   domainPatchSchema,
+  EXPIRING_SOON_DAYS,
   toDomainDto,
   todayUtc,
   type DomainDto,
+  type DomainListDto,
 } from '@loom/contracts/domains'
 
 export interface DomainIssues {
@@ -32,10 +36,37 @@ export function createDomainService(db: Database) {
   const repo = domains(db)
 
   return {
-    /** 全量列表，状态按当前 UTC 日期推导；同一响应内状态口径一致。 */
-    async list(): Promise<DomainDto[]> {
+    /**
+     * 按查询参数筛选、搜索、排序并分页；状态过滤与状态推导共用同一个
+     * UTC 日期和 EXPIRING_SOON_DAYS 边界。分页读取 total 为筛选后总数。
+     */
+    async list(query: Record<string, string>): Promise<DomainServiceResult<DomainListDto>> {
+      const parsed = domainListQuerySchema.safeParse(query)
+      if (!parsed.success)
+        return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
+
+      const { status, q, sort, order, page, pageSize } = parsed.data
       const today = todayUtc()
-      return (await repo.list()).map((record) => toDomainDto(record, today))
+      const { domains: rows, total } = await repo.listPage({
+        status,
+        search: q,
+        sort,
+        order,
+        today,
+        expiringCutoff: addDays(today, EXPIRING_SOON_DAYS),
+        offset: (page - 1) * pageSize,
+        limit: pageSize,
+      })
+
+      return {
+        ok: true,
+        value: {
+          domains: rows.map((record) => toDomainDto(record, today)),
+          total,
+          page,
+          pageSize,
+        },
+      }
     },
 
     /** 按 ID 查询；非正整数 ID 视为 invalid_id。 */

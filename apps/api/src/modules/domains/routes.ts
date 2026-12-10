@@ -26,8 +26,11 @@ export function createDomainRoutes(db: Database, requireAuth: MiddlewareHandler)
     return Response.json(body, { status: errorStatus[result.error] })
   }
 
-  // 域名列表，状态由到期日期与服务器当前 UTC 日期实时推导。
-  routes.get('/api/domains', async (c) => c.json({ domains: await service.list() }))
+  // 域名列表：query 由服务层按共享契约校验，支持状态筛选、搜索、排序与分页。
+  routes.get('/api/domains', async (c) => {
+    const result = await service.list(c.req.query())
+    return result.ok ? c.json(result.value) : failure(result)
+  })
 
   // 按主键查询；非数字 ID 返回 400，不存在返回 404。
   routes.get('/api/domains/:id', async (c) => {

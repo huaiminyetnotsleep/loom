@@ -57,14 +57,55 @@ export interface DomainRecord {
 }
 
 /** 状态分别表示正常、即将到期和已过期。 */
-export type DomainStatus = 'active' | 'expiring_soon' | 'expired'
+export const DOMAIN_STATUSES = ['active', 'expiring_soon', 'expired'] as const
+export type DomainStatus = (typeof DOMAIN_STATUSES)[number]
 
 /** 距到期日不超过此天数时标记为即将到期。 */
 export const EXPIRING_SOON_DAYS = 30
 
+/** 域名列表可用的排序字段；服务端会映射为固定的 SQL 列。 */
+export const domainListSortSchema = z.enum(['id', 'name', 'expires_on'])
+export type DomainListSort = z.infer<typeof domainListSortSchema>
+
+/** 排序方向。 */
+export const domainListOrderSchema = z.enum(['asc', 'desc'])
+export type DomainListOrder = z.infer<typeof domainListOrderSchema>
+
+/** 搜索词去除首尾空格后最多 100 个字符；空白输入等同于未提供。 */
+const searchQuerySchema = z
+  .string()
+  .trim()
+  .max(100, '搜索词最多 100 个字符')
+  .transform((value) => (value.length > 0 ? value : undefined))
+  .optional()
+
+/**
+ * 域名列表的查询参数契约。来自 HTTP 的查询值均为字符串，
+ * 数字字段在这里完成转换与范围校验；缺省值同时作为分页默认值。
+ */
+export const domainListQuerySchema = z.object({
+  status: z.enum(DOMAIN_STATUSES).optional(),
+  q: searchQuerySchema,
+  sort: domainListSortSchema.default('id'),
+  order: domainListOrderSchema.default('asc'),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+})
+
+/** 校验后的列表查询参数。 */
+export type DomainListQuery = z.infer<typeof domainListQuerySchema>
+
 /** 向客户端返回的域名记录，附带实时推导的状态。 */
 export interface DomainDto extends DomainRecord {
   status: DomainStatus
+}
+
+/** 域名列表响应：`total` 为筛选后的总数，不受当前分页影响。 */
+export interface DomainListDto {
+  domains: DomainDto[]
+  total: number
+  page: number
+  pageSize: number
 }
 
 /** 返回当前 UTC 日期，格式为 YYYY-MM-DD。 */
