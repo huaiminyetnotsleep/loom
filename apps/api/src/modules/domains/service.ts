@@ -69,7 +69,8 @@ export function createDomainService(db: Database) {
       const merged = {
         name: parsed.data.name ?? existing.name,
         expires_on: parsed.data.expires_on ?? existing.expires_on,
-        notes: parsed.data.notes ?? existing.notes,
+        // null 表示清空备注，undefined 表示请求未带该字段而沿用原值，两者不可混淆。
+        notes: parsed.data.notes === undefined ? existing.notes : parsed.data.notes,
       }
       if (merged.name !== existing.name) {
         const conflict = await repo.findByName(merged.name)

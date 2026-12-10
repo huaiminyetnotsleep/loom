@@ -13,5 +13,8 @@ export const listDomains = () => request<{ domains: DomainRow[] }>('/api/domains
 export const createDomain = (input: CreateDomainInput) =>
   request<DomainRow>('/api/domains', { method: 'POST', body: JSON.stringify(input) })
 
+export const updateDomain = (id: number, input: CreateDomainInput) =>
+  request<DomainRow>(`/api/domains/${id}`, { method: 'PATCH', body: JSON.stringify(input) })
+
 export const removeDomain = (id: number) =>
   request<void>(`/api/domains/${id}`, { method: 'DELETE' })

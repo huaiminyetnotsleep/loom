@@ -130,6 +130,64 @@ for (const [name, createFixture] of [
       expect((await send(app, '/api/domains/1', { method: 'DELETE' }, cookie)).status).toBe(404)
     })
 
+    it('clears notes only on explicit null and keeps them when the field is absent', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      await post(app, '/api/domains', { name: 'notes.example', expires_on: '2030-01-01' }, cookie)
+
+      // a. 显式设置备注
+      const setNotes = await send(
+        app,
+        '/api/domains/1',
+        { method: 'PATCH', body: { notes: '备注A' } },
+        cookie,
+      )
+      expect(setNotes.status).toBe(200)
+      expect(((await setNotes.json()) as { notes: string | null }).notes).toBe('备注A')
+
+      // b. 显式 null 清空备注（此前 ?? 会把 null 当成未提供而沿用旧值）
+      const clearNotes = await send(
+        app,
+        '/api/domains/1',
+        { method: 'PATCH', body: { notes: null } },
+        cookie,
+      )
+      expect(clearNotes.status).toBe(200)
+      expect(((await clearNotes.json()) as { notes: string | null }).notes).toBeNull()
+
+      // c. 不带 notes 的请求沿用旧值
+      const setAgain = await send(
+        app,
+        '/api/domains/1',
+        { method: 'PATCH', body: { notes: '备注B' } },
+        cookie,
+      )
+      expect(setAgain.status).toBe(200)
+      expect(((await setAgain.json()) as { notes: string | null }).notes).toBe('备注B')
+
+      const patchOtherField = await send(
+        app,
+        '/api/domains/1',
+        { method: 'PATCH', body: { expires_on: '2031-02-02' } },
+        cookie,
+      )
+      expect(patchOtherField.status).toBe(200)
+      expect(((await patchOtherField.json()) as { notes: string | null }).notes).toBe('备注B')
+
+      // d. 读回确认与上面一致
+      const fetched = await send(app, '/api/domains/1', {}, cookie)
+      expect(fetched.status).toBe(200)
+      expect(await fetched.json()).toEqual({
+        id: 1,
+        name: 'notes.example',
+        expires_on: '2031-02-02',
+        notes: '备注B',
+        status: 'active',
+      })
+    })
+
     it('derives domain status from the expiry date', async () => {
       const setup = await setupApp(createFixture)
       fixture = setup.fixture
