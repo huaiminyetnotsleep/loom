@@ -32,6 +32,10 @@ describe('DomainTable', () => {
     expect(markup).not.toContain('–')
     expect(markup).toContain('data-slot="tooltip-trigger"')
     expect(markup).not.toContain(formatExpiryCountdown(domain.expires_on))
+    expect(markup).toContain('aria-label="编辑 example.com"')
+    expect(markup).toContain('aria-label="删除 example.com"')
+    expect(markup).not.toContain('>编辑<')
+    expect(markup).not.toContain('>删除<')
 
     const headerOrder = ['域名', '状态', '注册日期 - 到期日期', '标签', '备注', '操作'].map(
       (label) => markup.indexOf(`${label}</th>`),
