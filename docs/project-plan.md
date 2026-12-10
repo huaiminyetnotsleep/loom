@@ -167,22 +167,22 @@ Loom/
 | `src/api/index.ts`                                 | API 模块汇总导出（client、domains）。                                                                                                                 |
 | `src/components/ui/*.tsx`                          | shadcn/ui 基础组件（alert-dialog、badge、button、card、dialog、dropdown-menu、input、label、select、sheet、table、textarea、tooltip），只放通用样式。 |
 | `src/components/auth/AuthForm.tsx`                 | 登录与首次设置密码共用表单。                                                                                                                          |
-| `src/components/domains/DomainCardList.tsx`        | 窄于 1024px 时显示域名卡片与操作按钮，备注截断并提供完整内容提示；显示到期倒计时与筛选空状态。                                                        |
+| `src/components/domains/DomainCardList.tsx`        | 窄于 1024px 时显示域名卡片与操作按钮（“更多操作”菜单含“以此新建”），备注截断并提供完整内容提示；显示到期倒计时与筛选空状态。                          |
 | `src/components/domains/DomainDeleteDialog.tsx`    | 应用内删除确认对话框。                                                                                                                                |
 | `src/components/domains/DomainEmptyState.tsx`      | 域名列表空状态：区分「还没有域名」与筛选无结果，并提供清除筛选。                                                                                      |
-| `src/components/domains/DomainFormDialog.tsx`      | 新建与编辑共用的弹窗表单。                                                                                                                            |
+| `src/components/domains/DomainFormDialog.tsx`      | 新建与编辑共用的弹窗表单，新建时可带模板（“以此新建”）。                                                                                              |
 | `src/components/domains/DomainNotesDialog.tsx`     | 桌面表格中查看完整备注的只读弹窗，保留换行。                                                                                                          |
 | `src/components/domains/DomainPagination.tsx`      | 列表分页：上一页/下一页、首尾页禁用与页范围播报。                                                                                                     |
 | `src/components/domains/DomainPagination.test.tsx` | 分页范围与首尾页状态的组件测试。                                                                                                                      |
-| `src/components/domains/DomainTable.tsx`           | 1024px 及以上显示域名表格：备注预览与查看（关闭后恢复焦点）、到期倒计时、状态与行操作回调。                                                           |
-| `src/components/domains/DomainTable.test.tsx`      | 表格备注预览、倒计时与两类空状态的组件测试。                                                                                                          |
+| `src/components/domains/DomainTable.tsx`           | 1024px 及以上显示域名表格：备注预览与查看（关闭后恢复焦点）、到期倒计时、状态与行操作（以此新建 / 编辑 / 删除）。                                     |
+| `src/components/domains/DomainTable.test.tsx`      | 表格备注预览、倒计时、以此新建入口与两类空状态的组件测试。                                                                                            |
 | `src/components/domains/DomainToolbar.tsx`         | 域名页顶部工具栏：搜索、状态筛选、排序与新建域名按钮。                                                                                                |
 | `src/components/domains/DomainToolbar.test.tsx`    | 工具栏可访问名称与清除搜索按钮的组件测试。                                                                                                            |
 | `src/components/domains/domain-list-query.ts`      | 列表查询条件 reducer、页码边界、筛选判断与请求参数转换。                                                                                              |
 | `src/components/domains/domain-list-query.test.ts` | 查询条件重置、页码边界与参数转换的单元测试。                                                                                                          |
 | `src/components/domains/use-domain-list.ts`        | 域名列表查询状态：搜索防抖、条件变化重置页码、保留上一页数据与总数回落。                                                                              |
-| `src/components/domains/domain-form.ts`            | 表单值转请求体：备注去首尾空格、为空时传 null。                                                                                                       |
-| `src/components/domains/domain-form.test.ts`       | 表单值转换的单元测试。                                                                                                                                |
+| `src/components/domains/domain-form.ts`            | 表单值转请求体（备注去首尾空格、为空时传 null）与表单初始值计算（编辑取原值、新建可带模板）。                                                         |
+| `src/components/domains/domain-form.test.ts`       | 表单值转换与表单初始值的单元测试。                                                                                                                    |
 | `src/components/domains/StatusBadge.tsx`           | 到期状态徽标（正常/即将到期/已过期）。                                                                                                                |
 | `src/components/layout/AppLayout.tsx`              | 路由布局兼应用外壳：侧栏、header（主题切换、登出）与内容区，含手机导航抽屉。                                                                          |
 | `src/components/layout/LogoutButton.tsx`           | header 右侧的退出登录按钮。                                                                                                                           |

@@ -16,7 +16,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { toDomainInput } from './domain-form'
+import { initialFormValues, toDomainInput } from './domain-form'
 import type { DomainFormValues } from './domain-form'
 
 export interface DomainFormDialogProps {
@@ -24,6 +24,8 @@ export interface DomainFormDialogProps {
   onOpenChange: (open: boolean) => void
   /** 传入时为编辑该域名，缺省为新建。 */
   domain?: DomainRow | null
+  /** 新建时可传模板域名（“以此新建”）：沿用其域名与日期，标签与备注留空；编辑时忽略。 */
+  template?: DomainRow | null
   /** 对话框关闭动画结束后的回调；用于把焦点还给打开前的元素。 */
   onCloseAutoFocus?: (event: Event) => void
 }
@@ -32,6 +34,7 @@ export function DomainFormDialog({
   open,
   onOpenChange,
   domain,
+  template,
   onCloseAutoFocus,
 }: DomainFormDialogProps) {
   const queryClient = useQueryClient()
@@ -48,22 +51,26 @@ export function DomainFormDialog({
   const [message, setMessage] = useState<string | null>(null)
   const [tagMessage, setTagMessage] = useState<string | null>(null)
   const tagInputRef = useRef<HTMLInputElement>(null)
+  const nameInputRef = useRef<HTMLInputElement>(null)
   const tagsQuery = useQuery({ queryKey: tagsQueryKey, queryFn: listTags, enabled: open })
 
-  // 每次打开时按目标域名重置：编辑取当前值（备注 null 显示为空），新建清空；同时清掉上次的错误提示。
+  // 每次打开时按目标域名重置：编辑取当前值，新建可带模板（“以此新建”）或清空；同时清掉上次的错误提示。
   useEffect(() => {
     if (!open) return
-    setValues({
-      name: domain?.name ?? '',
-      expiresOn: domain?.expires_on ?? '',
-      registeredOn: domain?.registered_on ?? '',
-      tags: domain?.tags ?? [],
-      tagInput: '',
-      notes: domain?.notes ?? '',
-    })
+    setValues(initialFormValues(domain, template))
     setMessage(null)
     setTagMessage(null)
-  }, [open, domain])
+    // 初始值在本 effect 里才写入，晚于 Radix 打开时的自动聚焦；等一帧让值先进入 DOM，
+    // 再聚焦域名输入框并全选，否则全选会落在写入前的空内容上。
+    const frame = requestAnimationFrame(() => {
+      const input = nameInputRef.current
+      if (!input) return
+      input.focus()
+      // 只在新建时全选，方便“以此新建”直接输入替换；编辑保留原有聚焦行为。
+      if (!domain && input.value) input.select()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [open, domain, template])
 
   const mutation = useMutation({
     mutationFn: async (current: DomainFormValues) => {
@@ -121,6 +128,7 @@ export function DomainFormDialog({
               <Label htmlFor="domain-form-name">域名</Label>
               <Input
                 id="domain-form-name"
+                ref={nameInputRef}
                 value={values.name}
                 onChange={(event) => setValues((prev) => ({ ...prev, name: event.target.value }))}
                 placeholder="example.com"

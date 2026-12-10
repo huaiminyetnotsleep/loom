@@ -17,7 +17,12 @@ const domain: DomainRow = {
 describe('DomainCardList', () => {
   it('renders domain header, expiry metadata, non-duplicated notes and mobile actions', () => {
     const markup = renderToStaticMarkup(
-      <DomainCardList domains={[domain]} onEdit={vi.fn()} onDelete={vi.fn()} />,
+      <DomainCardList
+        domains={[domain]}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
     )
 
     expect(markup).toContain(domain.name)
@@ -46,6 +51,7 @@ describe('DomainCardList', () => {
         ]}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
       />,
     )
 
@@ -66,6 +72,7 @@ describe('DomainCardList', () => {
         ]}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
       />,
     )
 
@@ -77,7 +84,12 @@ describe('DomainCardList', () => {
 
   it('omits notes block when notes is null', () => {
     const markup = renderToStaticMarkup(
-      <DomainCardList domains={[{ ...domain, notes: null }]} onEdit={vi.fn()} onDelete={vi.fn()} />,
+      <DomainCardList
+        domains={[{ ...domain, notes: null }]}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
     )
 
     expect(markup).not.toContain('line-clamp-2')
@@ -85,7 +97,7 @@ describe('DomainCardList', () => {
 
   it('renders an empty state when there are no domains', () => {
     const markup = renderToStaticMarkup(
-      <DomainCardList domains={[]} onEdit={vi.fn()} onDelete={vi.fn()} />,
+      <DomainCardList domains={[]} onEdit={vi.fn()} onDelete={vi.fn()} onCreateFrom={vi.fn()} />,
     )
 
     expect(markup).toContain('还没有域名')
@@ -100,6 +112,7 @@ describe('DomainCardList', () => {
         onClearFilters={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
       />,
     )
 

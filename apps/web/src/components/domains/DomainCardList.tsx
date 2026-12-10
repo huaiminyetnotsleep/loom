@@ -5,6 +5,7 @@ import {
   ChevronDown,
   CircleAlert,
   Copy,
+  CopyPlus,
   FileText,
   LoaderCircle,
   MoreHorizontal,
@@ -31,6 +32,8 @@ export interface DomainCardListProps {
   domains: DomainRow[]
   onEdit: (domain: DomainRow) => void
   onDelete: (domain: DomainRow) => void
+  /** 以该行为模板打开新建表单（“以此新建”）。 */
+  onCreateFrom: (domain: DomainRow) => void
   /** 有筛选条件但无结果时为 true，空状态文案随之变化。 */
   filtered?: boolean
   onClearFilters?: () => void
@@ -225,10 +228,12 @@ function DomainLifecycleBlock({ domain }: { domain: DomainRow }) {
 function DomainCard({
   domain,
   onEdit,
+  onCreateFrom,
   onDelete,
 }: {
   domain: DomainRow
   onEdit: (domain: DomainRow) => void
+  onCreateFrom: (domain: DomainRow) => void
   onDelete: (domain: DomainRow) => void
 }) {
   const [copyFeedback, setCopyFeedback] = useState<'copying' | 'success' | 'failure' | null>(null)
@@ -354,6 +359,16 @@ function DomainCard({
               <DropdownMenuItem
                 className="min-h-11 gap-2 px-3"
                 onSelect={() => {
+                  // 与“删除”相同：等菜单关闭、焦点回到触发按钮后再打开表单。
+                  pendingMenuActionRef.current = () => onCreateFrom(domain)
+                }}
+              >
+                <CopyPlus aria-hidden="true" />
+                <span>以此新建</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="min-h-11 gap-2 px-3"
+                onSelect={() => {
                   void handleCopy()
                 }}
               >
@@ -384,6 +399,7 @@ export function DomainCardList({
   domains,
   onEdit,
   onDelete,
+  onCreateFrom,
   filtered = false,
   onClearFilters,
 }: DomainCardListProps) {
@@ -399,7 +415,12 @@ export function DomainCardList({
     <ul className="grid min-w-0 items-start gap-3 md:grid-cols-2">
       {domains.map((domain) => (
         <li key={domain.id} className="min-w-0">
-          <DomainCard domain={domain} onEdit={onEdit} onDelete={onDelete} />
+          <DomainCard
+            domain={domain}
+            onEdit={onEdit}
+            onCreateFrom={onCreateFrom}
+            onDelete={onDelete}
+          />
         </li>
       ))}
     </ul>

@@ -1,5 +1,5 @@
 import { normalizeDomainTags } from '@loom/contracts/domains'
-import type { CreateDomainInput } from '@/api'
+import type { CreateDomainInput, DomainRow } from '@/api'
 
 export { normalizeDomainTags } from '@loom/contracts/domains'
 
@@ -35,4 +35,35 @@ export function toDomainInput(values: DomainFormValues): CreateDomainInput {
     tags: values.tags,
     notes: notes.length > 0 ? notes : null,
   }
+}
+
+/**
+ * 表单初始值：编辑取原值（备注 null 显示为空）；新建可带模板（“以此新建”），
+ * 沿用模板的域名与日期、标签与备注留空；否则全空。
+ */
+export function initialFormValues(
+  domain?: DomainRow | null,
+  template?: DomainRow | null,
+): DomainFormValues {
+  if (domain) {
+    return {
+      name: domain.name,
+      expiresOn: domain.expires_on,
+      registeredOn: domain.registered_on ?? '',
+      tags: domain.tags,
+      tagInput: '',
+      notes: domain.notes ?? '',
+    }
+  }
+  if (template) {
+    return {
+      name: template.name,
+      expiresOn: template.expires_on,
+      registeredOn: template.registered_on ?? '',
+      tags: [],
+      tagInput: '',
+      notes: '',
+    }
+  }
+  return { name: '', expiresOn: '', registeredOn: '', tags: [], tagInput: '', notes: '' }
 }

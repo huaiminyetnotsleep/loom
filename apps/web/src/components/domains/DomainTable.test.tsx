@@ -17,7 +17,7 @@ const domain: DomainRow = {
 describe('DomainTable', () => {
   it('renders clickable notes preview without a separate view button and shows expiry tooltip trigger', () => {
     const markup = renderToStaticMarkup(
-      <DomainTable domains={[domain]} onEdit={vi.fn()} onDelete={vi.fn()} />,
+      <DomainTable domains={[domain]} onEdit={vi.fn()} onDelete={vi.fn()} onCreateFrom={vi.fn()} />,
     )
 
     expect(markup).toContain('备注')
@@ -44,12 +44,26 @@ describe('DomainTable', () => {
     expect([...headerOrder].sort((a, b) => a - b)).toEqual(headerOrder)
   })
 
+  it('offers create-from-template before the edit action in each row', () => {
+    const markup = renderToStaticMarkup(
+      <DomainTable domains={[domain]} onEdit={vi.fn()} onDelete={vi.fn()} onCreateFrom={vi.fn()} />,
+    )
+
+    const createFrom = markup.indexOf(`aria-label="以 ${domain.name} 为模板新建"`)
+    const edit = markup.indexOf(`aria-label="编辑 ${domain.name}"`)
+    const del = markup.indexOf(`aria-label="删除 ${domain.name}"`)
+    expect(createFrom).toBeGreaterThan(-1)
+    expect(createFrom).toBeLessThan(edit)
+    expect(edit).toBeLessThan(del)
+  })
+
   it('formats registered_on and expires_on cleanly when both are present', () => {
     const markup = renderToStaticMarkup(
       <DomainTable
         domains={[{ ...domain, registered_on: '2020-02-01' }]}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
       />,
     )
 
@@ -64,10 +78,11 @@ describe('DomainTable', () => {
         domains={[{ ...domain, tags: ['personal', 'very-long-'.repeat(4)] }]}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
       />,
     )
     const untagged = renderToStaticMarkup(
-      <DomainTable domains={[domain]} onEdit={vi.fn()} onDelete={vi.fn()} />,
+      <DomainTable domains={[domain]} onEdit={vi.fn()} onDelete={vi.fn()} onCreateFrom={vi.fn()} />,
     )
 
     expect(tagged).toContain('标签</th>')
@@ -78,7 +93,12 @@ describe('DomainTable', () => {
 
   it('shows a placeholder when a domain has no notes', () => {
     const markup = renderToStaticMarkup(
-      <DomainTable domains={[{ ...domain, notes: null }]} onEdit={vi.fn()} onDelete={vi.fn()} />,
+      <DomainTable
+        domains={[{ ...domain, notes: null }]}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
     )
 
     expect(markup).toContain('—')
@@ -93,10 +113,11 @@ describe('DomainTable', () => {
         onClearFilters={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
       />,
     )
     const empty = renderToStaticMarkup(
-      <DomainTable domains={[]} onEdit={vi.fn()} onDelete={vi.fn()} />,
+      <DomainTable domains={[]} onEdit={vi.fn()} onDelete={vi.fn()} onCreateFrom={vi.fn()} />,
     )
 
     expect(filtered).toContain('没有符合条件的域名')

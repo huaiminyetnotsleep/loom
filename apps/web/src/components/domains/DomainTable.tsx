@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import { Pencil, Trash2 } from 'lucide-react'
+import { CopyPlus, Pencil, Trash2 } from 'lucide-react'
 import type { DomainRow } from '@/api'
 import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
 import { focusFirstVisible } from '@/lib/focus'
@@ -29,6 +29,8 @@ export interface DomainTableProps {
   domains: DomainRow[]
   onEdit: (domain: DomainRow) => void
   onDelete: (domain: DomainRow) => void
+  /** 以该行为模板打开新建表单（“以此新建”）。 */
+  onCreateFrom: (domain: DomainRow) => void
   /** 有筛选条件但无结果时为 true，空状态文案随之变化。 */
   filtered?: boolean
   onClearFilters?: () => void
@@ -41,6 +43,7 @@ export function DomainTable({
   domains,
   onEdit,
   onDelete,
+  onCreateFrom,
   filtered = false,
   onClearFilters,
   fallbackFocusRef,
@@ -173,6 +176,23 @@ export function DomainTable({
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              className="text-muted-foreground hover:text-foreground"
+                              aria-label={`以 ${domain.name} 为模板新建`}
+                              onClick={() => onCreateFrom(domain)}
+                            >
+                              <CopyPlus aria-hidden="true" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top" sideOffset={6}>
+                            以此新建
+                          </TooltipContent>
+                        </Tooltip>
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button

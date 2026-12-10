@@ -36,6 +36,8 @@ export default function DomainsPage() {
 
   // 表单为谁打开：null + 关闭 = 没打开；null + 打开 = 新建；某个域名 = 编辑。
   const [formDomain, setFormDomain] = useState<DomainRow | null>(null)
+  // “以此新建”的模板域名：打开新建表单时带入其域名与日期，关闭时清空。
+  const [formTemplate, setFormTemplate] = useState<DomainRow | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   // 删除确认为哪个域名打开；null 表示关闭。
   const [deleteDomain, setDeleteDomain] = useState<DomainRow | null>(null)
@@ -57,6 +59,13 @@ export default function DomainsPage() {
   const openEdit = (domain: DomainRow) => {
     captureOpener()
     setFormDomain(domain)
+    setFormOpen(true)
+  }
+
+  const openCreateFrom = (domain: DomainRow) => {
+    captureOpener()
+    setFormDomain(null)
+    setFormTemplate(domain)
     setFormOpen(true)
   }
 
@@ -106,6 +115,7 @@ export default function DomainsPage() {
               domains={domains}
               onEdit={openEdit}
               onDelete={openDelete}
+              onCreateFrom={openCreateFrom}
               filtered={filtered}
               onClearFilters={clearFilters}
             />
@@ -115,6 +125,7 @@ export default function DomainsPage() {
               domains={domains}
               onEdit={openEdit}
               onDelete={openDelete}
+              onCreateFrom={openCreateFrom}
               filtered={filtered}
               onClearFilters={clearFilters}
               fallbackFocusRef={createButtonRef}
@@ -132,8 +143,13 @@ export default function DomainsPage() {
       )}
       <DomainFormDialog
         open={formOpen}
-        onOpenChange={setFormOpen}
+        onOpenChange={(next) => {
+          // 关闭时清掉模板，保证下次普通“新建”是空表单。
+          if (!next) setFormTemplate(null)
+          setFormOpen(next)
+        }}
         domain={formDomain}
+        template={formTemplate}
         onCloseAutoFocus={restoreFocus}
       />
       <DomainDeleteDialog

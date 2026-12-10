@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { addTag, normalizeDomainTags, splitTagInput, toDomainInput } from './domain-form'
+import type { DomainRow } from '@/api'
+import {
+  addTag,
+  initialFormValues,
+  normalizeDomainTags,
+  splitTagInput,
+  toDomainInput,
+} from './domain-form'
 
 describe('tag input helpers', () => {
   it('normalizes ASCII case, trims, deduplicates, and preserves CJK', () => {
@@ -93,6 +100,74 @@ describe('toDomainInput', () => {
       registered_on: null,
       tags: [],
       notes: 'n',
+    })
+  })
+})
+
+describe('initialFormValues', () => {
+  const template: DomainRow = {
+    id: 1,
+    name: 'example.com',
+    expires_on: '2027-01-31',
+    registered_on: '2020-02-01',
+    tags: ['personal'],
+    notes: '在 Namecheap 续费',
+    status: 'active',
+  }
+
+  it('returns empty values for a plain create', () => {
+    expect(initialFormValues()).toEqual({
+      name: '',
+      expiresOn: '',
+      registeredOn: '',
+      tags: [],
+      tagInput: '',
+      notes: '',
+    })
+  })
+
+  it('takes the current values when editing', () => {
+    expect(initialFormValues(template)).toEqual({
+      name: 'example.com',
+      expiresOn: '2027-01-31',
+      registeredOn: '2020-02-01',
+      tags: ['personal'],
+      tagInput: '',
+      notes: '在 Namecheap 续费',
+    })
+  })
+
+  it('copies name and dates from the template and leaves tags and notes empty', () => {
+    expect(initialFormValues(null, template)).toEqual({
+      name: 'example.com',
+      expiresOn: '2027-01-31',
+      registeredOn: '2020-02-01',
+      tags: [],
+      tagInput: '',
+      notes: '',
+    })
+  })
+
+  it('shows template null dates and notes as empty', () => {
+    expect(initialFormValues(null, { ...template, registered_on: null, notes: null })).toEqual({
+      name: 'example.com',
+      expiresOn: '2027-01-31',
+      registeredOn: '',
+      tags: [],
+      tagInput: '',
+      notes: '',
+    })
+  })
+
+  it('ignores the template when editing', () => {
+    const other = { ...template, id: 2, name: 'other.example' }
+    expect(initialFormValues(template, other)).toEqual({
+      name: 'example.com',
+      expiresOn: '2027-01-31',
+      registeredOn: '2020-02-01',
+      tags: ['personal'],
+      tagInput: '',
+      notes: '在 Namecheap 续费',
     })
   })
 })
