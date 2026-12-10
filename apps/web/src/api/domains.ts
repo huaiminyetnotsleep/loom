@@ -1,14 +1,50 @@
 import { request } from './client'
-import type { DomainDto, DomainInput } from '@loom/contracts/domains'
+import type {
+  DomainDto,
+  DomainInput,
+  DomainListDto,
+  DomainListOrder,
+  DomainListSort,
+  DomainStatus,
+} from '@loom/contracts/domains'
 
 export type DomainRow = DomainDto
 
 export type CreateDomainInput = DomainInput
 
-/** 域名列表的 React Query 缓存键；查询与失效统一引用。 */
+/** 列表查询参数；未提供或为空的字段不会写入 URL。 */
+export interface DomainListParams {
+  status?: DomainStatus
+  q?: string
+  sort?: DomainListSort
+  order?: DomainListOrder
+  page?: number
+  pageSize?: number
+}
+
+/** 域名列表的 React Query 缓存键前缀；增删改后用该前缀失效所有参数组合。 */
 export const domainsQueryKey = ['domains'] as const
 
-export const listDomains = () => request<{ domains: DomainRow[] }>('/api/domains')
+/** 带参数的列表查询键；参数对象会被 React Query 稳定序列化。 */
+export const domainListQueryKey = (params: DomainListParams) =>
+  [...domainsQueryKey, params] as const
+
+/** 构造列表查询串：跳过空值，搜索词去首尾空格。 */
+export function buildDomainListSearchParams(params: DomainListParams): URLSearchParams {
+  const search = new URLSearchParams()
+  if (params.status) search.set('status', params.status)
+  if (params.q?.trim()) search.set('q', params.q.trim())
+  if (params.sort) search.set('sort', params.sort)
+  if (params.order) search.set('order', params.order)
+  if (params.page !== undefined) search.set('page', String(params.page))
+  if (params.pageSize !== undefined) search.set('pageSize', String(params.pageSize))
+  return search
+}
+
+export const listDomains = (params: DomainListParams = {}) => {
+  const search = buildDomainListSearchParams(params).toString()
+  return request<DomainListDto>(search ? `/api/domains?${search}` : '/api/domains')
+}
 
 export const createDomain = (input: CreateDomainInput) =>
   request<DomainRow>('/api/domains', { method: 'POST', body: JSON.stringify(input) })

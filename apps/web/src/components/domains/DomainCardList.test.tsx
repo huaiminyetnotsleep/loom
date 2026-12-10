@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { DomainRow } from '@/api'
+import { formatExpiryCountdown } from '@/lib/domain-expiry'
 import { DomainCardList, CopyFeedback } from './DomainCardList'
 
 const domain: DomainRow = {
@@ -19,8 +20,10 @@ describe('DomainCardList', () => {
 
     expect(markup).toContain(domain.name)
     expect(markup).toContain(`dateTime="${domain.expires_on}"`)
+    expect(markup).toContain(formatExpiryCountdown(domain.expires_on))
     expect(markup).toContain('正常')
     expect(markup).toContain('line-clamp-2')
+    expect(markup).toContain('wrap-anywhere')
     expect(markup.match(new RegExp(domain.notes!, 'g'))).toHaveLength(1)
     expect(markup).toContain(`aria-label="编辑 ${domain.name}"`)
     expect(markup).toContain('编辑')
@@ -60,6 +63,22 @@ describe('DomainCardList', () => {
 
     expect(markup).toContain('还没有域名')
     expect(markup).not.toContain('编辑')
+  })
+
+  it('offers to clear filters when filtering returns no domains', () => {
+    const markup = renderToStaticMarkup(
+      <DomainCardList
+        domains={[]}
+        filtered
+        onClearFilters={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+
+    expect(markup).toContain('没有符合条件的域名')
+    expect(markup).toContain('清除筛选')
+    expect(markup).not.toContain('还没有域名')
   })
 })
 

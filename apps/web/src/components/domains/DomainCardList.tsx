@@ -5,13 +5,13 @@ import {
   ChevronDown,
   CircleAlert,
   Copy,
-  Globe,
   LoaderCircle,
   MoreHorizontal,
   Pencil,
   Trash2,
 } from 'lucide-react'
 import type { DomainRow } from '@/api'
+import { formatExpiryCountdown } from '@/lib/domain-expiry'
 import { cn } from '@/lib/utils'
 import { copyText } from '@/lib/clipboard'
 import { Button } from '@/components/ui/button'
@@ -23,12 +23,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { DomainEmptyState } from './DomainEmptyState'
 import { StatusBadge } from './StatusBadge'
 
 export interface DomainCardListProps {
   domains: DomainRow[]
   onEdit: (domain: DomainRow) => void
   onDelete: (domain: DomainRow) => void
+  /** 有筛选条件但无结果时为 true，空状态文案随之变化。 */
+  filtered?: boolean
+  onClearFilters?: () => void
 }
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
@@ -88,7 +92,7 @@ function DomainNotes({ notes }: { notes: string }) {
     >
       <p
         ref={textRef}
-        className={cn('min-w-0 break-words whitespace-pre-wrap', !expanded && 'line-clamp-2')}
+        className={cn('min-w-0 wrap-anywhere whitespace-pre-wrap', !expanded && 'line-clamp-2')}
       >
         {notes}
       </p>
@@ -207,13 +211,18 @@ function DomainCard({
           ) : (
             <div
               className={cn(
-                'flex min-w-0 items-center gap-1.5 text-xs',
+                'flex min-w-0 flex-col gap-0.5 text-xs',
                 STATUS_EXPIRY_STYLE[domain.status],
               )}
             >
-              <Calendar aria-hidden="true" className="size-3.5 shrink-0 opacity-80" />
-              <span className="truncate tabular-nums">
-                到期 <time dateTime={domain.expires_on}>{domain.expires_on}</time>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Calendar aria-hidden="true" className="size-3.5 shrink-0 opacity-80" />
+                <span className="truncate tabular-nums">
+                  到期 <time dateTime={domain.expires_on}>{domain.expires_on}</time>
+                </span>
+              </div>
+              <span className="truncate pl-5 text-[11px] tabular-nums">
+                {formatExpiryCountdown(domain.expires_on)}
               </span>
             </div>
           )}
@@ -284,13 +293,17 @@ function DomainCard({
 }
 
 /** 窄屏域名卡片列表；业务操作交由页面处理。 */
-export function DomainCardList({ domains, onEdit, onDelete }: DomainCardListProps) {
+export function DomainCardList({
+  domains,
+  onEdit,
+  onDelete,
+  filtered = false,
+  onClearFilters,
+}: DomainCardListProps) {
   if (domains.length === 0) {
     return (
-      <div className="flex min-h-44 flex-col items-center justify-center rounded-xl border border-dashed bg-muted/20 px-6 py-10 text-center">
-        <Globe aria-hidden="true" className="size-8 text-muted-foreground/50" />
-        <p className="mt-3 text-sm font-medium text-foreground/80">还没有域名</p>
-        <p className="mt-1 text-xs text-muted-foreground">点击右上角「新建域名」添加第一条记录</p>
+      <div className="rounded-xl border border-dashed bg-muted/20">
+        <DomainEmptyState filtered={filtered} onClearFilters={onClearFilters} />
       </div>
     )
   }

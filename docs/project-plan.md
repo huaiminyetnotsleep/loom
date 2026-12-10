@@ -153,53 +153,67 @@ Loom/
 
 ### apps/web —— 前端
 
-| 路径                                            | 作用                                                                                                                                          |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `index.html`                                    | Vite HTML 入口，挂载 `#root`，内联防闪烁主题脚本。                                                                                            |
-| `src/main.tsx`                                  | 应用引导：注册 401 处理、启动时拉取认证状态、挂载 QueryClient、Router 与 ThemeProvider。                                                      |
-| `src/App.tsx`                                   | 根组件，仅渲染路由。                                                                                                                          |
-| `src/style.css`                                 | Tailwind v4 引入与 shadcn 明暗主题变量。                                                                                                      |
-| `src/vite-env.d.ts`                             | Vite 客户端类型引用。                                                                                                                         |
-| `src/api/client.ts`                             | `fetch` 封装：JSON 处理、`ApiError`、401 统一登出、`authExempt` 跳过凭据类请求。                                                              |
-| `src/api/auth.ts`                               | 认证请求函数：`authState`、`setupAuth`、`login`、`logout`。                                                                                   |
-| `src/api/domains.ts`                            | 域名的增删改查请求函数与 `domainsQueryKey`。                                                                                                  |
-| `src/api/index.ts`                              | API 模块汇总导出（client、domains）。                                                                                                         |
-| `src/components/ui/*.tsx`                       | shadcn/ui 基础组件（alert-dialog、badge、button、card、dialog、dropdown-menu、input、label、sheet、table、textarea、tooltip），只放通用样式。 |
-| `src/components/auth/AuthForm.tsx`              | 登录与首次设置密码共用表单。                                                                                                                  |
-| `src/components/domains/DomainCardList.tsx`     | 窄于 1024px 时显示域名卡片与操作按钮，备注截断并提供完整内容提示。                                                                            |
-| `src/components/domains/DomainDeleteDialog.tsx` | 应用内删除确认对话框。                                                                                                                        |
-| `src/components/domains/DomainFormDialog.tsx`   | 新建与编辑共用的弹窗表单。                                                                                                                    |
-| `src/components/domains/DomainTable.tsx`        | 1024px 及以上显示域名表格与行操作回调（编辑、删除）。                                                                                         |
-| `src/components/domains/DomainToolbar.tsx`      | 域名页顶部工具栏，含新建域名按钮。                                                                                                            |
-| `src/components/domains/domain-form.ts`         | 表单值转请求体：备注去首尾空格、为空时传 null。                                                                                               |
-| `src/components/domains/domain-form.test.ts`    | 表单值转换的单元测试。                                                                                                                        |
-| `src/components/domains/StatusBadge.tsx`        | 到期状态徽标（正常/即将到期/已过期）。                                                                                                        |
-| `src/components/layout/AppLayout.tsx`           | 路由布局兼应用外壳：侧栏、header（主题切换、登出）与内容区，含手机导航抽屉。                                                                  |
-| `src/components/layout/LogoutButton.tsx`        | header 右侧的退出登录按钮。                                                                                                                   |
-| `src/components/layout/SidebarNav.tsx`          | 侧栏导航菜单与当前项高亮，支持折叠态与导航回调。                                                                                              |
-| `src/components/layout/nav-links.ts`            | 菜单数据与当前项匹配逻辑。                                                                                                                    |
-| `src/components/layout/nav-links.test.ts`       | 菜单数据与匹配逻辑的单元测试。                                                                                                                |
-| `src/components/theme/ThemeProvider.tsx`        | 主题上下文：读取持久化主题、跟随系统偏好并应用到 `<html>`。                                                                                   |
-| `src/components/theme/ThemeToggle.tsx`          | header 右侧的主题切换下拉菜单。                                                                                                               |
-| `src/components/theme/theme.ts`                 | 主题纯逻辑：选项常量、存储值解析、深色判定与 `dark` 类应用。                                                                                  |
-| `src/components/theme/theme.test.ts`            | 主题逻辑单元测试。                                                                                                                            |
-| `src/pages/LoginPage.tsx`                       | 登录/初始化页面容器。                                                                                                                         |
-| `src/pages/DomainsPage.tsx`                     | 域名管理主页：按 1024px 断点切换卡片/表格列表，管理新建/编辑弹窗、删除确认与焦点恢复。                                                        |
-| `src/routes/index.tsx`                          | 路由表：`RequireAuth` 门控与嵌套布局路由。                                                                                                    |
-| `src/routes/paths.ts`                           | 路由路径常量。                                                                                                                                |
-| `src/stores/auth.ts`                            | Zustand 认证状态与动作（refresh/login/setup/logout/expire）。                                                                                 |
-| `src/stores/auth.test.ts`                       | 认证 store 单元测试。                                                                                                                         |
-| `src/lib/api-errors.ts`                         | 将 `ApiError` 映射为用户可读文案。                                                                                                            |
-| `src/lib/clipboard.ts`                          | 复制文本到剪贴板：优先 Clipboard API，不可用时回退到 DOM。                                                                                    |
-| `src/lib/clipboard.test.ts`                     | 剪贴板复制的单元测试。                                                                                                                        |
-| `src/lib/query-client.ts`                       | 共享 TanStack QueryClient。                                                                                                                   |
-| `src/lib/storage.ts`                            | localStorage 读写封装：不可用或失败时按无数据处理。                                                                                           |
-| `src/lib/storage.test.ts`                       | storage 封装的单元测试。                                                                                                                      |
-| `src/lib/utils.ts`                              | shadcn 的 `cn` 类名合并工具。                                                                                                                 |
-| `components.json`                               | shadcn CLI 配置（radix-nova、别名、CSS 变量）。                                                                                               |
-| `vite.config.ts`                                | React/Tailwind 插件、`@` 别名与 `/api` 开发代理。                                                                                             |
-| `tsconfig.json`                                 | Web 包类型检查配置。                                                                                                                          |
-| `package.json`                                  | Web 包脚本与依赖。                                                                                                                            |
+| 路径                                               | 作用                                                                                                                                                  |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index.html`                                       | Vite HTML 入口，挂载 `#root`，内联防闪烁主题脚本。                                                                                                    |
+| `src/main.tsx`                                     | 应用引导：注册 401 处理、启动时拉取认证状态、挂载 QueryClient、Router 与 ThemeProvider。                                                              |
+| `src/App.tsx`                                      | 根组件，仅渲染路由。                                                                                                                                  |
+| `src/style.css`                                    | Tailwind v4 引入与 shadcn 明暗主题变量。                                                                                                              |
+| `src/vite-env.d.ts`                                | Vite 客户端类型引用。                                                                                                                                 |
+| `src/api/client.ts`                                | `fetch` 封装：JSON 处理、`ApiError`、401 统一登出、`authExempt` 跳过凭据类请求。                                                                      |
+| `src/api/auth.ts`                                  | 认证请求函数：`authState`、`setupAuth`、`login`、`logout`。                                                                                           |
+| `src/api/domains.ts`                               | 域名的增删改查请求函数、列表查询参数与 `domainsQueryKey`。                                                                                            |
+| `src/api/domains.test.ts`                          | 列表查询参数构造与缓存键前缀的单元测试。                                                                                                              |
+| `src/api/index.ts`                                 | API 模块汇总导出（client、domains）。                                                                                                                 |
+| `src/components/ui/*.tsx`                          | shadcn/ui 基础组件（alert-dialog、badge、button、card、dialog、dropdown-menu、input、label、select、sheet、table、textarea、tooltip），只放通用样式。 |
+| `src/components/auth/AuthForm.tsx`                 | 登录与首次设置密码共用表单。                                                                                                                          |
+| `src/components/domains/DomainCardList.tsx`        | 窄于 1024px 时显示域名卡片与操作按钮，备注截断并提供完整内容提示；显示到期倒计时与筛选空状态。                                                        |
+| `src/components/domains/DomainDeleteDialog.tsx`    | 应用内删除确认对话框。                                                                                                                                |
+| `src/components/domains/DomainEmptyState.tsx`      | 域名列表空状态：区分「还没有域名」与筛选无结果，并提供清除筛选。                                                                                      |
+| `src/components/domains/DomainFormDialog.tsx`      | 新建与编辑共用的弹窗表单。                                                                                                                            |
+| `src/components/domains/DomainNotesDialog.tsx`     | 桌面表格中查看完整备注的只读弹窗，保留换行。                                                                                                          |
+| `src/components/domains/DomainPagination.tsx`      | 列表分页：上一页/下一页、首尾页禁用与页范围播报。                                                                                                     |
+| `src/components/domains/DomainPagination.test.tsx` | 分页范围与首尾页状态的组件测试。                                                                                                                      |
+| `src/components/domains/DomainTable.tsx`           | 1024px 及以上显示域名表格：备注预览与查看（关闭后恢复焦点）、到期倒计时、状态与行操作回调。                                                           |
+| `src/components/domains/DomainTable.test.tsx`      | 表格备注预览、倒计时与两类空状态的组件测试。                                                                                                          |
+| `src/components/domains/DomainToolbar.tsx`         | 域名页顶部工具栏：搜索、状态筛选、排序与新建域名按钮。                                                                                                |
+| `src/components/domains/DomainToolbar.test.tsx`    | 工具栏可访问名称与清除搜索按钮的组件测试。                                                                                                            |
+| `src/components/domains/domain-list-query.ts`      | 列表查询条件 reducer、页码边界、筛选判断与请求参数转换。                                                                                              |
+| `src/components/domains/domain-list-query.test.ts` | 查询条件重置、页码边界与参数转换的单元测试。                                                                                                          |
+| `src/components/domains/use-domain-list.ts`        | 域名列表查询状态：搜索防抖、条件变化重置页码、保留上一页数据与总数回落。                                                                              |
+| `src/components/domains/domain-form.ts`            | 表单值转请求体：备注去首尾空格、为空时传 null。                                                                                                       |
+| `src/components/domains/domain-form.test.ts`       | 表单值转换的单元测试。                                                                                                                                |
+| `src/components/domains/StatusBadge.tsx`           | 到期状态徽标（正常/即将到期/已过期）。                                                                                                                |
+| `src/components/layout/AppLayout.tsx`              | 路由布局兼应用外壳：侧栏、header（主题切换、登出）与内容区，含手机导航抽屉。                                                                          |
+| `src/components/layout/LogoutButton.tsx`           | header 右侧的退出登录按钮。                                                                                                                           |
+| `src/components/layout/SidebarNav.tsx`             | 侧栏导航菜单与当前项高亮，支持折叠态与导航回调。                                                                                                      |
+| `src/components/layout/nav-links.ts`               | 菜单数据与当前项匹配逻辑。                                                                                                                            |
+| `src/components/layout/nav-links.test.ts`          | 菜单数据与匹配逻辑的单元测试。                                                                                                                        |
+| `src/components/theme/ThemeProvider.tsx`           | 主题上下文：读取持久化主题、跟随系统偏好并应用到 `<html>`。                                                                                           |
+| `src/components/theme/ThemeToggle.tsx`             | header 右侧的主题切换下拉菜单。                                                                                                                       |
+| `src/components/theme/theme.ts`                    | 主题纯逻辑：选项常量、存储值解析、深色判定与 `dark` 类应用。                                                                                          |
+| `src/components/theme/theme.test.ts`               | 主题逻辑单元测试。                                                                                                                                    |
+| `src/pages/LoginPage.tsx`                          | 登录/初始化页面容器。                                                                                                                                 |
+| `src/pages/DomainsPage.tsx`                        | 域名管理主页：组合筛选、分页、卡片/表格列表与新建/编辑弹窗、删除确认及焦点恢复。                                                                      |
+| `src/routes/index.tsx`                             | 路由表：`RequireAuth` 门控与嵌套布局路由。                                                                                                            |
+| `src/routes/paths.ts`                              | 路由路径常量。                                                                                                                                        |
+| `src/stores/auth.ts`                               | Zustand 认证状态与动作（refresh/login/setup/logout/expire）。                                                                                         |
+| `src/stores/auth.test.ts`                          | 认证 store 单元测试。                                                                                                                                 |
+| `src/lib/api-errors.ts`                            | 将 `ApiError` 映射为用户可读文案。                                                                                                                    |
+| `src/lib/clipboard.ts`                             | 复制文本到剪贴板：优先 Clipboard API，不可用时回退到 DOM。                                                                                            |
+| `src/lib/clipboard.test.ts`                        | 剪贴板复制的单元测试。                                                                                                                                |
+| `src/lib/domain-expiry.ts`                         | 按 UTC 日期计算到期天数与「已过期 / 今天到期 / 还有 N 天」文案。                                                                                      |
+| `src/lib/domain-expiry.test.ts`                    | 到期倒计时的单元测试，覆盖当天、跨月/跨年与闰日。                                                                                                     |
+| `src/lib/focus.ts`                                 | 焦点恢复选择：跳过断开或不可见的候选元素，返回是否成功聚焦。                                                                                          |
+| `src/lib/focus.test.ts`                            | 焦点恢复选择的单元测试：原触发按钮、断开/隐藏时兜底与全部不可用。                                                                                     |
+| `src/lib/query-client.ts`                          | 共享 TanStack QueryClient。                                                                                                                           |
+| `src/lib/storage.ts`                               | localStorage 读写封装：不可用或失败时按无数据处理。                                                                                                   |
+| `src/lib/storage.test.ts`                          | storage 封装的单元测试。                                                                                                                              |
+| `src/lib/utils.ts`                                 | shadcn 的 `cn` 类名合并工具。                                                                                                                         |
+| `components.json`                                  | shadcn CLI 配置（radix-nova、别名、CSS 变量）。                                                                                                       |
+| `vite.config.ts`                                   | React/Tailwind 插件、`@` 别名与 `/api` 开发代理。                                                                                                     |
+| `tsconfig.json`                                    | Web 包类型检查配置。                                                                                                                                  |
+| `package.json`                                     | Web 包脚本与依赖。                                                                                                                                    |
 
 ### packages/contracts —— 共享契约
 

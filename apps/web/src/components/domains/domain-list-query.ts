@@ -1,0 +1,85 @@
+import type { DomainListOrder, DomainListSort, DomainStatus } from '@loom/contracts/domains'
+import type { DomainListParams } from '@/api'
+
+/** 列表每页固定条数，与服务端默认值一致。 */
+export const DOMAINS_PAGE_SIZE = 20
+
+/** 状态筛选值：`all` 表示不筛选。 */
+export type DomainStatusFilter = DomainStatus | 'all'
+
+/** 域名列表的查询条件；页码独立于筛选条件管理。 */
+export interface DomainListState {
+  q: string
+  status: DomainStatusFilter
+  sort: DomainListSort
+  order: DomainListOrder
+  page: number
+}
+
+export const initialDomainListState: DomainListState = {
+  q: '',
+  status: 'all',
+  sort: 'id',
+  order: 'asc',
+  page: 1,
+}
+
+export type DomainListAction =
+  | { type: 'search'; q: string }
+  | { type: 'status'; status: DomainStatusFilter }
+  | { type: 'sort'; sort: DomainListSort; order: DomainListOrder }
+  | { type: 'page'; page: number }
+  | { type: 'resetFilters' }
+  | { type: 'clampPage'; total: number; pageSize: number }
+
+/** 把页码限制在 1 到最后一页之间；空结果也保留第 1 页。 */
+export function clampPage(page: number, total: number, pageSize: number): number {
+  const lastPage = Math.max(1, Math.ceil(total / pageSize))
+  return Math.min(Math.max(1, page), lastPage)
+}
+
+/** 查询条件变化（搜索、状态、排序）回到第 1 页；仅翻页时保留其他条件。 */
+export function domainListReducer(
+  state: DomainListState,
+  action: DomainListAction,
+): DomainListState {
+  switch (action.type) {
+    case 'search': {
+      const q = action.q.trim()
+      return q === state.q ? state : { ...state, q, page: 1 }
+    }
+    case 'status':
+      return action.status === state.status ? state : { ...state, status: action.status, page: 1 }
+    case 'sort':
+      return action.sort === state.sort && action.order === state.order
+        ? state
+        : { ...state, sort: action.sort, order: action.order, page: 1 }
+    case 'page': {
+      const page = Math.max(1, action.page)
+      return page === state.page ? state : { ...state, page }
+    }
+    case 'resetFilters':
+      return { ...state, q: '', status: 'all', page: 1 }
+    case 'clampPage': {
+      const page = clampPage(state.page, action.total, action.pageSize)
+      return page === state.page ? state : { ...state, page }
+    }
+  }
+}
+
+/** 是否存在搜索或状态筛选；排序不算筛选，用于区分两类空状态。 */
+export function hasActiveFilters(state: DomainListState): boolean {
+  return state.q !== '' || state.status !== 'all'
+}
+
+/** 把查询条件转换为请求参数；空筛选值不发送。 */
+export function toDomainListParams(state: DomainListState): DomainListParams {
+  return {
+    q: state.q || undefined,
+    status: state.status === 'all' ? undefined : state.status,
+    sort: state.sort,
+    order: state.order,
+    page: state.page,
+    pageSize: DOMAINS_PAGE_SIZE,
+  }
+}

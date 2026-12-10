@@ -1,19 +1,139 @@
-import { Plus } from 'lucide-react'
+import { Plus, Search, X } from 'lucide-react'
 import type { Ref } from 'react'
+import type { DomainListOrder, DomainListSort } from '@loom/contracts/domains'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import type { DomainStatusFilter } from './domain-list-query'
 
-/** 域名页顶部工具栏；搜索与筛选将在后续任务加入。 */
-export function DomainToolbar({
-  onCreate,
-  createButtonRef,
-}: {
+const STATUS_OPTIONS: { value: DomainStatusFilter; label: string }[] = [
+  { value: 'all', label: '全部状态' },
+  { value: 'active', label: '正常' },
+  { value: 'expiring_soon', label: '即将到期' },
+  { value: 'expired', label: '已过期' },
+]
+
+interface SortOption {
+  value: string
+  label: string
+  sort: DomainListSort
+  order: DomainListOrder
+}
+
+const SORT_OPTIONS: SortOption[] = [
+  { value: 'id:asc', label: '默认排序', sort: 'id', order: 'asc' },
+  { value: 'expires_on:asc', label: '到期日：近 → 远', sort: 'expires_on', order: 'asc' },
+  { value: 'expires_on:desc', label: '到期日：远 → 近', sort: 'expires_on', order: 'desc' },
+  { value: 'name:asc', label: '域名：A → Z', sort: 'name', order: 'asc' },
+  { value: 'name:desc', label: '域名：Z → A', sort: 'name', order: 'desc' },
+]
+
+export interface DomainToolbarProps {
+  searchInput: string
+  onSearchChange: (value: string) => void
+  status: DomainStatusFilter
+  onStatusChange: (status: DomainStatusFilter) => void
+  sort: DomainListSort
+  order: DomainListOrder
+  onSortChange: (sort: DomainListSort, order: DomainListOrder) => void
   onCreate: () => void
   /** 新建按钮的 ref；对话框关闭后恢复焦点的兜底目标。 */
   createButtonRef?: Ref<HTMLButtonElement>
-}) {
+}
+
+/** 域名页工具栏：搜索、状态筛选、排序与新建入口。 */
+export function DomainToolbar({
+  searchInput,
+  onSearchChange,
+  status,
+  onStatusChange,
+  sort,
+  order,
+  onSortChange,
+  onCreate,
+  createButtonRef,
+}: DomainToolbarProps) {
+  const sortValue = `${sort}:${order}`
+
   return (
-    <div className="mb-4 flex items-center justify-end gap-2">
-      <Button ref={createButtonRef} onClick={onCreate}>
+    <div className="mb-4 flex flex-wrap items-center gap-2">
+      <div className="relative w-full min-w-0 sm:max-w-xs sm:flex-1">
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <Label htmlFor="domain-search" className="sr-only">
+          搜索域名或备注
+        </Label>
+        <Input
+          id="domain-search"
+          type="search"
+          value={searchInput}
+          maxLength={100}
+          placeholder="搜索域名或备注"
+          className="pr-8 pl-8"
+          onChange={(event) => onSearchChange(event.target.value)}
+        />
+        {searchInput && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            aria-label="清除搜索"
+            onClick={() => onSearchChange('')}
+          >
+            <X aria-hidden="true" />
+          </Button>
+        )}
+      </div>
+
+      <Select
+        value={status}
+        onValueChange={(value) => {
+          const option = STATUS_OPTIONS.find((item) => item.value === value)
+          if (option) onStatusChange(option.value)
+        }}
+      >
+        <SelectTrigger className="w-full sm:w-36" aria-label="状态筛选">
+          <SelectValue placeholder="全部状态" />
+        </SelectTrigger>
+        <SelectContent>
+          {STATUS_OPTIONS.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+
+      <Select
+        value={sortValue}
+        onValueChange={(value) => {
+          const option = SORT_OPTIONS.find((item) => item.value === value)
+          if (option) onSortChange(option.sort, option.order)
+        }}
+      >
+        <SelectTrigger className="w-full sm:w-44" aria-label="排序方式">
+          <SelectValue placeholder="默认排序" />
+        </SelectTrigger>
+        <SelectContent>
+          {SORT_OPTIONS.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+
+      <Button ref={createButtonRef} className="w-full sm:ml-auto sm:w-auto" onClick={onCreate}>
         <Plus aria-hidden="true" />
         新建域名
       </Button>

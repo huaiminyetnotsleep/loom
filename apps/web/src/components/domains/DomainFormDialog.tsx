@@ -79,7 +79,7 @@ export function DomainFormDialog({
           <DialogTitle>{editing ? '编辑域名' : '新建域名'}</DialogTitle>
           <DialogDescription className="sr-only">填写域名、到期日期与备注</DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="grid gap-4">
+        <form onSubmit={submit} className="grid grid-cols-1 gap-4">
           <div className="space-y-1.5">
             <Label htmlFor="domain-form-name">域名</Label>
             <Input

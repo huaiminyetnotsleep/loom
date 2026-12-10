@@ -1,18 +1,24 @@
 import { useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { domainsQueryKey, listDomains } from '@/api'
 import type { DomainRow } from '@/api'
 import { DomainCardList } from '@/components/domains/DomainCardList'
 import { DomainDeleteDialog } from '@/components/domains/DomainDeleteDialog'
 import { DomainFormDialog } from '@/components/domains/DomainFormDialog'
+import { DomainPagination } from '@/components/domains/DomainPagination'
 import { DomainTable } from '@/components/domains/DomainTable'
 import { DomainToolbar } from '@/components/domains/DomainToolbar'
+import { DOMAINS_PAGE_SIZE, hasActiveFilters } from '@/components/domains/domain-list-query'
+import { useDomainList } from '@/components/domains/use-domain-list'
 
 export default function DomainsPage() {
-  const domainsQuery = useQuery({
-    queryKey: domainsQueryKey,
-    queryFn: async () => (await listDomains()).domains,
-  })
+  const { state, searchInput, setSearchInput, setStatus, setSort, setPage, clearFilters, query } =
+    useDomainList()
+
+  const domains = query.data?.domains ?? []
+  const total = query.data?.total ?? 0
+  const pageSize = query.data?.pageSize ?? DOMAINS_PAGE_SIZE
+  const filtered = hasActiveFilters(state)
+  // 页码超出总页数时先显示加载态，等待回落到最后一页，避免闪出错误的空状态。
+  const correctingPage = domains.length === 0 && total > 0
 
   // 表单为谁打开：null + 关闭 = 没打开；null + 打开 = 新建；某个域名 = 编辑。
   const [formDomain, setFormDomain] = useState<DomainRow | null>(null)
@@ -56,25 +62,51 @@ export default function DomainsPage() {
 
   return (
     <div className="w-full">
-      <DomainToolbar onCreate={openCreate} createButtonRef={createButtonRef} />
-      {domainsQuery.isPending ? (
+      <DomainToolbar
+        searchInput={searchInput}
+        onSearchChange={setSearchInput}
+        status={state.status}
+        onStatusChange={setStatus}
+        sort={state.sort}
+        order={state.order}
+        onSortChange={setSort}
+        onCreate={openCreate}
+        createButtonRef={createButtonRef}
+      />
+      <p role="status" aria-live="polite" className="sr-only">
+        {query.data ? `共 ${total} 条域名` : ''}
+      </p>
+      {query.isPending || correctingPage ? (
         <p className="text-muted-foreground">加载中…</p>
       ) : (
         <>
           <div className="lg:hidden">
             <DomainCardList
-              domains={domainsQuery.data ?? []}
+              domains={domains}
               onEdit={openEdit}
               onDelete={openDelete}
+              filtered={filtered}
+              onClearFilters={clearFilters}
             />
           </div>
           <div className="hidden lg:block">
             <DomainTable
-              domains={domainsQuery.data ?? []}
+              domains={domains}
               onEdit={openEdit}
               onDelete={openDelete}
+              filtered={filtered}
+              onClearFilters={clearFilters}
+              fallbackFocusRef={createButtonRef}
             />
           </div>
+          {total > 0 && (
+            <DomainPagination
+              page={state.page}
+              pageSize={pageSize}
+              total={total}
+              onPageChange={setPage}
+            />
+          )}
         </>
       )}
       <DomainFormDialog

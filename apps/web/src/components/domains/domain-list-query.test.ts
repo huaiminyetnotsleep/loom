@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest'
+import {
+  clampPage,
+  domainListReducer,
+  hasActiveFilters,
+  initialDomainListState,
+  toDomainListParams,
+  type DomainListState,
+} from './domain-list-query'
+
+const onPage: DomainListState = {
+  q: 'example',
+  status: 'active',
+  sort: 'name',
+  order: 'desc',
+  page: 3,
+}
+
+describe('domainListReducer', () => {
+  it('resets to page 1 when the search term changes and trims it', () => {
+    const next = domainListReducer(onPage, { type: 'search', q: '  new term  ' })
+
+    expect(next.q).toBe('new term')
+    expect(next.page).toBe(1)
+    expect(next.status).toBe('active')
+  })
+
+  it('keeps the page when the search term is unchanged', () => {
+    expect(domainListReducer(onPage, { type: 'search', q: ' example ' })).toBe(onPage)
+  })
+
+  it('resets to page 1 when status changes', () => {
+    const next = domainListReducer(onPage, { type: 'status', status: 'expired' })
+
+    expect(next.status).toBe('expired')
+    expect(next.page).toBe(1)
+  })
+
+  it('resets to page 1 when sorting changes', () => {
+    const next = domainListReducer(onPage, {
+      type: 'sort',
+      sort: 'expires_on',
+      order: 'asc',
+    })
+
+    expect(next.sort).toBe('expires_on')
+    expect(next.order).toBe('asc')
+    expect(next.page).toBe(1)
+  })
+
+  it('keeps filters when only the page changes', () => {
+    const next = domainListReducer(onPage, { type: 'page', page: 2 })
+
+    expect(next.page).toBe(2)
+    expect(next.q).toBe('example')
+    expect(next.status).toBe('active')
+    expect(next.sort).toBe('name')
+  })
+
+  it('clears search and status but keeps sorting when filters reset', () => {
+    const next = domainListReducer(onPage, { type: 'resetFilters' })
+
+    expect(next.q).toBe('')
+    expect(next.status).toBe('all')
+    expect(next.page).toBe(1)
+    expect(next.sort).toBe('name')
+    expect(next.order).toBe('desc')
+  })
+
+  it('moves to the last page when total shrinks below the current page', () => {
+    const next = domainListReducer(onPage, { type: 'clampPage', total: 40, pageSize: 20 })
+
+    expect(next.page).toBe(2)
+    expect(next.q).toBe('example')
+  })
+
+  it('moves back to page 1 when the result set becomes empty', () => {
+    const next = domainListReducer(onPage, { type: 'clampPage', total: 0, pageSize: 20 })
+
+    expect(next.page).toBe(1)
+  })
+})
+
+describe('clampPage', () => {
+  it('keeps pages inside the available range', () => {
+    expect(clampPage(5, 41, 20)).toBe(3)
+    expect(clampPage(2, 20, 20)).toBe(1)
+    expect(clampPage(1, 0, 20)).toBe(1)
+    expect(clampPage(0, 41, 20)).toBe(1)
+    expect(clampPage(2, 21, 20)).toBe(2)
+  })
+})
+
+describe('hasActiveFilters', () => {
+  it('counts only search and status as filters', () => {
+    expect(hasActiveFilters(initialDomainListState)).toBe(false)
+    expect(hasActiveFilters({ ...initialDomainListState, q: 'example' })).toBe(true)
+    expect(hasActiveFilters({ ...initialDomainListState, status: 'expired' })).toBe(true)
+    expect(hasActiveFilters({ ...initialDomainListState, sort: 'name', order: 'asc' })).toBe(false)
+  })
+})
+
+describe('toDomainListParams', () => {
+  it('omits empty filters and always sends fixed paging', () => {
+    expect(toDomainListParams(initialDomainListState)).toEqual({
+      q: undefined,
+      status: undefined,
+      sort: 'id',
+      order: 'asc',
+      page: 1,
+      pageSize: 20,
+    })
+  })
+
+  it('passes applied filters through', () => {
+    expect(toDomainListParams(onPage)).toEqual({
+      q: 'example',
+      status: 'active',
+      sort: 'name',
+      order: 'desc',
+      page: 3,
+      pageSize: 20,
+    })
+  })
+})
