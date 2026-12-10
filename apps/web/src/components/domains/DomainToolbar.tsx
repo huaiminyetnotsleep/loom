@@ -111,7 +111,7 @@ export function DomainToolbar({
         }}
       >
         <SelectTrigger
-          className="h-9 w-[calc(50%-0.25rem)] min-w-0 sm:h-8 sm:w-36 [&>span]:truncate"
+          className="h-9 w-[calc(50%-0.25rem)] min-w-0 sm:h-8 sm:w-36 [&>span]:min-w-0 [&>span]:truncate"
           aria-label="状态筛选"
         >
           <SelectValue placeholder="全部状态" />
@@ -130,15 +130,15 @@ export function DomainToolbar({
         onValueChange={(value) => onTagChange(value === 'all' ? null : value.slice(4))}
       >
         <SelectTrigger
-          className="h-9 w-[calc(50%-0.25rem)] min-w-0 sm:h-8 sm:w-40 [&>span]:truncate"
+          className="h-9 w-[calc(50%-0.25rem)] min-w-0 sm:h-8 sm:w-40 [&>span]:min-w-0 [&>span]:truncate"
           aria-label="标签筛选"
         >
           <SelectValue placeholder="全部标签" />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent className="sm:max-w-80">
           <SelectItem value="all">全部标签</SelectItem>
           {tagsQuery.data?.tags.map(({ name }) => (
-            <SelectItem key={name} value={`tag:${name}`}>
+            <SelectItem key={name} value={`tag:${name}`} title={name}>
               {name}
             </SelectItem>
           ))}
@@ -168,7 +168,7 @@ export function DomainToolbar({
           }}
         >
           <SelectTrigger
-            className="h-9 min-w-0 flex-1 sm:h-8 sm:w-44 sm:flex-none [&>span]:truncate"
+            className="h-9 min-w-0 flex-1 sm:h-8 sm:w-44 sm:flex-none [&>span]:min-w-0 [&>span]:truncate"
             aria-label="排序方式"
           >
             <SelectValue placeholder="默认排序" />

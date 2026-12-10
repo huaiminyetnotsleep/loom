@@ -31,6 +31,7 @@ describe('DomainToolbar', () => {
     expect(markup).toContain('搜索域名或备注')
     expect(markup).toContain('aria-label="状态筛选"')
     expect(markup).toContain('aria-label="标签筛选"')
+    expect(markup).toContain('[&amp;&gt;span]:min-w-0 [&amp;&gt;span]:truncate')
     expect(markup).toContain('aria-label="排序方式"')
     expect(markup).toContain('新建域名')
     expect(markup).not.toContain(' · ')
