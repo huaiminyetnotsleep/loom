@@ -9,6 +9,8 @@ const domain: DomainRow = {
   name: 'example.com',
   expires_on: '2027-01-31',
   notes: '第一行备注\n第二行备注，内容足够长时会截断为两行。',
+  tags: [],
+  registered_on: null,
   status: 'active',
 }
 

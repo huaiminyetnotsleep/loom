@@ -69,7 +69,7 @@ flowchart TD
 
 ## 当前安全边界
 
-- 当前仅 `/api/domains` 和 `/api/domains/*` 明确配置了会话守卫；新增业务 API 必须显式接入保护。
+- 当前仅 `/api/domains`、`/api/domains/*` 与 `/api/tags` 明确配置了会话守卫；新增业务 API 必须显式接入保护。
 - Secure Cookie 按请求自动判断：HTTPS 或 `X-Forwarded-Proto: https` 时开启。伪造该请求头只会让自己的浏览器拒发 Cookie，影响限于请求者自身。
 - 初始化已由 `LOOM_SETUP_TOKEN` 保护（至少 32 个字符）。增删改接口校验 Origin：来自其他站点的请求返回 `403 origin_mismatch`，且不消耗登录限速配额。反向代理必须保留 `Host` 与 `X-Forwarded-Proto`（Caddy 默认满足；Nginx 需配置 `proxy_set_header Host $host` 与协议头）。
 - 新密码的 PBKDF2 迭代次数按平台而定：Node/Docker 为 310,000 次；Workers 受运行时上限（100,000 次，超限直接报错）取 100,000 次。验证按库中存储的次数执行，两端互不影响；本机 workerd 不强制该上限，因此该差异只在真实环境暴露。

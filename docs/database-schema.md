@@ -4,17 +4,21 @@
 
 ## domains — 域名
 
-| 字段       | 类型    | 约束                                      | 说明                                                       |
-| ---------- | ------- | ----------------------------------------- | ---------------------------------------------------------- |
-| id         | INTEGER | PRIMARY KEY（自增）                       | 主键                                                       |
-| name       | TEXT    | NOT NULL UNIQUE，`length(trim(name)) > 0` | 规范化域名（小写、去空格）；规范化由服务端契约强制         |
-| expires_on | TEXT    | NOT NULL，长度必须为 10                   | 到期日期 `YYYY-MM-DD`；格式与真实日期由服务端 Zod 契约校验 |
-| notes      | TEXT    | 可空                                      | 备注（迁移 0002 追加）                                     |
+| 字段          | 类型    | 约束                                              | 说明                                                                             |
+| ------------- | ------- | ------------------------------------------------- | -------------------------------------------------------------------------------- |
+| id            | INTEGER | PRIMARY KEY（自增）                               | 主键                                                                             |
+| name          | TEXT    | NOT NULL UNIQUE，`length(trim(name)) > 0`         | 规范化域名（小写、去空格）；规范化由服务端契约强制                               |
+| expires_on    | TEXT    | NOT NULL，长度必须为 10                           | 到期日期 `YYYY-MM-DD`；格式与真实日期由服务端 Zod 契约校验                       |
+| notes         | TEXT    | 可空                                              | 备注（迁移 0002 追加）                                                           |
+| tags          | TEXT    | NOT NULL DEFAULT `'[]'`，CHECK `json_valid(tags)` | JSON 字符串数组（迁移 0008 追加）；已有数据升级后为 `[]`                         |
+| registered_on | TEXT    | 可空，长度必须为 10                               | 注册日期 `YYYY-MM-DD`（迁移 0009 追加）；升级后为 NULL，与到期日的先后关系不校验 |
 
 设计要点：
 
 - 状态（正常/即将到期/已过期）不入库，始终由 `expires_on` 与服务器当前 UTC 日期实时推导（[packages/contracts/src/domains.ts](../packages/contracts/src/domains.ts)）。
 - 名称唯一性由数据库 UNIQUE 约束兜底；API 层先查后插并返回 409。
+- 标签不建独立表：项目约定所有写入都是单条语句、不依赖事务，JSON 数组列避免了写入标签时的多表联动。入库与筛选前都由服务端契约规范化（去首尾空格、英文转小写、去重保序，单个 ≤ 20 字符、每个域名 ≤ 10 个），因此按标签筛选用 `json_each` 等值比较即可精确且大小写不敏感；`CHECK (json_valid(tags))` 保证列内容始终是合法 JSON，仓储读到非数组时直接报错而非静默降级。
+- `registered_on` 与 `notes` 同一约定：创建时缺省或 null 保存为 NULL，编辑时不带表示不改、null 表示清空；真实日期校验由服务端 Zod 契约完成，数据库只约束长度。
 
 ## app_user — 管理员凭据（单行）
 

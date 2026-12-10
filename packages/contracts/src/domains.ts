@@ -13,14 +13,22 @@ const nameSchema = z
   .toLowerCase()
   .pipe(z.string().min(1).max(253).regex(DOMAIN_NAME_PATTERN, '域名格式无效'))
 
-/** 接受真实存在的 YYYY-MM-DD 日期，不接受仅格式正确的无效日期。 */
-const expiresOnSchema = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, '到期日期必须是 YYYY-MM-DD')
-  .refine((value) => {
-    const parsed = new Date(`${value}T00:00:00Z`)
-    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
-  }, '到期日期不存在')
+/** 接受真实存在的 YYYY-MM-DD 日期；错误文案带上字段名，便于定位问题字段。 */
+const isoDateSchema = (label: string) =>
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, `${label}必须是 YYYY-MM-DD`)
+    .refine((value) => {
+      const parsed = new Date(`${value}T00:00:00Z`)
+      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+    }, `${label}不存在`)
+
+const expiresOnSchema = isoDateSchema('到期日期')
+
+/** 注册日期可选：缺省或 null 都保存为 null（与备注同一约定）。 */
+const registeredOnSchema = isoDateSchema('注册日期')
+  .nullish()
+  .transform((value) => value ?? null)
 
 /** 创建时备注最多 2,000 字符；未提供或为 null 时归一化为 null。 */
 const notesSchema = z
@@ -29,11 +37,55 @@ const notesSchema = z
   .nullish()
   .transform((value) => value ?? null)
 
-/** 创建域名的请求体。 */
+/** 单个标签的最大字符数（规范化后）。 */
+export const TAG_NAME_MAX_LENGTH = 20
+
+/** 每个域名规范化去重后最多保留的标签数量。 */
+export const TAGS_PER_DOMAIN_MAX = 10
+
+/** 标签与搜索保持同一口径：SQLite 的 LOWER 只折叠 ASCII，JS 侧只折叠英文大小写。 */
+const asciiLowerTag = (value: string) =>
+  value.replace(/[A-Z]/g, (character) => character.toLowerCase())
+
+/** 标签规范化：去首尾空格并折叠英文大小写。 */
+const normalizeTag = (value: string) => asciiLowerTag(value.trim())
+
+/**
+ * 标签数组输入：每项规范化后去重并保持首次出现顺序；单个 1–20 字符，
+ * 去重后最多 10 个。所有校验错误都挂在数组本身上，`details[].path` 指向 tags。
+ */
+const tagsSchema = z.array(z.unknown()).transform((items, ctx) => {
+  const tags: string[] = []
+  for (const item of items) {
+    if (typeof item !== 'string') {
+      ctx.addIssue({ code: 'custom', message: '标签必须是字符串' })
+      return z.NEVER
+    }
+    const tag = normalizeTag(item)
+    if (tag.length === 0) {
+      ctx.addIssue({ code: 'custom', message: '标签不能为空' })
+      return z.NEVER
+    }
+    if (tag.length > TAG_NAME_MAX_LENGTH) {
+      ctx.addIssue({ code: 'custom', message: `标签最多 ${TAG_NAME_MAX_LENGTH} 个字符` })
+      return z.NEVER
+    }
+    if (!tags.includes(tag)) tags.push(tag)
+  }
+  if (tags.length > TAGS_PER_DOMAIN_MAX) {
+    ctx.addIssue({ code: 'custom', message: `每个域名最多 ${TAGS_PER_DOMAIN_MAX} 个标签` })
+    return z.NEVER
+  }
+  return tags
+})
+
+/** 创建域名的请求体；tags 缺省按空列表保存，registered_on 缺省保存为 null。 */
 export const domainCreateSchema = z.object({
   name: nameSchema,
   expires_on: expiresOnSchema,
   notes: notesSchema,
+  tags: tagsSchema.optional(),
+  registered_on: registeredOnSchema.optional(),
 })
 
 /** 域名部分更新请求体，至少需要提供一个受支持的字段。 */
@@ -42,6 +94,8 @@ export const domainPatchSchema = z
     name: nameSchema.optional(),
     expires_on: expiresOnSchema.optional(),
     notes: notesSchema.optional(),
+    tags: tagsSchema.optional(),
+    registered_on: registeredOnSchema.optional(),
   })
   .refine((value) => Object.keys(value).length > 0, '至少提供一个字段')
 
@@ -54,6 +108,10 @@ export interface DomainRecord {
   name: string
   expires_on: string
   notes: string | null
+  /** 已规范化的标签（小写、无首尾空格、去重保序）。 */
+  tags: string[]
+  /** 注册日期 `YYYY-MM-DD`，可为空；与到期日的先后关系不校验。 */
+  registered_on: string | null
 }
 
 /** 状态分别表示正常、即将到期和已过期。 */
@@ -80,12 +138,29 @@ const searchQuerySchema = z
   .optional()
 
 /**
+ * 标签筛选值：规范化规则与标签名一致（去空格、折叠英文大小写），
+ * 纯空白视为未提供，超过长度上限返回 400。
+ */
+const tagQuerySchema = z
+  .string()
+  .transform((value, ctx) => {
+    const tag = normalizeTag(value)
+    if (tag.length > TAG_NAME_MAX_LENGTH) {
+      ctx.addIssue({ code: 'custom', message: `标签筛选最多 ${TAG_NAME_MAX_LENGTH} 个字符` })
+      return z.NEVER
+    }
+    return tag.length > 0 ? tag : undefined
+  })
+  .optional()
+
+/**
  * 域名列表的查询参数契约。来自 HTTP 的查询值均为字符串，
  * 数字字段在这里完成转换与范围校验；缺省值同时作为分页默认值。
  */
 export const domainListQuerySchema = z.object({
   status: z.enum(DOMAIN_STATUSES).optional(),
   q: searchQuerySchema,
+  tag: tagQuerySchema,
   sort: domainListSortSchema.default('id'),
   order: domainListOrderSchema.default('asc'),
   page: z.coerce.number().int().min(1).default(1),
@@ -94,6 +169,11 @@ export const domainListQuerySchema = z.object({
 
 /** 校验后的列表查询参数。 */
 export type DomainListQuery = z.infer<typeof domainListQuerySchema>
+
+/** 全部标签及使用它们的域名数量；按名称排序。 */
+export interface DomainTagsDto {
+  tags: { name: string; count: number }[]
+}
 
 /** 向客户端返回的域名记录，附带实时推导的状态。 */
 export interface DomainDto extends DomainRecord {

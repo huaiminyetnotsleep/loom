@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { domains } from '@loom/database/domains'
 import { applyMigrations } from '@loom/database/node-migrations'
 import { expect, it } from 'vitest'
-import { sqliteFixture, type Fixture } from '../helpers/database.js'
+import { MIGRATION_NAMES, readMigration, sqliteFixture, type Fixture } from '../helpers/database.js'
 
 const load = (name: string) => ({
   name,
@@ -16,6 +16,7 @@ const load = (name: string) => ({
 })
 const first = load('0001_domains.sql')
 const second = load('0002_notes.sql')
+const allMigrations = MIGRATION_NAMES.map((name) => ({ name, sql: readMigration(name) }))
 
 it('preserves migrations and domain data after reopening a SQLite file', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'loom-sqlite-test-'))
@@ -24,14 +25,26 @@ it('preserves migrations and domain data after reopening a SQLite file', async (
   try {
     const sqlite = new DatabaseSync(path)
     try {
-      applyMigrations(sqlite, [first, second])
+      applyMigrations(sqlite, allMigrations)
     } finally {
       sqlite.close()
     }
     fixture = await sqliteFixture(path)
     const repo = domains(fixture.db)
-    await repo.create({ name: 'persist.example', expires_on: '2030-01-01', notes: null })
-    await repo.update(1, 'updated.example', '2031-01-01', 'persisted')
+    await repo.create({
+      name: 'persist.example',
+      expires_on: '2030-01-01',
+      notes: null,
+      tags: [],
+      registered_on: null,
+    })
+    await repo.update(1, {
+      name: 'updated.example',
+      expires_on: '2031-01-01',
+      notes: 'persisted',
+      tags: ['keep'],
+      registered_on: '2020-01-01',
+    })
     await fixture.close()
     fixture = undefined
     fixture = await sqliteFixture(path)
@@ -40,11 +53,12 @@ it('preserves migrations and domain data after reopening a SQLite file', async (
       name: 'updated.example',
       expires_on: '2031-01-01',
       notes: 'persisted',
+      tags: ['keep'],
+      registered_on: '2020-01-01',
     })
-    expect(await fixture.db.all('SELECT name FROM loom_migrations ORDER BY name')).toEqual([
-      { name: '0001_domains.sql' },
-      { name: '0002_notes.sql' },
-    ])
+    expect(await fixture.db.all('SELECT name FROM loom_migrations ORDER BY name')).toEqual(
+      MIGRATION_NAMES.map((name) => ({ name })),
+    )
     await domains(fixture.db).delete(1)
     await fixture.close()
     fixture = undefined
@@ -53,6 +67,67 @@ it('preserves migrations and domain data after reopening a SQLite file', async (
   } finally {
     await fixture?.close()
     rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+it('upgrades existing rows with an empty tags list and enforces JSON validity', () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    // 锚定 0008：先应用它之前的全部迁移，再应用 0008 本身。
+    const tagsIndex = allMigrations.findIndex(({ name }) => name === '0008_domain_tags.sql')
+    expect(tagsIndex).toBeGreaterThan(-1)
+    expect(applyMigrations(db, allMigrations.slice(0, tagsIndex))).toEqual(
+      allMigrations.slice(0, tagsIndex).map(({ name }) => name),
+    )
+    db.exec(
+      "INSERT INTO domains (id, name, expires_on, notes) VALUES (1, 'legacy.example', '2030-01-01', '已有备注')",
+    )
+    expect(applyMigrations(db, allMigrations.slice(0, tagsIndex + 1))).toEqual([
+      allMigrations[tagsIndex].name,
+    ])
+    expect(db.prepare('SELECT * FROM domains WHERE id = 1').get()).toEqual({
+      id: 1,
+      name: 'legacy.example',
+      expires_on: '2030-01-01',
+      notes: '已有备注',
+      tags: '[]',
+    })
+    // CHECK 约束拒绝非 JSON 的 tags 值。
+    expect(() => db.exec("UPDATE domains SET tags = 'broken' WHERE id = 1")).toThrow()
+  } finally {
+    db.close()
+  }
+})
+
+it('upgrades existing rows with a null registered_on and enforces the 10-char limit', () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    // 锚定 0009：先应用它之前的全部迁移（含 0008），再应用 0009 本身。
+    const registeredIndex = allMigrations.findIndex(
+      ({ name }) => name === '0009_domain_registered_on.sql',
+    )
+    expect(registeredIndex).toBeGreaterThan(-1)
+    expect(applyMigrations(db, allMigrations.slice(0, registeredIndex))).toEqual(
+      allMigrations.slice(0, registeredIndex).map(({ name }) => name),
+    )
+    db.exec(
+      "INSERT INTO domains (id, name, expires_on, notes, tags) VALUES (1, 'legacy.example', '2030-01-01', '已有备注', '[\"alpha\"]')",
+    )
+    expect(applyMigrations(db, allMigrations.slice(0, registeredIndex + 1))).toEqual([
+      allMigrations[registeredIndex].name,
+    ])
+    expect(db.prepare('SELECT * FROM domains WHERE id = 1').get()).toEqual({
+      id: 1,
+      name: 'legacy.example',
+      expires_on: '2030-01-01',
+      notes: '已有备注',
+      tags: '["alpha"]',
+      registered_on: null,
+    })
+    // CHECK 约束拒绝超过 10 个字符的 registered_on 值。
+    expect(() => db.exec("UPDATE domains SET registered_on = '2026-02-301' WHERE id = 1")).toThrow()
+  } finally {
+    db.close()
   }
 })
 

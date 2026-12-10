@@ -7,6 +7,8 @@ import m0004 from '../../../../packages/database/migrations/0004_auth_session.sq
 import m0005 from '../../../../packages/database/migrations/0005_login_attempt.sql'
 import m0006 from '../../../../packages/database/migrations/0006_login_rate_limit.sql'
 import m0007 from '../../../../packages/database/migrations/0007_drop_login_attempt.sql'
+import m0008 from '../../../../packages/database/migrations/0008_domain_tags.sql'
+import m0009 from '../../../../packages/database/migrations/0009_domain_registered_on.sql'
 
 export const D1_MIGRATIONS: Migration[] = [
   { name: '0001_domains.sql', sql: m0001 },
@@ -16,4 +18,6 @@ export const D1_MIGRATIONS: Migration[] = [
   { name: '0005_login_attempt.sql', sql: m0005 },
   { name: '0006_login_rate_limit.sql', sql: m0006 },
   { name: '0007_drop_login_attempt.sql', sql: m0007 },
+  { name: '0008_domain_tags.sql', sql: m0008 },
+  { name: '0009_domain_registered_on.sql', sql: m0009 },
 ]

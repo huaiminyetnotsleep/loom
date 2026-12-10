@@ -9,6 +9,8 @@ const domain: DomainRow = {
   name: 'a-very-long-domain-name.example',
   expires_on: '2027-01-31',
   notes: '这是一段足够长的备注，用来说明卡片中会截断展示，且不会重复渲染正文内容。',
+  tags: [],
+  registered_on: null,
   status: 'active',
 }
 

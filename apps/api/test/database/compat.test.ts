@@ -27,11 +27,19 @@ for (const [name, createFixture] of [
         name: 'example.com',
         expires_on: '2030-01-01',
         notes: null,
+        tags: [],
+        registered_on: null,
       })
       expect(await repo.findByName('example.com')).toEqual(created)
       expect(await repo.count()).toBe(1)
       await expect(
-        repo.create({ name: 'example.com', expires_on: '2030-01-01', notes: null }),
+        repo.create({
+          name: 'example.com',
+          expires_on: '2030-01-01',
+          notes: null,
+          tags: [],
+          registered_on: null,
+        }),
       ).rejects.toThrow()
       await expect(
         current.db.run('INSERT INTO domains (id, name, expires_on) VALUES (?, ?, ?)', [
@@ -52,6 +60,15 @@ for (const [name, createFixture] of [
           5,
           'test.example',
           'bad',
+        ]),
+      ).rejects.toThrow()
+      // CHECK 约束拒绝非 JSON 的 tags 值（迁移 0008 引入）。
+      await expect(
+        current.db.run('INSERT INTO domains (id, name, expires_on, tags) VALUES (?, ?, ?, ?)', [
+          6,
+          'bad-tags.example',
+          '2030-01-01',
+          'not-json',
         ]),
       ).rejects.toThrow()
     })

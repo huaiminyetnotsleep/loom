@@ -113,6 +113,78 @@ describe('D1 运行时迁移执行器', () => {
     })
   })
 
+  it('升级已有域名数据：tags 默认空数组且 JSON 有效性受约束', async () => {
+    await withD1(async (d1, db) => {
+      const migrations = toMigrations(MIGRATION_NAMES)
+      // 锚定 0008：先应用它之前的全部迁移，写入旧数据，再应用 0008 本身。
+      const tagsIndex = migrations.findIndex(({ name }) => name === '0008_domain_tags.sql')
+      expect(tagsIndex).toBeGreaterThan(-1)
+      await applyD1Migrations(d1, migrations.slice(0, tagsIndex))
+      await db.run('INSERT INTO domains (id, name, expires_on, notes) VALUES (?, ?, ?, ?)', [
+        1,
+        'legacy.example',
+        '2030-01-01',
+        '已有备注',
+      ])
+      const applied = await applyD1Migrations(d1, migrations.slice(0, tagsIndex + 1))
+      expect(applied).toEqual([migrations[tagsIndex].name])
+      const rows = await db.all<{
+        id: number
+        name: string
+        expires_on: string
+        notes: string | null
+        tags: string
+      }>('SELECT * FROM domains WHERE id = 1')
+      expect(rows[0]).toEqual({
+        id: 1,
+        name: 'legacy.example',
+        expires_on: '2030-01-01',
+        notes: '已有备注',
+        tags: '[]',
+      })
+      // CHECK 约束拒绝非 JSON 的 tags 值。
+      await expect(db.run("UPDATE domains SET tags = 'broken' WHERE id = 1")).rejects.toThrow()
+    })
+  })
+
+  it('升级已有域名数据：registered_on 默认 NULL 且长度受约束', async () => {
+    await withD1(async (d1, db) => {
+      const migrations = toMigrations(MIGRATION_NAMES)
+      // 锚定 0009：先应用它之前的全部迁移（含 0008），写入旧数据，再应用 0009 本身。
+      const registeredIndex = migrations.findIndex(
+        ({ name }) => name === '0009_domain_registered_on.sql',
+      )
+      expect(registeredIndex).toBeGreaterThan(-1)
+      await applyD1Migrations(d1, migrations.slice(0, registeredIndex))
+      await db.run(
+        'INSERT INTO domains (id, name, expires_on, notes, tags) VALUES (?, ?, ?, ?, ?)',
+        [1, 'legacy.example', '2030-01-01', '已有备注', '["alpha"]'],
+      )
+      const applied = await applyD1Migrations(d1, migrations.slice(0, registeredIndex + 1))
+      expect(applied).toEqual([migrations[registeredIndex].name])
+      const rows = await db.all<{
+        id: number
+        name: string
+        expires_on: string
+        notes: string | null
+        tags: string
+        registered_on: string | null
+      }>('SELECT * FROM domains WHERE id = 1')
+      expect(rows[0]).toEqual({
+        id: 1,
+        name: 'legacy.example',
+        expires_on: '2030-01-01',
+        notes: '已有备注',
+        tags: '["alpha"]',
+        registered_on: null,
+      })
+      // CHECK 约束拒绝超过 10 个字符的 registered_on 值。
+      await expect(
+        db.run("UPDATE domains SET registered_on = '2026-02-301' WHERE id = 1"),
+      ).rejects.toThrow()
+    })
+  })
+
   it('只有记录没有表结构时如实报错', async () => {
     await withD1(async (d1, db) => {
       // 伪造认领（只有记录没有表结构）：执行单条迁移缺失下一条迁移的表，如实报错。

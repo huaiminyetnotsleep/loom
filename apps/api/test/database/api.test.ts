@@ -103,6 +103,8 @@ for (const [name, createFixture] of [
         name: 'example.com',
         expires_on: '2030-01-01',
         notes: null,
+        tags: [],
+        registered_on: null,
         status: 'active',
       })
 
@@ -216,6 +218,8 @@ for (const [name, createFixture] of [
         name: 'notes.example',
         expires_on: '2031-02-02',
         notes: '备注B',
+        tags: [],
+        registered_on: null,
         status: 'active',
       })
     })
@@ -269,7 +273,15 @@ for (const [name, createFixture] of [
       expect(response.status).toBe(200)
       expect(await response.json()).toEqual({
         domains: [
-          { id: 1, name: 'default.example', expires_on: expiresOn, notes: null, status: 'active' },
+          {
+            id: 1,
+            name: 'default.example',
+            expires_on: expiresOn,
+            notes: null,
+            tags: [],
+            registered_on: null,
+            status: 'active',
+          },
         ],
         total: 1,
         page: 1,
@@ -428,6 +440,7 @@ for (const [name, createFixture] of [
         [{ pageSize: '0' }, 'pageSize'],
         [{ pageSize: '101' }, 'pageSize'],
         [{ q: 'x'.repeat(101) }, 'q'],
+        [{ tag: 'x'.repeat(21) }, 'tag'],
       ]
 
       for (const [params, field] of cases) {
@@ -442,6 +455,366 @@ for (const [name, createFixture] of [
         expect(body.details.length).toBeGreaterThan(0)
         expect(body.details[0]?.path).toBe(field)
       }
+    })
+
+    it('creates domains with normalized tags and defaults tags to an empty list', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      const tagged = await post(
+        app,
+        '/api/domains',
+        {
+          name: 'tagged.example',
+          expires_on: addDays(today, 60),
+          tags: ['  主站 ', 'BETA', 'Beta', '待 出 售'],
+        },
+        cookie,
+      )
+      expect(tagged.status).toBe(201)
+      // 去首尾空格、英文转小写、去重并保持首次出现顺序；非 ASCII 大小写原样保留。
+      expect(((await tagged.json()) as { tags: string[] }).tags).toEqual([
+        '主站',
+        'beta',
+        '待 出 售',
+      ])
+
+      // 不带 tags 创建得到空列表。
+      const plain = await createDomain(app, cookie, 'plain.example', addDays(today, 60))
+      expect(plain).toMatchObject({ name: 'plain.example' })
+      const fetched = await send(app, `/api/domains/${plain.id}`, {}, cookie)
+      expect(((await fetched.json()) as { tags: string[] }).tags).toEqual([])
+    })
+
+    it('rejects invalid tags with 400 and details pointing at tags', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      const cases: unknown[] = [
+        { name: 'empty.example', expires_on: '2030-01-01', tags: ['   '] },
+        { name: 'long.example', expires_on: '2030-01-01', tags: ['x'.repeat(21)] },
+        {
+          name: 'many.example',
+          expires_on: '2030-01-01',
+          tags: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k'],
+        },
+        { name: 'non-array.example', expires_on: '2030-01-01', tags: 'main' },
+        { name: 'non-string.example', expires_on: '2030-01-01', tags: [1] },
+      ]
+      for (const body of cases) {
+        const response = await post(app, '/api/domains', body, cookie)
+        expect(response.status).toBe(400)
+        const result = (await response.json()) as {
+          error: string
+          details: { path: string; message: string }[]
+        }
+        expect(result.error).toBe('invalid_input')
+        expect(result.details.length).toBeGreaterThan(0)
+        expect(result.details[0]?.path).toBe('tags')
+      }
+
+      // 重复项规范化去重后不超过 10 个时接受。
+      const deduped = await post(
+        app,
+        '/api/domains',
+        {
+          name: 'dedup.example',
+          expires_on: '2030-01-01',
+          tags: ['a', 'A', 'b', 'B', 'c', 'C', 'd', 'D', 'e', 'E', 'f', 'F', 'g', 'G'],
+        },
+        cookie,
+      )
+      expect(deduped.status).toBe(201)
+      expect(((await deduped.json()) as { tags: string[] }).tags).toEqual([
+        'a',
+        'b',
+        'c',
+        'd',
+        'e',
+        'f',
+        'g',
+      ])
+    })
+
+    it('patches tags: absent keeps, empty clears, a new list replaces', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      await post(
+        app,
+        '/api/domains',
+        { name: 'tags.example', expires_on: addDays(today, 60), tags: ['alpha', 'beta'] },
+        cookie,
+      )
+
+      // a. 不带 tags：保持不变。
+      const keep = await send(
+        app,
+        '/api/domains/1',
+        { method: 'PATCH', body: { notes: 'untouched' } },
+        cookie,
+      )
+      expect(keep.status).toBe(200)
+      expect(((await keep.json()) as { tags: string[] }).tags).toEqual(['alpha', 'beta'])
+
+      // b. tags: [] 清空。
+      const clear = await send(
+        app,
+        '/api/domains/1',
+        { method: 'PATCH', body: { tags: [] } },
+        cookie,
+      )
+      expect(clear.status).toBe(200)
+      expect(((await clear.json()) as { tags: string[] }).tags).toEqual([])
+
+      // c. 替换成新集合（含规范化）。
+      const replace = await send(
+        app,
+        '/api/domains/1',
+        { method: 'PATCH', body: { tags: ['Gamma', '  delta  ', 'gamma'] } },
+        cookie,
+      )
+      expect(replace.status).toBe(200)
+      expect(((await replace.json()) as { tags: string[] }).tags).toEqual(['gamma', 'delta'])
+
+      // 空请求体仍然拒绝（至少提供一个字段）。
+      const empty = await send(app, '/api/domains/1', { method: 'PATCH', body: {} }, cookie)
+      expect(empty.status).toBe(400)
+
+      // d. 按 ID 查询与列表都反映最终状态。
+      const fetched = await send(app, '/api/domains/1', {}, cookie)
+      expect(((await fetched.json()) as { tags: string[] }).tags).toEqual(['gamma', 'delta'])
+      const listed = await listDomains(app, cookie, { tag: 'delta' })
+      expect(listed.total).toBe(1)
+      expect(listed.domains[0]?.tags).toEqual(['gamma', 'delta'])
+    })
+
+    it('filters the list by tag and keeps the filtered total', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      await post(
+        app,
+        '/api/domains',
+        { name: 'one.example', expires_on: addDays(today, -1), tags: ['Alpha', 'news'] },
+        cookie,
+      )
+      await post(
+        app,
+        '/api/domains',
+        { name: 'two.example', expires_on: addDays(today, 60), tags: ['alpha'] },
+        cookie,
+      )
+      await post(
+        app,
+        '/api/domains',
+        { name: 'three.example', expires_on: addDays(today, 60), tags: ['news'] },
+        cookie,
+      )
+      await createDomain(app, cookie, 'four.example', addDays(today, 60))
+      await post(
+        app,
+        '/api/domains',
+        { name: 'five.example', expires_on: addDays(today, 60), tags: ['betamax'] },
+        cookie,
+      )
+
+      const names = (list: DomainListDto) => list.domains.map((domain) => domain.name)
+
+      // 精确匹配且不区分大小写（规范化后等值比较）；betamax 不算 alpha 的前缀匹配。
+      expect(names(await listDomains(app, cookie, { tag: 'ALPHA' }))).toEqual([
+        'one.example',
+        'two.example',
+      ])
+      expect(await listDomains(app, cookie, { tag: 'alpha' }).then((list) => list.total)).toBe(2)
+
+      // 与状态筛选组合：total 为筛选后的数量。
+      const active = await listDomains(app, cookie, { tag: 'alpha', status: 'active' })
+      expect(active.total).toBe(1)
+      expect(names(active)).toEqual(['two.example'])
+
+      // 与搜索组合。
+      const searched = await listDomains(app, cookie, { tag: 'news', q: 'three' })
+      expect(searched.total).toBe(1)
+      expect(names(searched)).toEqual(['three.example'])
+
+      // 与排序、分页组合。
+      const paged = await listDomains(app, cookie, {
+        tag: 'news',
+        order: 'desc',
+        pageSize: 1,
+        page: 2,
+      })
+      expect(paged).toMatchObject({ total: 2, page: 2, pageSize: 1 })
+      expect(names(paged)).toEqual(['one.example'])
+
+      // 不存在的标签：200 与空列表（自由文本不算非法参数）。
+      const missing = await listDomains(app, cookie, { tag: 'missing' })
+      expect(missing.total).toBe(0)
+      expect(missing.domains).toEqual([])
+
+      // 纯空白等同于未提供。
+      const whitespace = await listDomains(app, cookie, { tag: '   ' })
+      expect(whitespace.total).toBe(5)
+    })
+
+    it('lists tag counts through /api/tags and guards the route', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      // 未登录先于任何业务逻辑。
+      const unauthorized = await send(app, '/api/tags')
+      expect(unauthorized.status).toBe(401)
+      expect(await unauthorized.json()).toEqual({ error: 'unauthorized' })
+
+      await post(
+        app,
+        '/api/domains',
+        { name: 'a.example', expires_on: addDays(today, 60), tags: ['beta', 'alpha'] },
+        cookie,
+      )
+      await post(
+        app,
+        '/api/domains',
+        { name: 'b.example', expires_on: addDays(today, 60), tags: ['alpha'] },
+        cookie,
+      )
+      await post(
+        app,
+        '/api/domains',
+        { name: 'c.example', expires_on: addDays(today, 60), tags: [] },
+        cookie,
+      )
+      await createDomain(app, cookie, 'd.example', addDays(today, 60))
+
+      // 按名称排序；没有标签的域名不计入。
+      const listed = await send(app, '/api/tags', {}, cookie)
+      expect(listed.status).toBe(200)
+      expect(await listed.json()).toEqual({
+        tags: [
+          { name: 'alpha', count: 2 },
+          { name: 'beta', count: 1 },
+        ],
+      })
+
+      // 修改标签后计数随之变化。
+      const retagged = await send(
+        app,
+        '/api/domains/2',
+        { method: 'PATCH', body: { tags: ['gamma'] } },
+        cookie,
+      )
+      expect(retagged.status).toBe(200)
+      const afterPatch = await send(app, '/api/tags', {}, cookie)
+      expect(await afterPatch.json()).toEqual({
+        tags: [
+          { name: 'alpha', count: 1 },
+          { name: 'beta', count: 1 },
+          { name: 'gamma', count: 1 },
+        ],
+      })
+
+      // 删除域名后计数随之变化。
+      const removed = await send(app, '/api/domains/1', { method: 'DELETE' }, cookie)
+      expect(removed.status).toBe(204)
+      const afterDelete = await send(app, '/api/tags', {}, cookie)
+      expect(await afterDelete.json()).toEqual({ tags: [{ name: 'gamma', count: 1 }] })
+    })
+
+    it('stores registered_on with create and patch semantics identical to notes', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      // 新建带注册日期；响应与按 ID 查询都返回该字段。
+      const dated = await post(
+        app,
+        '/api/domains',
+        { name: 'dated.example', expires_on: '2030-01-01', registered_on: '2020-05-01' },
+        cookie,
+      )
+      expect(dated.status).toBe(201)
+      expect(((await dated.json()) as { registered_on: string | null }).registered_on).toBe(
+        '2020-05-01',
+      )
+
+      // 新建不带或显式 null 都保存为 null。
+      const plain = await createDomain(app, cookie, 'plain.example', '2030-01-01')
+      const plainFetched = await send(app, `/api/domains/${plain.id}`, {}, cookie)
+      expect(
+        ((await plainFetched.json()) as { registered_on: string | null }).registered_on,
+      ).toBeNull()
+      const explicitNull = await post(
+        app,
+        '/api/domains',
+        { name: 'null-dated.example', expires_on: '2030-01-01', registered_on: null },
+        cookie,
+      )
+      expect(explicitNull.status).toBe(201)
+      expect(
+        ((await explicitNull.json()) as { registered_on: string | null }).registered_on,
+      ).toBeNull()
+
+      // 格式错误与不存在的日期都返回 400，details[].path 指向 registered_on。
+      const invalidCases = ['2020/05/01', '2026-02-30']
+      for (const registeredOn of invalidCases) {
+        const invalid = await post(
+          app,
+          '/api/domains',
+          { name: 'invalid.example', expires_on: '2030-01-01', registered_on: registeredOn },
+          cookie,
+        )
+        expect(invalid.status).toBe(400)
+        const body = (await invalid.json()) as {
+          error: string
+          details: { path: string; message: string }[]
+        }
+        expect(body.error).toBe('invalid_input')
+        expect(body.details[0]?.path).toBe('registered_on')
+      }
+
+      // 编辑：不带保持不变，null 清空，新值生效；按 ID 查询与列表都反映。
+      const kept = await send(
+        app,
+        '/api/domains/1',
+        { method: 'PATCH', body: { notes: 'keep date' } },
+        cookie,
+      )
+      expect(kept.status).toBe(200)
+      expect(((await kept.json()) as { registered_on: string | null }).registered_on).toBe(
+        '2020-05-01',
+      )
+
+      const cleared = await send(
+        app,
+        '/api/domains/1',
+        { method: 'PATCH', body: { registered_on: null } },
+        cookie,
+      )
+      expect(cleared.status).toBe(200)
+      expect(((await cleared.json()) as { registered_on: string | null }).registered_on).toBeNull()
+
+      const replaced = await send(
+        app,
+        '/api/domains/1',
+        { method: 'PATCH', body: { registered_on: '2021-12-31' } },
+        cookie,
+      )
+      expect(replaced.status).toBe(200)
+      expect(((await replaced.json()) as { registered_on: string | null }).registered_on).toBe(
+        '2021-12-31',
+      )
+
+      const listed = await listDomains(app, cookie, {})
+      expect(listed.total).toBe(3)
+      expect(listed.domains.find((domain) => domain.name === 'dated.example')?.registered_on).toBe(
+        '2021-12-31',
+      )
     })
   })
 }

@@ -9,6 +9,7 @@ import {
   todayUtc,
   type DomainDto,
   type DomainListDto,
+  type DomainTagsDto,
 } from '@loom/contracts/domains'
 
 export interface DomainIssues {
@@ -45,11 +46,12 @@ export function createDomainService(db: Database) {
       if (!parsed.success)
         return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
 
-      const { status, q, sort, order, page, pageSize } = parsed.data
+      const { status, q, tag, sort, order, page, pageSize } = parsed.data
       const today = todayUtc()
       const { domains: rows, total } = await repo.listPage({
         status,
         search: q,
+        tag,
         sort,
         order,
         today,
@@ -78,13 +80,17 @@ export function createDomainService(db: Database) {
       return { ok: true, value: toDomainDto(row) }
     },
 
-    /** 新建域名：先整体校验，再查重，最后写入。 */
+    /** 新建域名：先整体校验，再查重，最后写入；未提供 tags 时按空列表保存。 */
     async create(body: unknown): Promise<DomainServiceResult<DomainDto>> {
       const parsed = domainCreateSchema.safeParse(body)
       if (!parsed.success)
         return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
       if (await repo.findByName(parsed.data.name)) return { ok: false, error: 'duplicate_name' }
-      const created = await repo.create(parsed.data)
+      const created = await repo.create({
+        ...parsed.data,
+        tags: parsed.data.tags ?? [],
+        registered_on: parsed.data.registered_on ?? null,
+      })
       return { ok: true, value: toDomainDto(created) }
     },
 
@@ -102,12 +108,19 @@ export function createDomainService(db: Database) {
         expires_on: parsed.data.expires_on ?? existing.expires_on,
         // null 表示清空备注，undefined 表示请求未带该字段而沿用原值，两者不可混淆。
         notes: parsed.data.notes === undefined ? existing.notes : parsed.data.notes,
+        // 同样以 undefined 区分「未提供」与「显式清空」（tags: []）。
+        tags: parsed.data.tags === undefined ? existing.tags : parsed.data.tags,
+        // registered_on 与备注同一约定：undefined 不改，null 清空。
+        registered_on:
+          parsed.data.registered_on === undefined
+            ? existing.registered_on
+            : parsed.data.registered_on,
       }
       if (merged.name !== existing.name) {
         const conflict = await repo.findByName(merged.name)
         if (conflict && conflict.id !== id) return { ok: false, error: 'duplicate_name' }
       }
-      await repo.update(id, merged.name, merged.expires_on, merged.notes)
+      await repo.update(id, merged)
       return { ok: true, value: toDomainDto({ ...existing, ...merged }) }
     },
 
@@ -118,6 +131,11 @@ export function createDomainService(db: Database) {
       if (!(await repo.get(id))) return { ok: false, error: 'not_found' }
       await repo.delete(id)
       return { ok: true, value: undefined }
+    },
+
+    /** 全部标签及使用数量；按名称排序，供筛选界面展示。 */
+    async listTags(): Promise<DomainServiceResult<DomainTagsDto>> {
+      return { ok: true, value: { tags: await repo.tagCounts() } }
     },
   }
 }

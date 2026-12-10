@@ -15,6 +15,7 @@ export function createDomainRoutes(db: Database, requireAuth: MiddlewareHandler)
   // 守卫与被保护路由同居一处；新增业务路径自动纳入保护。
   routes.use('/api/domains', requireAuth)
   routes.use('/api/domains/*', requireAuth)
+  routes.use('/api/tags', requireAuth)
   const service = createDomainService(db)
 
   const failure = (result: {
@@ -54,6 +55,12 @@ export function createDomainRoutes(db: Database, requireAuth: MiddlewareHandler)
   routes.delete('/api/domains/:id', async (c) => {
     const result = await service.remove(c.req.param('id'))
     return result.ok ? c.body(null, 204) : failure(result)
+  })
+
+  // 标签列表：全库标签计数，按名称排序。
+  routes.get('/api/tags', async (c) => {
+    const result = await service.listTags()
+    return result.ok ? c.json(result.value) : failure(result)
   })
 
   return routes
