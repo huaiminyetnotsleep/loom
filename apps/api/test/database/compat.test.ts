@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { domains } from '@loom/database/domains'
 import {
   applyFixtureMigrations,
@@ -16,6 +16,52 @@ for (const [name, createFixture] of [
     afterEach(async () => {
       await fixture?.close()
       fixture = undefined
+    })
+
+    it('reads filtered pages and totals with one database call, including beyond the last page', async () => {
+      const current = await createFixture()
+      fixture = current
+      await applyFixtureMigrations(current.db)
+      const repo = domains(current.db)
+      for (const [domainName, tags] of [
+        ['b.example', ['work']],
+        ['a.example', ['work']],
+        ['c.example', ['other']],
+      ] as const) {
+        await repo.create({
+          name: domainName,
+          expires_on: '2030-01-01',
+          notes: null,
+          tags: [...tags],
+          registered_on: null,
+        })
+      }
+      const all = vi.spyOn(current.db, 'all')
+      const filters = {
+        status: 'active' as const,
+        search: 'example',
+        tag: 'work',
+        sort: 'name' as const,
+        order: 'desc' as const,
+        today: '2029-01-01',
+        expiringCutoff: '2029-01-31',
+        offset: 0,
+        limit: 1,
+      }
+      const first = await repo.listPage(filters)
+      expect(first.total).toBe(2)
+      expect(first.domains.map((domain) => domain.name)).toEqual(['b.example'])
+      expect(all).toHaveBeenCalledTimes(1)
+
+      all.mockClear()
+      const beyond = await repo.listPage({ ...filters, offset: 2 })
+      expect(beyond).toEqual({ domains: [], total: 2 })
+      expect(all).toHaveBeenCalledTimes(1)
+
+      all.mockClear()
+      const noMatches = await repo.listPage({ ...filters, tag: 'missing' })
+      expect(noMatches).toEqual({ domains: [], total: 0 })
+      expect(all).toHaveBeenCalledTimes(1)
     })
 
     it('enforces database-level domain constraints', async () => {

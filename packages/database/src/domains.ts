@@ -121,7 +121,7 @@ export function domains(db: Database) {
       return rows[0]?.n ?? 0
     },
     /**
-     * 筛选后的分页列表与总数。count 和列表共用同一套 WHERE 与参数；
+     * 筛选后的分页列表与总数在同一条语句中读取，确保快照一致；
      * 排序字段经白名单映射，末尾追加 id ASC 保证分页稳定。
      */
     async listPage(filters: DomainListFilters) {
@@ -155,15 +155,30 @@ export function domains(db: Database) {
       const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : ''
       const orderBy = `${SORT_COLUMNS[filters.sort]} ${SORT_DIRECTIONS[filters.order]}, id ASC`
 
-      const counted = await db.all<{ n: number }>(
-        `SELECT COUNT(*) AS n FROM domains${where}`,
-        parameters,
-      )
-      const rows = await db.all<DomainRaw>(
-        `SELECT * FROM domains${where} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+      const rows = await db.all<Omit<DomainRaw, 'id'> & { id: number | null; total: number }>(
+        `WITH filtered AS (SELECT * FROM domains${where}),
+          page AS (SELECT * FROM filtered ORDER BY ${orderBy} LIMIT ? OFFSET ?)
+        SELECT page.*, counts.total FROM (SELECT COUNT(*) AS total FROM filtered) AS counts
+        LEFT JOIN page ON 1 = 1 ORDER BY ${orderBy}`,
         [...parameters, filters.limit, filters.offset],
       )
-      return { domains: rows.map(toDomain), total: counted[0]?.n ?? 0 }
+      return {
+        domains: rows.flatMap((row) =>
+          row.id === null
+            ? []
+            : [
+                toDomain({
+                  id: row.id,
+                  name: row.name,
+                  expires_on: row.expires_on,
+                  notes: row.notes,
+                  tags: row.tags,
+                  registered_on: row.registered_on,
+                }),
+              ],
+        ),
+        total: rows[0]?.total ?? 0,
+      }
     },
     /** 全部标签及使用它们的域名数量；空数组不产生行，按名称排序。 */
     async tagCounts() {

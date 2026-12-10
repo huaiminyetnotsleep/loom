@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { DomainRow } from '@/api'
-import { domainsQueryKey, removeDomain } from '@/api'
+import { domainsQueryKey, removeDomain, tagsQueryKey } from '@/api'
 import { API_ERROR_TEXT, describeApiError } from '@/lib/api-errors'
 import {
   AlertDialog,
@@ -45,7 +45,10 @@ export function DomainDeleteDialog({
     mutationFn: async (id: number) => {
       await removeDomain(id)
       // 列表刷新完成后再关闭对话框，焦点才能稳定退回工具栏的新建按钮。
-      await queryClient.invalidateQueries({ queryKey: domainsQueryKey })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: domainsQueryKey }),
+        queryClient.invalidateQueries({ queryKey: tagsQueryKey }),
+      ])
     },
     onSuccess: () => {
       onOpenChange(false)

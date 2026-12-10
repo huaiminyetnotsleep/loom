@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createDomain, domainsQueryKey, listTags, tagsQueryKey, updateDomain } from '@/api'
-import { X } from 'lucide-react'
-import { addTag, splitTagInput } from './domain-form'
+import { addTag } from './domain-form'
+import { DomainTagInput } from './DomainTagInput'
 import type { DomainRow } from '@/api'
 import { API_ERROR_TEXT, describeApiError } from '@/lib/api-errors'
 import { Button } from '@/components/ui/button'
@@ -48,7 +48,6 @@ export function DomainFormDialog({
   })
   const [message, setMessage] = useState<string | null>(null)
   const [tagMessage, setTagMessage] = useState<string | null>(null)
-  const [composing, setComposing] = useState(false)
   const tagInputRef = useRef<HTMLInputElement>(null)
   const tagsQuery = useQuery({ queryKey: tagsQueryKey, queryFn: listTags, enabled: open })
 
@@ -85,17 +84,6 @@ export function DomainFormDialog({
       setMessage(describeApiError(error, API_ERROR_TEXT, '保存失败'))
     },
   })
-
-  const confirmTag = (value: string) => {
-    const result = addTag(values.tags, value)
-    if (result.error) {
-      setTagMessage(result.error)
-      return false
-    }
-    setValues((prev) => ({ ...prev, tags: result.tags, tagInput: '' }))
-    setTagMessage(null)
-    return true
-  }
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
@@ -160,113 +148,19 @@ export function DomainFormDialog({
               required
             />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="domain-form-tags">标签</Label>
-            <div className="flex min-h-10 flex-wrap items-center gap-1.5 rounded-md border border-input bg-transparent px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring/50">
-              {values.tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="inline-flex max-w-full items-center gap-1 rounded-md bg-secondary px-2 py-1 text-xs text-secondary-foreground"
-                >
-                  <span className="break-all">{tag}</span>
-                  <button
-                    type="button"
-                    className="rounded-sm text-muted-foreground hover:text-foreground"
-                    aria-label={`移除标签 ${tag}`}
-                    onClick={() =>
-                      setValues((prev) => ({
-                        ...prev,
-                        tags: prev.tags.filter((item) => item !== tag),
-                      }))
-                    }
-                  >
-                    <X aria-hidden="true" className="size-3.5" />
-                  </button>
-                </span>
-              ))}
-              <Input
-                ref={tagInputRef}
-                id="domain-form-tags"
-                value={values.tagInput}
-                maxLength={80}
-                className="h-7 min-w-24 flex-1 border-0 px-1 shadow-none focus-visible:ring-0"
-                placeholder={values.tags.length ? '添加标签…' : '输入标签，回车确认'}
-                aria-describedby="domain-tags-help domain-tags-error"
-                aria-autocomplete="list"
-                onCompositionStart={() => setComposing(true)}
-                onCompositionEnd={() => setComposing(false)}
-                onChange={(event) => {
-                  const { confirmed, remainder } = splitTagInput(event.target.value)
-                  if (confirmed.length) {
-                    let tags = values.tags
-                    for (const tag of confirmed) {
-                      const result = addTag(tags, tag)
-                      if (result.error) {
-                        setTagMessage(result.error)
-                        setValues((prev) => ({ ...prev, tagInput: event.target.value }))
-                        return
-                      }
-                      tags = result.tags
-                    }
-                    setValues((prev) => ({ ...prev, tags, tagInput: remainder }))
-                    setTagMessage(null)
-                  } else {
-                    setValues((prev) => ({ ...prev, tagInput: event.target.value }))
-                  }
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !composing && !event.nativeEvent.isComposing) {
-                    event.preventDefault()
-                    if (values.tagInput.trim()) confirmTag(values.tagInput)
-                  } else if (event.key === 'Backspace' && !values.tagInput && values.tags.length) {
-                    setValues((prev) => ({ ...prev, tags: prev.tags.slice(0, -1) }))
-                  }
-                }}
-              />
-            </div>
-            <p id="domain-tags-help" className="text-xs text-muted-foreground">
-              最多 10 个标签，每个最多 20 个字符。输入逗号或回车确认。
-            </p>
-            {tagMessage && (
-              <p id="domain-tags-error" role="alert" className="text-sm text-destructive">
-                {tagMessage}
-              </p>
-            )}
-            {tagsQuery.isError ? (
-              <div className="flex items-center gap-2 text-xs text-destructive" role="alert">
-                <span>已有标签加载失败。</span>
-                <Button
-                  type="button"
-                  variant="link"
-                  size="sm"
-                  className="h-auto p-0"
-                  onClick={() => void tagsQuery.refetch()}
-                >
-                  重试
-                </Button>
-              </div>
-            ) : tagsQuery.data?.tags.length ? (
-              <div className="flex flex-wrap gap-1.5" aria-label="已有标签建议">
-                {tagsQuery.data.tags
-                  .filter(
-                    ({ name }) =>
-                      name.includes(values.tagInput.trim().toLowerCase()) &&
-                      !values.tags.includes(name),
-                  )
-                  .slice(0, 8)
-                  .map(({ name }) => (
-                    <button
-                      key={name}
-                      type="button"
-                      className="rounded-md border px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-                      onClick={() => confirmTag(name)}
-                    >
-                      {name}
-                    </button>
-                  ))}
-              </div>
-            ) : null}
-          </div>
+          <DomainTagInput
+            tags={values.tags}
+            tagInput={values.tagInput}
+            error={tagMessage}
+            inputRef={tagInputRef}
+            suggestions={tagsQuery.data?.tags}
+            queryError={tagsQuery.isError}
+            onRetry={() => void tagsQuery.refetch()}
+            onChange={(tags, tagInput) => setValues((prev) => ({ ...prev, tags, tagInput }))}
+            onTagsChange={(tags) => setValues((prev) => ({ ...prev, tags }))}
+            onTagInputChange={(tagInput) => setValues((prev) => ({ ...prev, tagInput }))}
+            onErrorChange={setTagMessage}
+          />
           <div className="space-y-1.5">
             <Label htmlFor="domain-form-notes">备注</Label>
             <Textarea

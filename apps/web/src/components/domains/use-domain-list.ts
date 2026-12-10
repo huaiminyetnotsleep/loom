@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useState } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { domainListQueryKey, listDomains } from '@/api'
 import type { DomainListOrder, DomainListSort } from '@loom/contracts/domains'
 import {
@@ -31,8 +31,6 @@ export function useDomainList() {
   const query = useQuery({
     queryKey: domainListQueryKey(params),
     queryFn: () => listDomains(params),
-    // 翻页时保留上一页数据，避免列表闪空或高度跳动。
-    placeholderData: keepPreviousData,
   })
 
   useEffect(() => {

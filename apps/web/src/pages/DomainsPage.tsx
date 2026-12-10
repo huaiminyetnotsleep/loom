@@ -8,6 +8,8 @@ import { DomainTable } from '@/components/domains/DomainTable'
 import { DomainToolbar } from '@/components/domains/DomainToolbar'
 import { DOMAINS_PAGE_SIZE, hasActiveFilters } from '@/components/domains/domain-list-query'
 import { useDomainList } from '@/components/domains/use-domain-list'
+import { focusFirstVisible } from '@/lib/focus'
+import { Button } from '@/components/ui/button'
 
 export default function DomainsPage() {
   const {
@@ -63,10 +65,8 @@ export default function DomainsPage() {
   // 状态驱动的对话框没有触发器，Radix 关闭后不会自动恢复焦点，这里手动恢复。
   const restoreFocus = (event: Event) => {
     event.preventDefault()
-    const opener = openerRef.current
-    // 跨断点后原操作按钮仍连接在 DOM，但会被 hidden 隐藏，不能把焦点送到不可见视图。
-    if (opener && opener.isConnected && opener.getClientRects().length > 0) opener.focus()
-    else createButtonRef.current?.focus()
+    // 跨断点后原操作按钮可能隐藏，退回新建按钮。
+    focusFirstVisible(openerRef.current, createButtonRef.current)
   }
 
   return (
@@ -87,7 +87,14 @@ export default function DomainsPage() {
       <p role="status" aria-live="polite" className="sr-only">
         {query.data ? `共 ${total} 条域名` : ''}
       </p>
-      {query.isPending || correctingPage ? (
+      {query.isError ? (
+        <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+          <span>域名列表加载失败。</span>
+          <Button type="button" variant="link" onClick={() => void query.refetch()}>
+            重试
+          </Button>
+        </div>
+      ) : query.isPending || correctingPage ? (
         <p className="text-muted-foreground">加载中…</p>
       ) : (
         <>

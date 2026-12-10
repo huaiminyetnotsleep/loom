@@ -1,9 +1,6 @@
-const DAY_MS = 24 * 60 * 60 * 1000
+import { todayUtc } from '@loom/contracts/domains'
 
-/** 返回当前 UTC 日期，格式 YYYY-MM-DD；与后端状态推导使用同一口径。 */
-export function todayUtc(): string {
-  return new Date().toISOString().slice(0, 10)
-}
+const DAY_MS = 24 * 60 * 60 * 1000
 
 /** 按 UTC 日历日期计算到期日相对今天的天数：负数表示已过期。 */
 export function daysUntilExpiry(expiresOn: string, today: string = todayUtc()): number {

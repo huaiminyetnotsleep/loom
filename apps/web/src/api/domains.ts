@@ -6,6 +6,7 @@ import type {
   DomainListOrder,
   DomainListSort,
   DomainStatus,
+  DomainTagsDto,
 } from '@loom/contracts/domains'
 
 export type DomainRow = DomainDto
@@ -23,14 +24,11 @@ export interface DomainListParams {
   tag?: string
 }
 
-export interface DomainTag {
-  name: string
-  count: number
-}
+export type DomainTag = DomainTagsDto['tags'][number]
 
 export const tagsQueryKey = ['tags'] as const
 
-export const listTags = () => request<{ tags: DomainTag[] }>('/api/tags')
+export const listTags = () => request<DomainTagsDto>('/api/tags')
 
 /** 域名列表的 React Query 缓存键前缀；增删改后用该前缀失效所有参数组合。 */
 export const domainsQueryKey = ['domains'] as const

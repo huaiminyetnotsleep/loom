@@ -23,18 +23,19 @@ const STATUS_OPTIONS: { value: DomainStatusFilter; label: string }[] = [
 ]
 
 interface SortOption {
-  value: string
   label: string
   sort: DomainListSort
   order: DomainListOrder
 }
 
+const sortOptionValue = ({ sort, order }: Pick<SortOption, 'sort' | 'order'>) => `${sort}:${order}`
+
 const SORT_OPTIONS: SortOption[] = [
-  { value: 'id:asc', label: '默认排序', sort: 'id', order: 'asc' },
-  { value: 'expires_on:asc', label: '到期日：近 → 远', sort: 'expires_on', order: 'asc' },
-  { value: 'expires_on:desc', label: '到期日：远 → 近', sort: 'expires_on', order: 'desc' },
-  { value: 'name:asc', label: '域名：A → Z', sort: 'name', order: 'asc' },
-  { value: 'name:desc', label: '域名：Z → A', sort: 'name', order: 'desc' },
+  { label: '默认排序', sort: 'id', order: 'asc' },
+  { label: '到期日：近 → 远', sort: 'expires_on', order: 'asc' },
+  { label: '到期日：远 → 近', sort: 'expires_on', order: 'desc' },
+  { label: '域名：A → Z', sort: 'name', order: 'asc' },
+  { label: '域名：Z → A', sort: 'name', order: 'desc' },
 ]
 
 export interface DomainToolbarProps {
@@ -66,7 +67,7 @@ export function DomainToolbar({
   onCreate,
   createButtonRef,
 }: DomainToolbarProps) {
-  const sortValue = `${sort}:${order}`
+  const sortValue = sortOptionValue({ sort, order })
   const tagsQuery = useQuery({ queryKey: tagsQueryKey, queryFn: listTags })
 
   return (
@@ -125,8 +126,8 @@ export function DomainToolbar({
       </Select>
 
       <Select
-        value={tag ?? 'all'}
-        onValueChange={(value) => onTagChange(value === 'all' ? null : value)}
+        value={tag === null ? 'all' : `tag:${tag}`}
+        onValueChange={(value) => onTagChange(value === 'all' ? null : value.slice(4))}
       >
         <SelectTrigger
           className="w-[calc(50%-0.25rem)] min-w-0 sm:w-40 [&>span]:truncate"
@@ -137,7 +138,7 @@ export function DomainToolbar({
         <SelectContent>
           <SelectItem value="all">全部标签</SelectItem>
           {tagsQuery.data?.tags.map(({ name }) => (
-            <SelectItem key={name} value={name}>
+            <SelectItem key={name} value={`tag:${name}`}>
               {name}
             </SelectItem>
           ))}
@@ -161,7 +162,7 @@ export function DomainToolbar({
       <Select
         value={sortValue}
         onValueChange={(value) => {
-          const option = SORT_OPTIONS.find((item) => item.value === value)
+          const option = SORT_OPTIONS.find((item) => sortOptionValue(item) === value)
           if (option) onSortChange(option.sort, option.order)
         }}
       >
@@ -170,7 +171,7 @@ export function DomainToolbar({
         </SelectTrigger>
         <SelectContent>
           {SORT_OPTIONS.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
+            <SelectItem key={sortOptionValue(option)} value={sortOptionValue(option)}>
               {option.label}
             </SelectItem>
           ))}
