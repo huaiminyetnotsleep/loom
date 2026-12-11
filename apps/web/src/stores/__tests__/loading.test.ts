@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { useLoadingStore } from './loading'
+import { useLoadingStore } from '../loading'
 
 describe('useLoadingStore', () => {
   beforeEach(() => {

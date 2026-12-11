@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
-import { LogoutButton } from './LogoutButton'
+import { LogoutButton } from '../LogoutButton'
 
 describe('LogoutButton', () => {
   it('renders an icon trigger with accessible label and tooltip hook without immediate logout text', () => {

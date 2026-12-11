@@ -6,7 +6,7 @@ import {
   normalizeDomainTags,
   splitTagInput,
   toDomainInput,
-} from './domain-form'
+} from '../domain-form'
 
 describe('tag input helpers', () => {
   it('normalizes ASCII case, trims, deduplicates, and preserves CJK', () => {

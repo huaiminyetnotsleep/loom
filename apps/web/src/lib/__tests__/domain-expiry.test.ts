@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { daysUntilExpiry, formatDomainDate, formatExpiryCountdown } from './domain-expiry'
+import { daysUntilExpiry, formatDomainDate, formatExpiryCountdown } from '../domain-expiry'
 
 describe('formatDomainDate', () => {
   it('formats ISO YYYY-MM-DD dates as YYYY/MM/DD', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { focusFirstVisible, type FocusCandidate } from './focus'
+import { focusFirstVisible, type FocusCandidate } from '../focus'
 
 function element({ connected = true, visible = true } = {}) {
   const focus = vi.fn()

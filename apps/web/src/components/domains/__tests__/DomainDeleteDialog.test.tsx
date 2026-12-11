@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { domainsQueryKey, tagsQueryKey } from '@/api'
-import { DomainDeleteDialog } from './DomainDeleteDialog'
+import { DomainDeleteDialog } from '../DomainDeleteDialog'
 
 const mocks = vi.hoisted(() => ({
   invalidate: vi.fn().mockResolvedValue(undefined),

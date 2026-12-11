@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { DomainRow } from '@/api'
 import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
-import { DomainTable } from './DomainTable'
+import { DomainTable } from '../DomainTable'
 
 const domain: DomainRow = {
   id: 1,

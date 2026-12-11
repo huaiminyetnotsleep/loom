@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DomainRow } from '@/api'
-import { initialDomainListState } from './domain-list-query'
+import { initialDomainListState } from '../domain-list-query'
 import {
   createSelection,
   pageSelectionState,
@@ -10,7 +10,7 @@ import {
   updateSelected,
   toggleDomain,
   togglePage,
-} from './domain-selection'
+} from '../domain-selection'
 
 // DomainListState 结构上包含 SelectionConditions 的五个字段，页码不参与比较。
 const conditions = initialDomainListState

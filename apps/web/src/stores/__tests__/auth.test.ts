@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { queryClient } from '../lib/query-client'
-import { useAuthStore } from './auth'
-import { request, setUnauthorizedHandler } from '../api/client'
+import { queryClient } from '../../lib/query-client'
+import { useAuthStore } from '../auth'
+import { request, setUnauthorizedHandler } from '../../api/client'
 
 beforeEach(() => {
   queryClient.clear()

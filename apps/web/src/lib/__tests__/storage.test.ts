@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readStoredValue, writeStoredValue } from './storage'
+import { readStoredValue, writeStoredValue } from '../storage'
 
 afterEach(() => {
   vi.unstubAllGlobals()

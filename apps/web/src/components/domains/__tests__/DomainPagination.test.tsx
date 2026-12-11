@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { DomainPagination } from './DomainPagination'
+import { DomainPagination } from '../DomainPagination'
 
 describe('DomainPagination', () => {
   it('reports the current range and disables previous on the first page', () => {

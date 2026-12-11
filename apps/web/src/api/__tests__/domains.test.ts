@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ApiError } from './client'
+import { ApiError } from '../client'
 import {
   buildDomainListSearchParams,
   domainListQueryKey,
   domainsQueryKey,
   removeDomains,
-} from './domains'
+} from '../domains'
 
 const mocks = vi.hoisted(() => ({ request: vi.fn() }))
 
-vi.mock('./client', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./client')>()),
+vi.mock('../client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../client')>()),
   request: mocks.request,
 }))
 

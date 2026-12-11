@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
-import { DomainToolbar } from './DomainToolbar'
+import { DomainToolbar } from '../DomainToolbar'
 
 function renderToolbar() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })

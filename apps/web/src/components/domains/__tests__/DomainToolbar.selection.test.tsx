@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import { tagsQueryKey } from '@/api'
-import { DomainToolbar } from './DomainToolbar'
+import { DomainToolbar } from '../DomainToolbar'
 
 const selects = vi.hoisted(() => ({
   values: [] as { value: string; onValueChange: (value: string) => void }[],

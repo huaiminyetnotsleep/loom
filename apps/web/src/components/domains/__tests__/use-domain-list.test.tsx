@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { useDomainList } from './use-domain-list'
+import { useDomainList } from '../use-domain-list'
 
 const mocks = vi.hoisted(() => ({ options: undefined as object | undefined }))
 vi.mock('@tanstack/react-query', () => ({

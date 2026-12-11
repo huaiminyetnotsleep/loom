@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { isDarkTheme, parseStoredTheme, THEME_STORAGE_KEY } from './theme'
+import { isDarkTheme, parseStoredTheme, THEME_STORAGE_KEY } from '../theme'
 
 describe('isDarkTheme', () => {
   it('跟随系统时取决于系统偏好', () => {
@@ -41,7 +41,7 @@ describe('index.html 防闪烁内联脚本', () => {
   // 内联脚本先于 JS 模块执行、无法 import 本模块，判断逻辑只能与 theme.ts 人工同步；
   // 这条测试让两处漂移在 pnpm test 时就暴露出来。
   const indexHtml = readFileSync(
-    fileURLToPath(new URL('../../../index.html', import.meta.url)),
+    fileURLToPath(new URL('../../../../index.html', import.meta.url)),
     'utf8',
   )
 

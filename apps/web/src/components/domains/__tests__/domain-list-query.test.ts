@@ -6,7 +6,7 @@ import {
   initialDomainListState,
   toDomainListParams,
   type DomainListState,
-} from './domain-list-query'
+} from '../domain-list-query'
 
 const onPage: DomainListState = {
   q: 'example',

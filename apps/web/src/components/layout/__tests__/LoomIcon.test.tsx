@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { LoomIcon } from './LoomIcon'
+import { LoomIcon } from '../LoomIcon'
 
 describe('LoomIcon', () => {
   it('renders an aria-hidden SVG brand mark with custom classes', () => {

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LoadingTask } from '@/stores/loading'
-import { GlobalLoading } from './GlobalLoading'
+import { GlobalLoading } from '../GlobalLoading'
 
 const mocks = vi.hoisted(() => ({
   loading: { tasks: [] as LoadingTask[] },

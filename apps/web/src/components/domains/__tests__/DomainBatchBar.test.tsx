@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { DomainBatchBar } from './DomainBatchBar'
+import { DomainBatchBar } from '../DomainBatchBar'
 
 describe('DomainBatchBar', () => {
   it('announces the selected count and offers delete and clear actions', () => {

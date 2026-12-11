@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isActive, navGroups } from './nav-links'
+import { isActive, navGroups } from '../nav-links'
 
 describe('isActive', () => {
   it('matches the root path exactly', () => {
