@@ -81,7 +81,7 @@ export function DomainFormDialog({
       return row
     },
     onSuccess: (row) => {
-      if (domain) {
+      if (editing) {
         notifyDomainUpdated(row.name)
         onUpdated?.(row)
       } else {

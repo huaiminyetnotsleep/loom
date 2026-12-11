@@ -8,14 +8,12 @@ import {
 
 const mocks = vi.hoisted(() => ({
   success: vi.fn(),
-  error: vi.fn(),
 }))
 
-vi.mock('sonner', () => ({ toast: { success: mocks.success, error: mocks.error } }))
+vi.mock('sonner', () => ({ toast: { success: mocks.success } }))
 
 beforeEach(() => {
   mocks.success.mockClear()
-  mocks.error.mockClear()
 })
 
 describe('domain toast messages', () => {
@@ -33,14 +31,5 @@ describe('domain toast messages', () => {
   it('reports how many domains a batch delete removed', () => {
     notifyDomainsBatchDeleted(2)
     expect(mocks.success).toHaveBeenCalledWith('已删除 2 个域名', { duration: 4000 })
-  })
-
-  it('never routes success messages through the error toast', () => {
-    notifyDomainCreated('example.com')
-    notifyDomainUpdated('example.com')
-    notifyDomainDeleted('example.com')
-    notifyDomainsBatchDeleted(3)
-
-    expect(mocks.error).not.toHaveBeenCalled()
   })
 })

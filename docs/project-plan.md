@@ -2,7 +2,7 @@
 
 ## 项目目标
 
-Loom 是自托管的域名管理工具，开发时参考了同级 `domains-manage` 项目的产品思路，使用一个代码仓库支持两种独立部署：
+Loom 是自托管的域名与站点管理工具，开发时参考了同级 `domains-manage` 项目的产品思路，使用一个代码仓库支持两种独立部署：
 
 - Cloudflare Workers + D1。
 - Docker + Node.js + 本地 SQLite，使用持久化 volume。
@@ -192,7 +192,7 @@ Loom/
 | `src/components/domains/__tests__/domain-selection.test.ts`         | 勾选增删、跨页保留、条件失效与表头三态的单元测试。                                                                                                                      |
 | `src/components/domains/domain-form.ts`                             | 表单值转请求体（备注去首尾空格、为空时传 null）与表单初始值计算（编辑取原值、新建可带模板）。                                                                           |
 | `src/components/domains/__tests__/domain-form.test.ts`              | 表单值转换与表单初始值的单元测试。                                                                                                                                      |
-| `src/components/domains/domain-toast.ts`                            | 域名新建、编辑、删除与批量删除成功的 toast 文案（成功提示停留 4 秒）。                                                                                                  |
+| `src/components/domains/domain-toast.ts`                            | 域名新建、编辑、删除与批量删除成功的 toast 文案。                                                                                                                       |
 | `src/components/domains/__tests__/domain-toast.test.ts`             | 域名成功提示的文案与时长单元测试。                                                                                                                                      |
 | `src/components/domains/StatusBadge.tsx`                            | 到期状态徽标（正常/即将到期/已过期）。                                                                                                                                  |
 | `src/components/shared/Pagination.tsx`                              | 列表分页通用组件：上一页/下一页、首尾页禁用与页范围播报；`<nav>` 的读屏名称由调用方传入；同时传入可选条数与回调时显示「每页 N 条」下拉（窄屏隐藏）。                    |
@@ -202,6 +202,8 @@ Loom/
 | `src/components/shared/NotesDialog.tsx`                             | 只读备注弹窗通用组件：标题、读屏描述与内容由调用方传入，保留换行、弹窗内滚动；关闭动画期间保留最后一次打开的内容。                                                      |
 | `src/components/shared/__tests__/NotesDialog.test.tsx`              | 备注弹窗标题、读屏描述与内容传递的组件测试。                                                                                                                            |
 | `src/components/shared/clamp-page.ts`                               | 页码边界纯函数：把页码限制在 1 到最后一页之间，空结果保留第 1 页。                                                                                                      |
+| `src/components/shared/app-toast.ts`                                | 应用级 toast 约定：成功提示停留 4 秒、失败提示停留 6 秒；域名与站点模块只负责拼文案。                                                                                   |
+| `src/components/shared/__tests__/app-toast.test.ts`                 | 应用级 toast 的 severity、时长与失败原因传递的单元测试。                                                                                                                |
 | `src/components/sites/site-list-query.ts`                           | 站点列表查询条件 reducer、每页条数状态（默认 50，可选 20/50/100）、筛选判断与请求参数转换。                                                                             |
 | `src/components/sites/__tests__/site-list-query.test.ts`            | 查询条件重置、每页条数切换、页码边界与参数转换的单元测试。                                                                                                              |
 | `src/components/sites/use-site-list.ts`                             | 站点列表查询状态：搜索防抖、条件变化重置页码、切换每页条数、保留上一页数据与总数回落。                                                                                  |
@@ -212,7 +214,7 @@ Loom/
 | `src/components/sites/__tests__/site-errors.test.ts`                | 错误码到文案映射与回退的单元测试。                                                                                                                                      |
 | `src/components/sites/site-form.ts`                                 | 表单值类型与初始值（编辑取原值）、字段校验（与后端契约共用长度常量与网址规则）与新建请求体转换（空可选字段传 null）。                                                   |
 | `src/components/sites/__tests__/site-form.test.ts`                  | 表单校验（localhost、内网 IP 与非法网址）、空值转 null 与初始值的单元测试。                                                                                             |
-| `src/components/sites/site-toast.ts`                                | 站点启用切换、新建、编辑、删除的 toast 文案（成功 4 秒、失败 6 秒）。                                                                                                   |
+| `src/components/sites/site-toast.ts`                                | 站点启用切换、新建、编辑、删除的 toast 文案。                                                                                                                           |
 | `src/components/sites/__tests__/site-toast.test.ts`                 | 站点成功与失败 toast 的文案与时长单元测试。                                                                                                                             |
 | `src/components/sites/SiteFormDialog.tsx`                           | 新建与编辑共用的弹窗表单：字段级校验与焦点管理、分类快捷按钮（打开时请求）、图标预览防抖（停止输入且网址合法才更新预览）。                                              |
 | `src/components/sites/__tests__/SiteFormDialog.test.tsx`            | 表单弹窗的标题、字段、分类快捷按钮与请求体的组件测试。                                                                                                                  |

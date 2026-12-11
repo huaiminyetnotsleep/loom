@@ -1,20 +1,17 @@
-import { toast } from 'sonner'
-
-/** 与站点一致：成功提示停留 4 秒。 */
-const SUCCESS_DURATION = 4000
+import { notifySuccess } from '@/components/shared/app-toast'
 
 export function notifyDomainCreated(name: string): void {
-  toast.success(`已新建域名「${name}」`, { duration: SUCCESS_DURATION })
+  notifySuccess(`已新建域名「${name}」`)
 }
 
 export function notifyDomainUpdated(name: string): void {
-  toast.success(`已保存「${name}」的修改`, { duration: SUCCESS_DURATION })
+  notifySuccess(`已保存「${name}」的修改`)
 }
 
 export function notifyDomainDeleted(name: string): void {
-  toast.success(`已删除「${name}」`, { duration: SUCCESS_DURATION })
+  notifySuccess(`已删除「${name}」`)
 }
 
 export function notifyDomainsBatchDeleted(count: number): void {
-  toast.success(`已删除 ${count} 个域名`, { duration: SUCCESS_DURATION })
+  notifySuccess(`已删除 ${count} 个域名`)
 }

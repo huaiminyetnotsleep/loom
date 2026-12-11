@@ -52,13 +52,4 @@ describe('site toast messages', () => {
     notifySiteDeleted('Cloudflare')
     expect(mocks.success).toHaveBeenCalledWith('已删除「Cloudflare」', { duration: 4000 })
   })
-
-  it('never routes success messages through the error toast', () => {
-    notifySiteToggled('V2EX', true)
-    notifySiteCreated('Cloudflare')
-    notifySiteUpdated('Cloudflare')
-    notifySiteDeleted('Cloudflare')
-
-    expect(mocks.error).not.toHaveBeenCalled()
-  })
 })
