@@ -8,8 +8,8 @@ export const API_ERROR_TEXT: Record<string, string> = {
   invalid_setup_token: '初始化令牌错误或未填写，请核对部署时设置的 LOOM_SETUP_TOKEN',
   setup_token_unconfigured: '服务端未配置初始化令牌，请在部署环境设置 LOOM_SETUP_TOKEN 后重启',
   origin_mismatch: '请求来源校验失败：请确认反向代理保留了 Host 和协议头',
-  duplicate_name: '该域名已存在',
-  invalid_input: '输入无效，请检查域名与日期格式',
+  // 通用兜底；域名、站点模块会用自己的文案覆盖。
+  invalid_input: '输入无效，请检查填写内容',
 }
 
 /** 将 ApiError 映射为用户可读文案；未命中映射表时回退到带错误码的前缀文案。 */

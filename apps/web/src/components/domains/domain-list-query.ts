@@ -1,15 +1,13 @@
 import type { DomainListOrder, DomainListSort, DomainStatus } from '@loom/contracts/domains'
 import type { DomainListParams } from '@/api'
 import { clampPage } from '@/components/shared/clamp-page'
-
-// 页码边界逻辑与其它列表共用；这里继续导出，域名模块的调用与测试不受影响。
-export { clampPage }
+import { LIST_PAGE_SIZE_OPTIONS, withPageSize } from '@/components/shared/list-pagination'
 
 /** 列表每页条数的默认值，与服务端默认值一致；不持久化，每次进入页面用它。 */
 export const DOMAINS_DEFAULT_PAGE_SIZE = 20
 
 /** 每页条数的可选项。 */
-export const DOMAINS_PAGE_SIZE_OPTIONS: readonly number[] = [20, 50, 100]
+export const DOMAINS_PAGE_SIZE_OPTIONS = LIST_PAGE_SIZE_OPTIONS
 
 /** 状态筛选值：`all` 表示不筛选。 */
 export type DomainStatusFilter = DomainStatus | 'all'
@@ -67,12 +65,8 @@ export function domainListReducer(
       const page = Math.max(1, action.page)
       return page === state.page ? state : { ...state, page }
     }
-    case 'pageSize': {
-      // 只有可选项之一且与当前值不同才更新；改变后回到第 1 页。
-      if (!DOMAINS_PAGE_SIZE_OPTIONS.includes(action.pageSize)) return state
-      if (action.pageSize === state.pageSize) return state
-      return { ...state, pageSize: action.pageSize, page: 1 }
-    }
+    case 'pageSize':
+      return withPageSize(state, action.pageSize)
     case 'resetFilters':
       return { ...state, q: '', status: 'all', tag: null, page: 1 }
     case 'clampPage': {

@@ -4,7 +4,7 @@ import { createDomain, domainsQueryKey, listTags, tagsQueryKey, updateDomain } f
 import { addTag } from './domain-form'
 import { DomainTagInput } from './DomainTagInput'
 import type { DomainRow } from '@/api'
-import { API_ERROR_TEXT, describeApiError } from '@/lib/api-errors'
+import { describeDomainError } from './domain-errors'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -84,7 +84,7 @@ export function DomainFormDialog({
       onOpenChange(false)
     },
     onError: (error: unknown) => {
-      setMessage(describeApiError(error, API_ERROR_TEXT, '保存失败'))
+      setMessage(describeDomainError(error, '保存失败'))
     },
   })
 

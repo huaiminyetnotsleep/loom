@@ -1,10 +1,8 @@
-import { Plus, Search, X } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { listSiteCategories, siteCategoriesQueryKey } from '@/api'
 import type { Ref } from 'react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -12,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { ListSearchInput } from '@/components/shared/ListSearchInput'
 import type { SiteActiveFilter } from './site-list-query'
 
 const ACTIVE_OPTIONS: { value: SiteActiveFilter; label: string }[] = [
@@ -19,6 +18,12 @@ const ACTIVE_OPTIONS: { value: SiteActiveFilter; label: string }[] = [
   { value: 'active', label: '启用' },
   { value: 'inactive', label: '已停用' },
 ]
+
+/** 分类下拉把「全部分类」与分类名区分开；分类名本身可能含任意字符。 */
+const CATEGORY_PREFIX = 'category:'
+
+const isSiteActiveFilter = (value: string): value is SiteActiveFilter =>
+  value === 'all' || value === 'active' || value === 'inactive'
 
 export interface SiteToolbarProps {
   searchInput: string
@@ -48,42 +53,30 @@ export function SiteToolbar({
     queryFn: listSiteCategories,
   })
 
+  const categories = categoriesQuery.data?.categories ?? []
+  // 当前筛选的分类可能已不在列表里（最后一个站点被改分类或删除）；补上以免触发器显示「全部分类」。
+  const categoryOptions =
+    category !== null && !categories.some((item) => item.name === category)
+      ? [...categories, { name: category, count: 0 }]
+      : categories
+
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2">
-      <div className="relative w-full min-w-0 sm:max-w-xs sm:flex-1">
-        <Search
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Label htmlFor="site-search" className="sr-only">
-          搜索站点名称、网址或备注
-        </Label>
-        <Input
-          id="site-search"
-          type="search"
-          value={searchInput}
-          maxLength={100}
-          placeholder="搜索站点名称、网址或备注"
-          className="h-9 pr-8 pl-8 sm:h-8"
-          onChange={(event) => onSearchChange(event.target.value)}
-        />
-        {searchInput && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-            aria-label="清除搜索"
-            onClick={() => onSearchChange('')}
-          >
-            <X aria-hidden="true" />
-          </Button>
-        )}
-      </div>
+      <ListSearchInput
+        id="site-search"
+        label="搜索站点名称、网址或备注"
+        placeholder="搜索站点名称、网址或备注"
+        value={searchInput}
+        onChange={onSearchChange}
+      />
 
       <Select
-        value={category === null ? 'all' : `category:${category}`}
-        onValueChange={(value) => onCategoryChange(value === 'all' ? null : value.slice(9))}
+        value={category === null ? 'all' : `${CATEGORY_PREFIX}${category}`}
+        onValueChange={(value) =>
+          onCategoryChange(
+            value.startsWith(CATEGORY_PREFIX) ? value.slice(CATEGORY_PREFIX.length) : null,
+          )
+        }
       >
         <SelectTrigger
           className="h-9 w-[calc(50%-0.25rem)] min-w-0 sm:h-8 sm:w-44 [&>span]:min-w-0 [&>span]:truncate"
@@ -93,8 +86,8 @@ export function SiteToolbar({
         </SelectTrigger>
         <SelectContent className="sm:max-w-80">
           <SelectItem value="all">全部分类</SelectItem>
-          {categoriesQuery.data?.categories.map(({ name, count }) => (
-            <SelectItem key={name} value={`category:${name}`} title={name}>
+          {categoryOptions.map(({ name, count }) => (
+            <SelectItem key={name} value={`${CATEGORY_PREFIX}${name}`} title={name}>
               <span className="flex w-full min-w-0 items-center justify-between gap-3">
                 <span className="min-w-0 truncate">{name}</span>
                 {/* 数量只出现在下拉列表里；触发器中的复制内容用该选择器隐藏。 */}
@@ -110,8 +103,7 @@ export function SiteToolbar({
       <Select
         value={active}
         onValueChange={(value) => {
-          const option = ACTIVE_OPTIONS.find((item) => item.value === value)
-          if (option) onActiveChange(option.value)
+          if (isSiteActiveFilter(value)) onActiveChange(value)
         }}
       >
         <SelectTrigger

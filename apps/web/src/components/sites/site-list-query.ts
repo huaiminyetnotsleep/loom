@@ -1,11 +1,12 @@
 import type { SiteListParams } from '@/api'
 import { clampPage } from '@/components/shared/clamp-page'
+import { LIST_PAGE_SIZE_OPTIONS, withPageSize } from '@/components/shared/list-pagination'
 
 /** 列表每页条数的默认值，与服务端默认值一致；不持久化，每次进入页面用它。 */
 export const SITES_DEFAULT_PAGE_SIZE = 50
 
 /** 每页条数的可选项。 */
-export const SITES_PAGE_SIZE_OPTIONS: readonly number[] = [20, 50, 100]
+export const SITES_PAGE_SIZE_OPTIONS = LIST_PAGE_SIZE_OPTIONS
 
 /** 启用筛选值：`all` 表示不筛选。 */
 export type SiteActiveFilter = 'all' | 'active' | 'inactive'
@@ -53,12 +54,8 @@ export function siteListReducer(state: SiteListState, action: SiteListAction): S
       const page = Math.max(1, action.page)
       return page === state.page ? state : { ...state, page }
     }
-    case 'pageSize': {
-      // 只有可选项之一且与当前值不同才更新；改变后回到第 1 页。
-      if (!SITES_PAGE_SIZE_OPTIONS.includes(action.pageSize)) return state
-      if (action.pageSize === state.pageSize) return state
-      return { ...state, pageSize: action.pageSize, page: 1 }
-    }
+    case 'pageSize':
+      return withPageSize(state, action.pageSize)
     case 'resetFilters':
       return { ...state, q: '', category: null, active: 'all', page: 1 }
     case 'clampPage': {

@@ -10,6 +10,7 @@ import {
 import type { SiteRow } from '@/api'
 import { SITE_NOTES_MAX_LENGTH } from '@loom/contracts/sites'
 import { cn } from '@/lib/utils'
+import { useDebouncedValue } from '@/lib/use-debounced-value'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -75,31 +76,13 @@ export function SiteFormDialog({
     enabled: open,
   })
 
-  // 预览用的地址只跟随「停下来」的输入：停止输入 500ms 后才更新，值清空立即更新
-  // （写法与 use-site-list 的搜索防抖一致）；名称不防抖、实时跟随。
-  // 否则逐字输入时每敲一个字符预览就可能对一个中间地址发图片请求。
-  const [debouncedUrl, setDebouncedUrl] = useState('')
-  const [debouncedIconUrl, setDebouncedIconUrl] = useState('')
-
-  useEffect(() => {
-    const url = values.url.trim()
-    if (url === '') {
-      setDebouncedUrl('')
-      return
-    }
-    const timer = setTimeout(() => setDebouncedUrl(url), SITE_PREVIEW_DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-  }, [values.url])
-
-  useEffect(() => {
-    const iconUrl = values.iconUrl.trim()
-    if (iconUrl === '') {
-      setDebouncedIconUrl('')
-      return
-    }
-    const timer = setTimeout(() => setDebouncedIconUrl(iconUrl), SITE_PREVIEW_DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-  }, [values.iconUrl])
+  // 预览用的地址只跟随「停下来」的输入：停止输入 500ms 后才更新，值清空立即更新；
+  // 名称不防抖、实时跟随。否则逐字输入时每敲一个字符预览就可能对一个中间地址发图片请求。
+  const [debouncedUrl, setDebouncedUrl] = useDebouncedValue(values.url, SITE_PREVIEW_DEBOUNCE_MS)
+  const [debouncedIconUrl, setDebouncedIconUrl] = useDebouncedValue(
+    values.iconUrl,
+    SITE_PREVIEW_DEBOUNCE_MS,
+  )
 
   // 每次打开时按目标站点重置：编辑取当前值，新建清空；同时清掉上次的校验与请求错误。
   useEffect(() => {
@@ -160,6 +143,13 @@ export function SiteFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         onCloseAutoFocus={onCloseAutoFocus}
+        // 保存中不允许 Esc 或点遮罩关闭：迟到的响应会落到下一次打开的表单上。
+        onEscapeKeyDown={(event) => {
+          if (mutation.isPending) event.preventDefault()
+        }}
+        onInteractOutside={(event) => {
+          if (mutation.isPending) event.preventDefault()
+        }}
         className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg md:max-w-xl"
       >
         <div className="shrink-0 border-b border-border/70 px-5 py-4">

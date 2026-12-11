@@ -1,5 +1,5 @@
 import type { DomainListOrder, DomainListSort, DomainStatus } from '@loom/contracts/domains'
-import { asciiLower, escapeLike } from './sql.js'
+import { asciiLower, escapeLike, paginatedSelectSql } from './sql.js'
 
 /**
  * 数据库层的最小共享 SQL 接口。Node SQLite 与 Cloudflare D1 的适配器都实现
@@ -69,8 +69,15 @@ function parseTags(raw: string): string[] {
   return parsed
 }
 
-/** 原始行转为领域对象：解析 tags JSON。 */
-const toDomain = (row: DomainRaw): Domain => ({ ...row, tags: parseTags(row.tags) })
+/** 原始行转为领域对象：解析 tags JSON。逐字段映射，避免分页列（total）混入 DTO。 */
+const toDomain = (row: DomainRaw): Domain => ({
+  id: row.id,
+  name: row.name,
+  expires_on: row.expires_on,
+  notes: row.notes,
+  tags: parseTags(row.tags),
+  registered_on: row.registered_on,
+})
 
 /** 域名表仓储。名称唯一性由数据库约束兜底，服务端还会先查后插返回 409。 */
 export function domains(db: Database) {
@@ -150,27 +157,14 @@ export function domains(db: Database) {
       const orderBy = `${SORT_COLUMNS[filters.sort]} ${SORT_DIRECTIONS[filters.order]}, id ASC`
 
       const rows = await db.all<Omit<DomainRaw, 'id'> & { id: number | null; total: number }>(
-        `WITH filtered AS (SELECT * FROM domains${where}),
-          page AS (SELECT * FROM filtered ORDER BY ${orderBy} LIMIT ? OFFSET ?)
-        SELECT page.*, counts.total FROM (SELECT COUNT(*) AS total FROM filtered) AS counts
-        LEFT JOIN page ON 1 = 1 ORDER BY ${orderBy}`,
+        paginatedSelectSql('domains', where, orderBy),
         [...parameters, filters.limit, filters.offset],
       )
+      const pageRows = rows.filter(
+        (row): row is Omit<DomainRaw, 'id'> & { id: number; total: number } => row.id !== null,
+      )
       return {
-        domains: rows.flatMap((row) =>
-          row.id === null
-            ? []
-            : [
-                toDomain({
-                  id: row.id,
-                  name: row.name,
-                  expires_on: row.expires_on,
-                  notes: row.notes,
-                  tags: row.tags,
-                  registered_on: row.registered_on,
-                }),
-              ],
-        ),
+        domains: pageRows.map((row) => toDomain(row)),
         total: rows[0]?.total ?? 0,
       }
     },

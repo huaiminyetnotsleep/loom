@@ -1,13 +1,11 @@
-import { useRef, useState } from 'react'
-import type { RefObject } from 'react'
+import type { MouseEvent, RefObject } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
 import type { SiteRow } from '@/api'
-import { cn } from '@/lib/utils'
-import { focusFirstVisible } from '@/lib/focus'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Switch } from '@/components/ui/switch'
 import { NotesDialog } from '@/components/shared/NotesDialog'
+import { useNotesDialog } from '@/components/shared/use-notes-dialog'
+import { SiteActiveSwitch } from './SiteActiveSwitch'
 import { SiteEmptyState } from './SiteEmptyState'
 import { SiteIcon } from './SiteIcon'
 
@@ -32,7 +30,7 @@ interface SiteCardProps {
   toggling: boolean
   onEdit: (site: SiteRow) => void
   onDelete: (site: SiteRow) => void
-  onOpenNotes: (event: React.MouseEvent<HTMLButtonElement>, site: SiteRow) => void
+  onOpenNotes: (event: MouseEvent<HTMLButtonElement>, site: SiteRow) => void
 }
 
 function SiteCard({
@@ -59,15 +57,11 @@ function SiteCard({
             </a>
           </div>
           {/* 与表格一致：进行中不用 disabled，避免焦点被甩到 body；靠 aria-disabled 与忽略重复触发拦住再次切换。 */}
-          <Switch
-            checked={site.is_active}
-            onCheckedChange={() => {
-              if (toggling) return
-              onToggleActive(site)
-            }}
-            aria-disabled={toggling || undefined}
-            className={cn('mt-1 shrink-0', toggling && 'opacity-50')}
-            aria-label={`启用 ${site.name}`}
+          <SiteActiveSwitch
+            site={site}
+            toggling={toggling}
+            onToggle={onToggleActive}
+            className="mt-1 shrink-0"
           />
         </div>
 
@@ -94,7 +88,9 @@ function SiteCard({
             onClick={(event) => onOpenNotes(event, site)}
             className="-mx-1.5 mt-2 block w-[calc(100%+0.75rem)] cursor-pointer rounded-md px-1.5 py-1 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
-            <p className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">{site.notes}</p>
+            <span className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">
+              {site.notes}
+            </span>
           </button>
         )}
       </div>
@@ -136,21 +132,12 @@ export function SiteCardList({
   onDelete,
   fallbackFocusRef,
 }: SiteCardListProps) {
-  const [notesSite, setNotesSite] = useState<SiteRow | null>(null)
-  // 备注弹窗没有 DialogTrigger，需要自己记录触发它的备注按钮。
-  const notesOpenerRef = useRef<HTMLButtonElement | null>(null)
-
-  const openNotes = (event: React.MouseEvent<HTMLButtonElement>, site: SiteRow) => {
-    notesOpenerRef.current = event.currentTarget
-    setNotesSite(site)
-  }
-
-  // 三种关闭方式（关闭按钮、Esc、遮罩）都会走到这里；原按钮已断开时退回稳定控件。
-  const restoreNotesFocus = (event: Event) => {
-    if (focusFirstVisible(notesOpenerRef.current, fallbackFocusRef?.current)) {
-      event.preventDefault()
-    }
-  }
+  const {
+    target: notesSite,
+    openNotes,
+    closeNotes,
+    restoreNotesFocus,
+  } = useNotesDialog<SiteRow>(fallbackFocusRef)
 
   if (sites.length === 0) {
     return (
@@ -179,7 +166,7 @@ export function SiteCardList({
       <NotesDialog
         open={notesSite !== null}
         onOpenChange={(next) => {
-          if (!next) setNotesSite(null)
+          if (!next) closeNotes()
         }}
         title={`备注 · ${notesSite?.name ?? ''}`}
         description="查看该站点的完整备注"

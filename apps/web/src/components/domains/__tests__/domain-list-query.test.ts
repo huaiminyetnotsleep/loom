@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { clampPage } from '@/components/shared/clamp-page'
 import {
-  clampPage,
   domainListReducer,
   hasActiveFilters,
   initialDomainListState,

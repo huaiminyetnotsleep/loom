@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { domainsQueryKey, removeDomains, tagsQueryKey } from '@/api'
 import type { SelectedDomain } from '@/components/domains/domain-selection'
-import { API_ERROR_TEXT, describeApiError } from '@/lib/api-errors'
+import { describeDomainError } from './domain-errors'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -67,7 +67,7 @@ export function DomainBatchDeleteDialog({
       setMessage(`已删除 ${deletedCount} 条，${failedItems.length} 条删除失败，可以重试。`)
     },
     onError: (error: unknown) => {
-      setMessage(describeApiError(error, API_ERROR_TEXT, '删除失败'))
+      setMessage(describeDomainError(error, '删除失败'))
     },
   })
 

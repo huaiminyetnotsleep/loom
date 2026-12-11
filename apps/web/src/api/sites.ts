@@ -1,4 +1,5 @@
 import { request } from './client'
+import { buildSearchParams } from './query'
 import type { SiteCategoriesDto, SiteDto, SiteInput, SiteListDto } from '@loom/contracts/sites'
 
 export type SiteRow = SiteDto
@@ -41,13 +42,13 @@ export const siteListQueryKey = (params: SiteListParams) => [...sitesQueryKey, p
 
 /** 构造列表查询串：跳过空值，搜索词与分类去首尾空格，启用筛选写成字符串布尔值。 */
 export function buildSiteListSearchParams(params: SiteListParams): URLSearchParams {
-  const search = new URLSearchParams()
-  if (params.q?.trim()) search.set('q', params.q.trim())
-  if (params.category?.trim()) search.set('category', params.category.trim())
-  if (params.active !== undefined) search.set('active', String(params.active))
-  if (params.page !== undefined) search.set('page', String(params.page))
-  if (params.pageSize !== undefined) search.set('pageSize', String(params.pageSize))
-  return search
+  return buildSearchParams({
+    q: params.q,
+    category: params.category,
+    active: params.active,
+    page: params.page,
+    pageSize: params.pageSize,
+  })
 }
 
 export const listSites = (params: SiteListParams = {}) => {

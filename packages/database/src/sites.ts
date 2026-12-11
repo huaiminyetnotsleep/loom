@@ -1,6 +1,6 @@
 import type { SiteRecord } from '@loom/contracts/sites'
 import type { Database, SqlValue } from './domains.js'
-import { asciiLower, escapeLike } from './sql.js'
+import { asciiLower, escapeLike, paginatedSelectSql } from './sql.js'
 
 /** 站点列表查询条件；搜索与筛选值由服务层按契约规范化后传入。 */
 export interface SiteListFilters {
@@ -17,8 +17,19 @@ export interface SiteListFilters {
 /** 数据库中的原始行：`is_active` 列是 0/1，在仓储边界转为布尔值。 */
 type SiteRaw = Omit<SiteRecord, 'is_active'> & { is_active: number }
 
-/** 原始行转为领域对象：0/1 转布尔。 */
-const toSite = (row: SiteRaw): SiteRecord => ({ ...row, is_active: row.is_active === 1 })
+/** 分页查询返回的行：超出最后一页时 id 为 NULL，用于携带 total。 */
+type SitePageRow = Omit<SiteRaw, 'id'> & { id: number | null; total: number }
+
+/** 原始行转为领域对象：0/1 转布尔。逐字段映射，避免分页列（total）混入 DTO。 */
+const toSite = (row: SiteRaw): SiteRecord => ({
+  id: row.id,
+  name: row.name,
+  url: row.url,
+  category: row.category,
+  icon_url: row.icon_url,
+  notes: row.notes,
+  is_active: row.is_active === 1,
+})
 
 /** 站点表仓储。名称唯一性由列上的 NOCASE 约束兜底，服务端还会先查后插返回 409。 */
 export function sites(db: Database) {
@@ -81,29 +92,14 @@ export function sites(db: Database) {
       const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : ''
       const orderBy = 'name ASC, id ASC'
 
-      const rows = await db.all<Omit<SiteRaw, 'id'> & { id: number | null; total: number }>(
-        `WITH filtered AS (SELECT * FROM sites${where}),
-          page AS (SELECT * FROM filtered ORDER BY ${orderBy} LIMIT ? OFFSET ?)
-        SELECT page.*, counts.total FROM (SELECT COUNT(*) AS total FROM filtered) AS counts
-        LEFT JOIN page ON 1 = 1 ORDER BY ${orderBy}`,
-        [...parameters, filters.limit, filters.offset],
-      )
+      const rows = await db.all<SitePageRow>(paginatedSelectSql('sites', where, orderBy), [
+        ...parameters,
+        filters.limit,
+        filters.offset,
+      ])
+      const pageRows = rows.filter((row): row is SitePageRow & { id: number } => row.id !== null)
       return {
-        sites: rows.flatMap((row) =>
-          row.id === null
-            ? []
-            : [
-                toSite({
-                  id: row.id,
-                  name: row.name,
-                  url: row.url,
-                  category: row.category,
-                  icon_url: row.icon_url,
-                  notes: row.notes,
-                  is_active: row.is_active,
-                }),
-              ],
-        ),
+        sites: pageRows.map((row) => toSite(row)),
         total: rows[0]?.total ?? 0,
       }
     },

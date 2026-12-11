@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { DomainRow } from '@/api'
 import { domainsQueryKey, removeDomain, tagsQueryKey } from '@/api'
-import { API_ERROR_TEXT, describeApiError } from '@/lib/api-errors'
+import { describeDomainError } from './domain-errors'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -58,7 +58,7 @@ export function DomainDeleteDialog({
       onOpenChange(false)
     },
     onError: (error: unknown) => {
-      setMessage(describeApiError(error, API_ERROR_TEXT, '删除失败'))
+      setMessage(describeDomainError(error, '删除失败'))
     },
   })
 

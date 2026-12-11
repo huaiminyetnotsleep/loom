@@ -1,11 +1,9 @@
-import { Plus, Search, X } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { listTags, tagsQueryKey } from '@/api'
 import type { Ref } from 'react'
 import type { DomainListOrder, DomainListSort } from '@loom/contracts/domains'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -13,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { ListSearchInput } from '@/components/shared/ListSearchInput'
 import type { DomainStatusFilter } from './domain-list-query'
 
 const STATUS_OPTIONS: { value: DomainStatusFilter; label: string }[] = [
@@ -72,36 +71,13 @@ export function DomainToolbar({
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2">
-      <div className="relative w-full min-w-0 sm:max-w-xs sm:flex-1">
-        <Search
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Label htmlFor="domain-search" className="sr-only">
-          搜索域名或备注
-        </Label>
-        <Input
-          id="domain-search"
-          type="search"
-          value={searchInput}
-          maxLength={100}
-          placeholder="搜索域名或备注"
-          className="h-9 pr-8 pl-8 sm:h-8"
-          onChange={(event) => onSearchChange(event.target.value)}
-        />
-        {searchInput && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-            aria-label="清除搜索"
-            onClick={() => onSearchChange('')}
-          >
-            <X aria-hidden="true" />
-          </Button>
-        )}
-      </div>
+      <ListSearchInput
+        id="domain-search"
+        label="搜索域名或备注"
+        placeholder="搜索域名或备注"
+        value={searchInput}
+        onChange={onSearchChange}
+      />
 
       <Select
         value={status}

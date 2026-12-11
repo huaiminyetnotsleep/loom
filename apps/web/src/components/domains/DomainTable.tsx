@@ -1,9 +1,7 @@
-import { useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { CopyPlus, Pencil, Trash2 } from 'lucide-react'
 import type { DomainRow } from '@/api'
 import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
-import { focusFirstVisible } from '@/lib/focus'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -20,6 +18,7 @@ import { pageSelectionState } from './domain-selection'
 import { DomainEmptyState } from './DomainEmptyState'
 import { StatusBadge } from './StatusBadge'
 import { NotesDialog } from '@/components/shared/NotesDialog'
+import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 
 const COUNTDOWN_DOT_STYLE: Record<DomainRow['status'], string> = {
   expired: 'bg-red-400',
@@ -62,23 +61,14 @@ export function DomainTable({
   onClearFilters,
   fallbackFocusRef,
 }: DomainTableProps) {
-  const [notesDomain, setNotesDomain] = useState<DomainRow | null>(null)
-  // 备注弹窗没有 DialogTrigger，需要自己记录触发它的备注按钮。
-  const notesOpenerRef = useRef<HTMLButtonElement | null>(null)
+  const {
+    target: notesDomain,
+    openNotes,
+    closeNotes,
+    restoreNotesFocus,
+  } = useNotesDialog<DomainRow>(fallbackFocusRef)
   // 表头勾选框的三种状态：全选、半选、未选；当前页没有数据时不渲染勾选框。
   const selectionState = pageSelectionState(selectedIds, domains)
-
-  const openNotes = (event: React.MouseEvent<HTMLButtonElement>, domain: DomainRow) => {
-    notesOpenerRef.current = event.currentTarget
-    setNotesDomain(domain)
-  }
-
-  // 三种关闭方式（关闭按钮、Esc、遮罩）都会走到这里；原按钮已断开或被断点隐藏时退回稳定控件。
-  const restoreNotesFocus = (event: Event) => {
-    if (focusFirstVisible(notesOpenerRef.current, fallbackFocusRef?.current)) {
-      event.preventDefault()
-    }
-  }
 
   return (
     <>
@@ -211,9 +201,9 @@ export function DomainTable({
                             onClick={(event) => openNotes(event, domain)}
                             className="-mx-1.5 -my-1 block w-full max-w-64 cursor-pointer rounded-md px-1.5 py-1 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                           >
-                            <p className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">
+                            <span className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">
                               {domain.notes}
-                            </p>
+                            </span>
                           </button>
                         ) : (
                           <span className="text-muted-foreground">—</span>
@@ -285,7 +275,7 @@ export function DomainTable({
       <NotesDialog
         open={notesDomain !== null}
         onOpenChange={(next) => {
-          if (!next) setNotesDomain(null)
+          if (!next) closeNotes()
         }}
         title={`备注 · ${notesDomain?.name ?? ''}`}
         description="查看该域名的完整备注"

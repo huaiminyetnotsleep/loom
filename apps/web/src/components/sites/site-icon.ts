@@ -18,12 +18,11 @@ export function siteInitial(name: string): string {
 }
 
 /**
- * 预览用的网站地址：去首尾空格并通过网址规则时返回该值，否则返回空字符串
+ * 预览用的网站地址：通过网址规则时返回该值，否则返回空字符串
  * （SiteIcon 没有可用来源时只显示名称首字）。
  */
 export function previewSiteUrl(value: string): string {
-  const trimmed = value.trim()
-  return isHttpUrl(trimmed) ? trimmed : ''
+  return previewIconUrl(value) ?? ''
 }
 
 /**

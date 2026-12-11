@@ -11,24 +11,11 @@ import {
   type DomainListDto,
   type DomainTagsDto,
 } from '@loom/contracts/domains'
-
-export interface DomainIssues {
-  path: string
-  message: string
-}
+import { parseId, zodIssues, type ServiceResult } from '../shared/service-result.js'
 
 export type DomainServiceError = 'invalid_input' | 'invalid_id' | 'not_found' | 'duplicate_name'
 
-export type DomainServiceResult<T> =
-  { ok: true; value: T } | { ok: false; error: DomainServiceError; issues?: DomainIssues[] }
-
-const parseId = (raw: string): number | null => {
-  const id = Number(raw)
-  return Number.isInteger(id) && id > 0 ? id : null
-}
-
-const zodIssues = (error: { issues: readonly { path: PropertyKey[]; message: string }[] }) =>
-  error.issues.map((issue) => ({ path: issue.path.map(String).join('.'), message: issue.message }))
+export type DomainServiceResult<T> = ServiceResult<T, DomainServiceError>
 
 /**
  * 域名业务服务：校验不通过时返回带错误码的结果，不抛出业务异常。

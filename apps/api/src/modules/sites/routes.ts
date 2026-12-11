@@ -1,14 +1,7 @@
 import { Hono, type MiddlewareHandler } from 'hono'
 import type { Database } from '@loom/database/domains'
+import { createFailure } from '../shared/failure.js'
 import { createSiteService, type SiteServiceError } from './service.js'
-
-/** 服务层错误到 HTTP 状态与响应体的统一映射。 */
-const errorStatus: Record<SiteServiceError, 400 | 404 | 409> = {
-  invalid_input: 400,
-  invalid_id: 400,
-  not_found: 404,
-  duplicate_name: 409,
-}
 
 export function createSiteRoutes(db: Database, requireAuth: MiddlewareHandler) {
   const routes = new Hono()
@@ -17,15 +10,12 @@ export function createSiteRoutes(db: Database, requireAuth: MiddlewareHandler) {
   routes.use('/api/sites/*', requireAuth)
   routes.use('/api/site-categories', requireAuth)
   const service = createSiteService(db)
-
-  const failure = (result: {
-    error: SiteServiceError
-    issues?: { path: string; message: string }[]
-  }) => {
-    const body: Record<string, unknown> = { error: result.error }
-    if (result.issues) body.details = result.issues
-    return Response.json(body, { status: errorStatus[result.error] })
-  }
+  const failure = createFailure<SiteServiceError>({
+    invalid_input: 400,
+    invalid_id: 400,
+    not_found: 404,
+    duplicate_name: 409,
+  })
 
   // 站点列表：query 由服务层按共享契约校验，支持搜索、分类与启用筛选及分页。
   routes.get('/api/sites', async (c) => {

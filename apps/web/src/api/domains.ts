@@ -1,4 +1,5 @@
 import { ApiError, request } from './client'
+import { buildSearchParams } from './query'
 import type {
   DomainDto,
   DomainInput,
@@ -39,15 +40,15 @@ export const domainListQueryKey = (params: DomainListParams) =>
 
 /** 构造列表查询串：跳过空值，搜索词去首尾空格。 */
 export function buildDomainListSearchParams(params: DomainListParams): URLSearchParams {
-  const search = new URLSearchParams()
-  if (params.status) search.set('status', params.status)
-  if (params.q?.trim()) search.set('q', params.q.trim())
-  if (params.sort) search.set('sort', params.sort)
-  if (params.order) search.set('order', params.order)
-  if (params.page !== undefined) search.set('page', String(params.page))
-  if (params.pageSize !== undefined) search.set('pageSize', String(params.pageSize))
-  if (params.tag?.trim()) search.set('tag', params.tag.trim())
-  return search
+  return buildSearchParams({
+    status: params.status,
+    q: params.q,
+    sort: params.sort,
+    order: params.order,
+    page: params.page,
+    pageSize: params.pageSize,
+    tag: params.tag,
+  })
 }
 
 export const listDomains = (params: DomainListParams = {}) => {

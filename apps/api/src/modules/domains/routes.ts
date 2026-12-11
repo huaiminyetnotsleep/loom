@@ -1,14 +1,7 @@
 import { Hono, type MiddlewareHandler } from 'hono'
 import type { Database } from '@loom/database/domains'
+import { createFailure } from '../shared/failure.js'
 import { createDomainService, type DomainServiceError } from './service.js'
-
-/** 服务层错误到 HTTP 状态与响应体的统一映射。 */
-const errorStatus: Record<DomainServiceError, 400 | 404 | 409> = {
-  invalid_input: 400,
-  invalid_id: 400,
-  not_found: 404,
-  duplicate_name: 409,
-}
 
 export function createDomainRoutes(db: Database, requireAuth: MiddlewareHandler) {
   const routes = new Hono()
@@ -17,15 +10,12 @@ export function createDomainRoutes(db: Database, requireAuth: MiddlewareHandler)
   routes.use('/api/domains/*', requireAuth)
   routes.use('/api/tags', requireAuth)
   const service = createDomainService(db)
-
-  const failure = (result: {
-    error: DomainServiceError
-    issues?: { path: string; message: string }[]
-  }) => {
-    const body: Record<string, unknown> = { error: result.error }
-    if (result.issues) body.details = result.issues
-    return Response.json(body, { status: errorStatus[result.error] })
-  }
+  const failure = createFailure<DomainServiceError>({
+    invalid_input: 400,
+    invalid_id: 400,
+    not_found: 404,
+    duplicate_name: 409,
+  })
 
   // 域名列表：query 由服务层按共享契约校验，支持状态筛选、搜索、排序与分页。
   routes.get('/api/domains', async (c) => {

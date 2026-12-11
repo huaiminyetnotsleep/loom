@@ -8,24 +8,11 @@ import {
   type SiteListDto,
   type SiteRecord,
 } from '@loom/contracts/sites'
-
-export interface SiteIssues {
-  path: string
-  message: string
-}
+import { parseId, zodIssues, type ServiceResult } from '../shared/service-result.js'
 
 export type SiteServiceError = 'invalid_input' | 'invalid_id' | 'not_found' | 'duplicate_name'
 
-export type SiteServiceResult<T> =
-  { ok: true; value: T } | { ok: false; error: SiteServiceError; issues?: SiteIssues[] }
-
-const parseId = (raw: string): number | null => {
-  const id = Number(raw)
-  return Number.isInteger(id) && id > 0 ? id : null
-}
-
-const zodIssues = (error: { issues: readonly { path: PropertyKey[]; message: string }[] }) =>
-  error.issues.map((issue) => ({ path: issue.path.map(String).join('.'), message: issue.message }))
+export type SiteServiceResult<T> = ServiceResult<T, SiteServiceError>
 
 /**
  * 站点业务服务：校验不通过时返回带错误码的结果，不抛出业务异常。

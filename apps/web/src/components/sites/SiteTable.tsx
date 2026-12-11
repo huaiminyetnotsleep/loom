@@ -1,9 +1,6 @@
-import { useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
 import type { SiteRow } from '@/api'
-import { cn } from '@/lib/utils'
-import { focusFirstVisible } from '@/lib/focus'
 import { Button } from '@/components/ui/button'
 import {
   Table,
@@ -13,9 +10,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { NotesDialog } from '@/components/shared/NotesDialog'
+import { useNotesDialog } from '@/components/shared/use-notes-dialog'
+import { SiteActiveSwitch } from './SiteActiveSwitch'
 import { SiteEmptyState } from './SiteEmptyState'
 import { SiteIcon } from './SiteIcon'
 
@@ -45,21 +43,12 @@ export function SiteTable({
   onDelete,
   fallbackFocusRef,
 }: SiteTableProps) {
-  const [notesSite, setNotesSite] = useState<SiteRow | null>(null)
-  // 备注弹窗没有 DialogTrigger，需要自己记录触发它的备注按钮。
-  const notesOpenerRef = useRef<HTMLButtonElement | null>(null)
-
-  const openNotes = (event: React.MouseEvent<HTMLButtonElement>, site: SiteRow) => {
-    notesOpenerRef.current = event.currentTarget
-    setNotesSite(site)
-  }
-
-  // 三种关闭方式（关闭按钮、Esc、遮罩）都会走到这里；原按钮已断开时退回稳定控件。
-  const restoreNotesFocus = (event: Event) => {
-    if (focusFirstVisible(notesOpenerRef.current, fallbackFocusRef?.current)) {
-      event.preventDefault()
-    }
-  }
+  const {
+    target: notesSite,
+    openNotes,
+    closeNotes,
+    restoreNotesFocus,
+  } = useNotesDialog<SiteRow>(fallbackFocusRef)
 
   return (
     <>
@@ -127,26 +116,19 @@ export function SiteTable({
                           onClick={(event) => openNotes(event, site)}
                           className="-mx-1.5 -my-1 block w-full max-w-64 cursor-pointer rounded-md px-1.5 py-1 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
-                          <p className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">
+                          <span className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">
                             {site.notes}
-                          </p>
+                          </span>
                         </button>
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
-                      {/* 进行中不用 disabled：禁用会把焦点甩到 body，键盘用户得重新 Tab。
-                          用 aria-disabled + 半透明外观，配合 onCheckedChange 里忽略重复触发。 */}
-                      <Switch
-                        checked={site.is_active}
-                        onCheckedChange={() => {
-                          if (togglingIds.has(site.id)) return
-                          onToggleActive(site)
-                        }}
-                        aria-disabled={togglingIds.has(site.id) || undefined}
-                        className={cn(togglingIds.has(site.id) && 'opacity-50')}
-                        aria-label={`启用 ${site.name}`}
+                      <SiteActiveSwitch
+                        site={site}
+                        toggling={togglingIds.has(site.id)}
+                        onToggle={onToggleActive}
                       />
                     </TableCell>
                     <TableCell>
@@ -197,7 +179,7 @@ export function SiteTable({
       <NotesDialog
         open={notesSite !== null}
         onOpenChange={(next) => {
-          if (!next) setNotesSite(null)
+          if (!next) closeNotes()
         }}
         title={`备注 · ${notesSite?.name ?? ''}`}
         description="查看该站点的完整备注"

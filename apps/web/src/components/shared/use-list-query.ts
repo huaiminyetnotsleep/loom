@@ -1,0 +1,56 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+
+/** 搜索输入停止输入多久后发起请求。 */
+const SEARCH_DEBOUNCE_MS = 300
+
+/** 列表条件中与搜索、分页相关的公共部分。 */
+interface ListQueryState {
+  q: string
+  page: number
+}
+
+/** 列表 hook 需要派发的动作：防抖搜索与页码回落。 */
+export type ListQueryAction =
+  { type: 'search'; q: string } | { type: 'clampPage'; total: number; pageSize: number }
+
+export interface UseListQueryOptions<
+  S extends ListQueryState,
+  P,
+  D extends { total: number; pageSize: number },
+> {
+  state: S
+  dispatch: (action: ListQueryAction) => void
+  toParams: (state: S) => P
+  queryKey: (params: P) => readonly unknown[]
+  fetcher: (params: P) => Promise<D>
+}
+
+/**
+ * 列表查询的公共骨架：搜索输入单独保存以便即时回显，300ms 后才写入查询条件；
+ * 条件变化由调用方 reducer 重置页码，总数减少时回落到最后一页。
+ */
+export function useListQuery<
+  S extends ListQueryState,
+  P,
+  D extends { total: number; pageSize: number },
+>({ state, dispatch, toParams, queryKey, fetcher }: UseListQueryOptions<S, P, D>) {
+  const [searchInput, setSearchInput] = useState('')
+
+  useEffect(() => {
+    const q = searchInput.trim()
+    if (q === state.q) return
+    const timer = setTimeout(() => dispatch({ type: 'search', q }), SEARCH_DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+  }, [searchInput, state.q, dispatch])
+
+  const params = useMemo(() => toParams(state), [state, toParams])
+  const query = useQuery({ queryKey: queryKey(params), queryFn: () => fetcher(params) })
+
+  useEffect(() => {
+    if (!query.data) return
+    dispatch({ type: 'clampPage', total: query.data.total, pageSize: query.data.pageSize })
+  }, [query.data, dispatch])
+
+  return { searchInput, setSearchInput, query }
+}

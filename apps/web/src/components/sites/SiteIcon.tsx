@@ -15,12 +15,12 @@ export interface SiteIconProps {
  */
 export function SiteIcon({ site, className }: SiteIconProps) {
   const source = site.icon_url ?? faviconUrl(site.url)
-  const [status, setStatus] = useState<'pending' | 'loaded' | 'failed'>('pending')
+  const [loaded, setLoaded] = useState(false)
   const [lastSource, setLastSource] = useState(source)
   if (lastSource !== source) {
     // 渲染期重置（React 官方模式）：来源变化立即回到待加载状态，不闪现旧图。
     setLastSource(source)
-    setStatus('pending')
+    setLoaded(false)
   }
 
   return (
@@ -41,10 +41,9 @@ export function SiteIcon({ site, className }: SiteIconProps) {
           referrerPolicy="no-referrer"
           className={cn(
             'absolute inset-0 size-full object-cover',
-            status === 'loaded' ? 'opacity-100' : 'opacity-0',
+            loaded ? 'opacity-100' : 'opacity-0',
           )}
-          onLoad={() => setStatus('loaded')}
-          onError={() => setStatus('failed')}
+          onLoad={() => setLoaded(true)}
         />
       )}
     </span>
