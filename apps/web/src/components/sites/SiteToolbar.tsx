@@ -1,6 +1,7 @@
-import { Search, X } from 'lucide-react'
+import { Plus, Search, X } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { listSiteCategories, siteCategoriesQueryKey } from '@/api'
+import type { Ref } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -26,9 +27,12 @@ export interface SiteToolbarProps {
   onCategoryChange: (category: string | null) => void
   active: SiteActiveFilter
   onActiveChange: (active: SiteActiveFilter) => void
+  onCreate: () => void
+  /** 新建按钮的 ref；对话框关闭后恢复焦点的兜底目标。 */
+  createButtonRef?: Ref<HTMLButtonElement>
 }
 
-/** 站点页工具栏：搜索、分类筛选与启用筛选。 */
+/** 站点页工具栏：搜索、分类筛选、启用筛选与新建入口。 */
 export function SiteToolbar({
   searchInput,
   onSearchChange,
@@ -36,6 +40,8 @@ export function SiteToolbar({
   onCategoryChange,
   active,
   onActiveChange,
+  onCreate,
+  createButtonRef,
 }: SiteToolbarProps) {
   const categoriesQuery = useQuery({
     queryKey: siteCategoriesQueryKey,
@@ -122,6 +128,14 @@ export function SiteToolbar({
           ))}
         </SelectContent>
       </Select>
+      <Button
+        ref={createButtonRef}
+        className="h-9 shrink-0 touch-manipulation px-3.5 sm:ml-auto sm:h-8 sm:px-2.5"
+        onClick={onCreate}
+      >
+        <Plus aria-hidden="true" />
+        新建站点
+      </Button>
       {categoriesQuery.isError && (
         <span className="flex w-full items-center gap-2 text-xs text-destructive" role="alert">
           分类列表加载失败。

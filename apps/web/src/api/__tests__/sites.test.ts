@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
-import { buildSiteListSearchParams, listSites, siteListQueryKey, sitesQueryKey } from '../sites'
+import {
+  buildSiteListSearchParams,
+  createSite,
+  listSites,
+  removeSite,
+  siteListQueryKey,
+  sitesQueryKey,
+  updateSite,
+} from '../sites'
 
 const mocks = vi.hoisted(() => ({ request: vi.fn() }))
 
@@ -69,5 +77,42 @@ describe('listSites', () => {
     mocks.request.mockResolvedValue({ sites: [], total: 0, page: 1, pageSize: 50 })
     await listSites({ q: 'nas', active: true, page: 3 })
     expect(mocks.request).toHaveBeenCalledWith('/api/sites?q=nas&active=true&page=3')
+  })
+})
+
+describe('createSite', () => {
+  it('posts the site body to /api/sites', async () => {
+    mocks.request.mockResolvedValue({ id: 1 })
+    const input = {
+      name: 'Home NAS',
+      url: 'http://nas.local:5000',
+      category: '家庭服务',
+      icon_url: null,
+      notes: null,
+    }
+    await createSite(input)
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  })
+})
+
+describe('updateSite', () => {
+  it('patches the given fields to /api/sites/:id', async () => {
+    mocks.request.mockResolvedValue({ id: 7 })
+    await updateSite(7, { is_active: false, category: null })
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites/7', {
+      method: 'PATCH',
+      body: JSON.stringify({ is_active: false, category: null }),
+    })
+  })
+})
+
+describe('removeSite', () => {
+  it('deletes /api/sites/:id', async () => {
+    mocks.request.mockResolvedValue(undefined)
+    await removeSite(9)
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites/9', { method: 'DELETE' })
   })
 })

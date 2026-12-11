@@ -14,6 +14,7 @@ function renderToolbar(searchInput = '') {
         onCategoryChange={vi.fn()}
         active="all"
         onActiveChange={vi.fn()}
+        onCreate={vi.fn()}
       />
     </QueryClientProvider>,
   )
@@ -28,8 +29,7 @@ describe('SiteToolbar', () => {
     expect(markup).toContain('aria-label="分类筛选"')
     expect(markup).toContain('aria-label="状态筛选"')
     expect(markup).toContain('[&amp;&gt;span]:min-w-0 [&amp;&gt;span]:truncate')
-    // 本任务没有新建入口，也没有排序。下拉选项挂在 Portal 里，静态标记看不到。
-    expect(markup).not.toContain('新建')
+    // 本任务没有排序。下拉选项挂在 Portal 里，静态标记看不到。
     expect(markup).not.toContain('排序')
     expect(markup).not.toContain(' · ')
   })
@@ -40,5 +40,11 @@ describe('SiteToolbar', () => {
 
     expect(empty).not.toContain('aria-label="清除搜索"')
     expect(filled).toContain('aria-label="清除搜索"')
+  })
+
+  it('renders the create-site button', () => {
+    const markup = renderToolbar()
+
+    expect(markup).toContain('新建站点')
   })
 })

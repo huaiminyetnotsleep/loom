@@ -27,7 +27,7 @@ const nameSchema = z
  * 因此不限制主机名格式；`http:example.com` 这类缺 `//` 的写法由前缀判断拒绝。
  * 保存的值只去首尾空格，保持用户输入原样（不经过解析器规范化）。
  */
-const isHttpUrl = (value: string) => {
+export const isHttpUrl = (value: string) => {
   if (!/^https?:\/\//i.test(value)) return false
   try {
     return new URL(value).hostname.length > 0

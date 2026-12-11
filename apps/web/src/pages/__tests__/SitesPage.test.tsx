@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SitesPage from '../SitesPage'
 
@@ -40,6 +41,17 @@ vi.mock('@/components/sites/use-site-list', () => ({
   }),
 }))
 vi.mock('@/components/sites/SiteToolbar', () => ({ SiteToolbar: () => null }))
+// 两个对话框关闭时不渲染内容；用带标记的替身验证页面接线（始终挂载、传入打开状态）。
+vi.mock('@/components/sites/SiteFormDialog', () => ({
+  SiteFormDialog: (props: { open: boolean }) => (
+    <div data-testid="site-form-dialog" data-open={String(props.open)} />
+  ),
+}))
+vi.mock('@/components/sites/SiteDeleteDialog', () => ({
+  SiteDeleteDialog: (props: { open: boolean }) => (
+    <div data-testid="site-delete-dialog" data-open={String(props.open)} />
+  ),
+}))
 
 const oldData = {
   sites: [
@@ -58,6 +70,15 @@ const oldData = {
   pageSize: 50,
 }
 
+function renderPage() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return renderToStaticMarkup(
+    <QueryClientProvider client={queryClient}>
+      <SitesPage />
+    </QueryClientProvider>,
+  )
+}
+
 describe('SitesPage list states', () => {
   beforeEach(() => {
     mocks.query.data = oldData
@@ -67,7 +88,7 @@ describe('SitesPage list states', () => {
 
   it('hides cached rows when a list refresh fails', () => {
     mocks.query.isError = true
-    const markup = renderToStaticMarkup(<SitesPage />)
+    const markup = renderPage()
     expect(markup).toContain('站点列表加载失败')
     expect(markup).not.toContain('old.example')
   })
@@ -75,19 +96,43 @@ describe('SitesPage list states', () => {
   it('keeps rows hidden and marks busy while the next page is pending for global loading', () => {
     mocks.query.data = undefined
     mocks.query.isPending = true
-    const markup = renderToStaticMarkup(<SitesPage />)
+    const markup = renderPage()
     expect(markup).toContain('aria-busy="true"')
     expect(markup).not.toContain('old.example')
     expect(markup).not.toContain('没有符合条件的站点')
   })
 
   it('announces the total and renders rows with pagination when data is ready', () => {
-    const markup = renderToStaticMarkup(<SitesPage />)
+    const markup = renderPage()
     expect(markup).toContain('共 60 个站点')
     expect(markup).toContain('old.example')
     expect(markup).toContain('aria-label="站点列表分页"')
     expect(markup).toContain('第 2 / 2 页')
     expect(markup).toContain('aria-label="每页条数"')
     expect(markup).toContain('每页 50 条')
+  })
+
+  it('wires the row actions through: the switch and edit/delete buttons render for each row', () => {
+    const markup = renderPage()
+
+    expect(markup).toContain('aria-label="启用 old.example"')
+    expect(markup).toContain('aria-label="编辑 old.example"')
+    expect(markup).toContain('aria-label="删除 old.example"')
+  })
+
+  it('mounts the form and delete dialogs with live region and alert wiring', () => {
+    const markup = renderPage()
+
+    expect(markup).toContain('data-testid="site-form-dialog"')
+    expect(markup).toContain('data-testid="site-delete-dialog"')
+    expect(markup).toContain('role="status"')
+  })
+
+  it('keeps the dialogs mounted when the list fails to load', () => {
+    mocks.query.isError = true
+    const markup = renderPage()
+
+    expect(markup).toContain('data-testid="site-form-dialog"')
+    expect(markup).toContain('data-testid="site-delete-dialog"')
   })
 })

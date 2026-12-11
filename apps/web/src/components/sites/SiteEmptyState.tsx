@@ -17,7 +17,7 @@ export function SiteEmptyState({ filtered, onClearFilters, className }: SiteEmpt
       className={className}
       emptyIcon={AppWindow}
       emptyTitle="还没有站点"
-      emptyDescription="新建后会显示在这里"
+      emptyDescription="点击「新建站点」添加第一个站点"
       filteredIcon={SearchX}
       filteredTitle="没有符合条件的站点"
       filteredDescription="换个关键词、分类或状态再试试"

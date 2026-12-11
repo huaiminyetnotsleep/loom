@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { NotesDialog } from '../NotesDialog'
+import { nextDisplay, NotesDialog } from '../NotesDialog'
 
 // Radix 的 Portal 在 renderToStaticMarkup 下不渲染内容；这里用透传替身验证属性传递。
 vi.mock('@/components/ui/dialog', () => ({
@@ -27,6 +27,24 @@ vi.mock('@/components/ui/dialog', () => ({
     </p>
   ),
 }))
+
+const opened = { title: '备注 · nas.local', description: '查看该站点的完整备注', content: '第一行' }
+
+describe('nextDisplay', () => {
+  it('follows the latest props while open', () => {
+    const next = nextDisplay(true, { ...opened, content: '第二行' }, opened)
+    expect(next).toEqual({ ...opened, content: '第二行' })
+  })
+
+  it('keeps the previous display unchanged while open and props are identical', () => {
+    expect(nextDisplay(true, opened, opened)).toBe(opened)
+  })
+
+  it('keeps the last opened display when closed, even after the caller clears the props', () => {
+    const cleared = { title: '备注 · ', description: '查看该站点的完整备注', content: null }
+    expect(nextDisplay(false, cleared, opened)).toBe(opened)
+  })
+})
 
 describe('NotesDialog', () => {
   it('renders title, screen-reader description and wrapped content when open', () => {

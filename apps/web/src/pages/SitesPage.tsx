@@ -1,5 +1,12 @@
+import { useRef, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import type { SiteRow } from '@/api'
+import { sitesQueryKey, updateSite } from '@/api'
+import { SiteDeleteDialog } from '@/components/sites/SiteDeleteDialog'
+import { SiteFormDialog } from '@/components/sites/SiteFormDialog'
 import { SiteTable } from '@/components/sites/SiteTable'
 import { SiteToolbar } from '@/components/sites/SiteToolbar'
+import { describeSiteError } from '@/components/sites/site-errors'
 import {
   SITES_DEFAULT_PAGE_SIZE,
   SITES_PAGE_SIZE_OPTIONS,
@@ -7,8 +14,16 @@ import {
 } from '@/components/sites/site-list-query'
 import { useSiteList } from '@/components/sites/use-site-list'
 import { Pagination } from '@/components/shared/Pagination'
+import { focusFirstVisible } from '@/lib/focus'
 import { useGlobalLoading } from '@/stores/loading'
 import { Button } from '@/components/ui/button'
+
+/** 启用开关一次切换的载荷。 */
+interface ToggleActiveVariables {
+  site: SiteRow
+  /** 切换后的启用状态。 */
+  active: boolean
+}
 
 export default function SitesPage() {
   const {
@@ -22,6 +37,7 @@ export default function SitesPage() {
     clearFilters,
     query,
   } = useSiteList()
+  const queryClient = useQueryClient()
 
   const sites = query.data?.sites ?? []
   const total = query.data?.total ?? 0
@@ -32,6 +48,89 @@ export default function SitesPage() {
   const loading = !query.isError && (query.isPending || correctingPage)
   useGlobalLoading(loading)
 
+  // 表单为谁打开：null + 关闭 = 没打开；null + 打开 = 新建；某个站点 = 编辑。
+  const [formSite, setFormSite] = useState<SiteRow | null>(null)
+  const [formOpen, setFormOpen] = useState(false)
+  // 删除确认为哪个站点打开；null 表示关闭。
+  const [deleteSite, setDeleteSite] = useState<SiteRow | null>(null)
+  // 打开对话框时拥有焦点的元素，关闭后把焦点还给它；原元素随行删除/列表刷新消失时退回新建按钮。
+  const openerRef = useRef<HTMLElement | null>(null)
+  const createButtonRef = useRef<HTMLButtonElement | null>(null)
+
+  const captureOpener = () => {
+    openerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+  }
+
+  const openCreate = () => {
+    captureOpener()
+    setFormSite(null)
+    setFormOpen(true)
+  }
+
+  const openEdit = (site: SiteRow) => {
+    captureOpener()
+    setFormSite(site)
+    setFormOpen(true)
+  }
+
+  const openDelete = (site: SiteRow) => {
+    captureOpener()
+    setDeleteSite(site)
+  }
+
+  // 状态驱动的对话框没有触发器，Radix 关闭后不会自动恢复焦点，这里手动恢复。
+  const restoreFocus = (event: Event) => {
+    event.preventDefault()
+    // 跨断点后原操作按钮可能隐藏，退回新建按钮。
+    focusFirstVisible(openerRef.current, createButtonRef.current)
+  }
+
+  // 启用开关：请求由页面统一发出；进行中忽略重复切换，结果用读屏播报，失败在工具栏下提示。
+  const [togglingIds, setTogglingIds] = useState<ReadonlySet<number>>(() => new Set())
+  const [toggleError, setToggleError] = useState<string | null>(null)
+  const [toggleAnnouncement, setToggleAnnouncement] = useState('')
+
+  // 进行中的拦截用 ref 同步判断：同一时刻的两次触发都发生在重新渲染之前，
+  // 只看 togglingIds 这个 state 拦不住，ref 的 Set 原地增删则即时生效。
+  const togglingIdsRef = useRef<Set<number>>(new Set())
+
+  const toggleMutation = useMutation({
+    mutationFn: async ({ site, active }: ToggleActiveVariables) => {
+      await updateSite(site.id, { is_active: active })
+      // 当前状态筛选会让这一行在刷新后消失时，先移焦点到新建按钮，避免焦点落空。
+      if ((state.active === 'active' && !active) || (state.active === 'inactive' && active)) {
+        focusFirstVisible(createButtonRef.current)
+      }
+      await queryClient.invalidateQueries({ queryKey: sitesQueryKey })
+    },
+    onSuccess: (_data, variables) => {
+      setToggleError(null)
+      setToggleAnnouncement(
+        variables.active ? `已启用 ${variables.site.name}` : `已停用 ${variables.site.name}`,
+      )
+    },
+    onError: (error: unknown) => {
+      setToggleError(describeSiteError(error, '操作失败'))
+    },
+    onSettled: (_data, _error, variables) => {
+      togglingIdsRef.current.delete(variables.site.id)
+      setTogglingIds((prev) => {
+        const next = new Set(prev)
+        next.delete(variables.site.id)
+        return next
+      })
+    },
+  })
+
+  const handleToggleActive = (site: SiteRow) => {
+    if (togglingIdsRef.current.has(site.id)) return
+    togglingIdsRef.current.add(site.id)
+    setToggleError(null)
+    setTogglingIds((prev) => new Set(prev).add(site.id))
+    toggleMutation.mutate({ site, active: !site.is_active })
+  }
+
   return (
     <div className="w-full">
       <SiteToolbar
@@ -41,7 +140,17 @@ export default function SitesPage() {
         onCategoryChange={setCategory}
         active={state.active}
         onActiveChange={setActive}
+        onCreate={openCreate}
+        createButtonRef={createButtonRef}
       />
+      <p role="status" aria-live="polite" className="sr-only">
+        {toggleAnnouncement}
+      </p>
+      {toggleError && (
+        <div role="alert" className="mb-4 text-sm text-destructive">
+          {toggleError}
+        </div>
+      )}
       <p role="status" aria-live="polite" className="sr-only">
         {query.data ? `共 ${total} 个站点` : ''}
       </p>
@@ -57,7 +166,16 @@ export default function SitesPage() {
       ) : (
         <div className="animate-in fade-in-0 duration-200">
           {/* 窄屏卡片视图是任务 4 的内容；此前表格随容器横向滚动，两种断点共用一套表格。 */}
-          <SiteTable sites={sites} filtered={filtered} onClearFilters={clearFilters} />
+          <SiteTable
+            sites={sites}
+            filtered={filtered}
+            onClearFilters={clearFilters}
+            onToggleActive={handleToggleActive}
+            togglingIds={togglingIds}
+            onEdit={openEdit}
+            onDelete={openDelete}
+            fallbackFocusRef={createButtonRef}
+          />
           {total > 0 && (
             <Pagination
               label="站点列表分页"
@@ -71,6 +189,20 @@ export default function SitesPage() {
           )}
         </div>
       )}
+      <SiteFormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        site={formSite}
+        onCloseAutoFocus={restoreFocus}
+      />
+      <SiteDeleteDialog
+        site={deleteSite}
+        open={deleteSite !== null}
+        onOpenChange={(next) => {
+          if (!next) setDeleteSite(null)
+        }}
+        onCloseAutoFocus={restoreFocus}
+      />
     </div>
   )
 }

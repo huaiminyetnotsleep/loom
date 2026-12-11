@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { faviconUrl, siteInitial } from '../site-icon'
+import { faviconUrl, previewIconUrl, previewSiteUrl, siteInitial } from '../site-icon'
 
 describe('faviconUrl', () => {
   it('keeps the port, lowercases the host and drops path and query', () => {
@@ -31,6 +31,45 @@ describe('faviconUrl', () => {
   it('rejects unparseable addresses', () => {
     expect(faviconUrl('not a url')).toBeNull()
     expect(faviconUrl('')).toBeNull()
+  })
+
+  it('rejects scheme-only addresses that the URL parser would normalize', () => {
+    // `http:example.com` 缺 `//`，浏览器会把它解析成 http://example.com/，不允许发出请求。
+    expect(faviconUrl('http:example.com')).toBeNull()
+    expect(faviconUrl('https:example.com')).toBeNull()
+  })
+})
+
+describe('previewSiteUrl', () => {
+  it('returns the trimmed value for valid http(s) addresses', () => {
+    expect(previewSiteUrl('  https://example.com  ')).toBe('https://example.com')
+    expect(previewSiteUrl('http://localhost:3000')).toBe('http://localhost:3000')
+    expect(previewSiteUrl('http://192.168.1.10:8080')).toBe('http://192.168.1.10:8080')
+  })
+
+  it('returns an empty string for blank or invalid values', () => {
+    expect(previewSiteUrl('')).toBe('')
+    expect(previewSiteUrl('   ')).toBe('')
+    expect(previewSiteUrl('example.com')).toBe('')
+    expect(previewSiteUrl('http:example.com')).toBe('')
+    expect(previewSiteUrl('javascript:alert(1)')).toBe('')
+  })
+})
+
+describe('previewIconUrl', () => {
+  it('returns the trimmed value when filled and valid', () => {
+    expect(previewIconUrl('  http://127.0.0.1:3977/favicon.svg  ')).toBe(
+      'http://127.0.0.1:3977/favicon.svg',
+    )
+    expect(previewIconUrl('https://cdn.example/icon.png')).toBe('https://cdn.example/icon.png')
+  })
+
+  it('returns null when blank or invalid', () => {
+    expect(previewIconUrl('')).toBeNull()
+    expect(previewIconUrl('   ')).toBeNull()
+    expect(previewIconUrl('example.co')).toBeNull()
+    expect(previewIconUrl('https:example.co')).toBeNull()
+    expect(previewIconUrl('javascript:alert(1)')).toBeNull()
   })
 })
 
