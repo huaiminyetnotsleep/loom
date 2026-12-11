@@ -1,15 +1,17 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
-export interface DomainPaginationProps {
+export interface PaginationProps {
+  /** `<nav>` 的读屏名称，用于区分不同列表的分页区域。 */
+  label: string
   page: number
   pageSize: number
   total: number
   onPageChange: (page: number) => void
 }
 
-/** 域名列表分页：每页条数固定，窄屏单行展示摘要与图标翻页，宽屏展示完整范围。 */
-export function DomainPagination({ page, pageSize, total, onPageChange }: DomainPaginationProps) {
+/** 列表分页：每页条数固定，窄屏单行展示摘要与图标翻页，宽屏展示完整范围。 */
+export function Pagination({ label, page, pageSize, total, onPageChange }: PaginationProps) {
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
   const currentPage = Math.min(Math.max(1, page), pageCount)
   const start = total === 0 ? 0 : (currentPage - 1) * pageSize + 1
@@ -17,7 +19,7 @@ export function DomainPagination({ page, pageSize, total, onPageChange }: Domain
 
   return (
     <nav
-      aria-label="域名列表分页"
+      aria-label={label}
       className="mt-4 flex flex-nowrap items-center justify-between gap-2 sm:gap-3"
     >
       <p

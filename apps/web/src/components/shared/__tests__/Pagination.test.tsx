@@ -1,13 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { DomainPagination } from '../DomainPagination'
+import { Pagination } from '../Pagination'
 
-describe('DomainPagination', () => {
-  it('reports the current range and disables previous on the first page', () => {
+describe('Pagination', () => {
+  it('labels the nav region and reports the current range on the first page', () => {
     const markup = renderToStaticMarkup(
-      <DomainPagination page={1} pageSize={20} total={41} onPageChange={vi.fn()} />,
+      <Pagination label="站点列表分页" page={1} pageSize={20} total={41} onPageChange={vi.fn()} />,
     )
 
+    expect(markup).toContain('aria-label="站点列表分页"')
     expect(markup).toContain('第 1 / 3 页 · 共 41 条')
     expect(markup).toContain('第 1 / 3 页，第 1–20 条，共 41 条')
     expect(markup).toContain('flex-nowrap')
@@ -20,7 +21,7 @@ describe('DomainPagination', () => {
 
   it('reports the final range and disables next on the last page', () => {
     const markup = renderToStaticMarkup(
-      <DomainPagination page={3} pageSize={20} total={41} onPageChange={vi.fn()} />,
+      <Pagination label="站点列表分页" page={3} pageSize={20} total={41} onPageChange={vi.fn()} />,
     )
 
     expect(markup).toContain('第 3 / 3 页，第 41–41 条，共 41 条')

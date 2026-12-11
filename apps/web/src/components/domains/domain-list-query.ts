@@ -1,5 +1,9 @@
 import type { DomainListOrder, DomainListSort, DomainStatus } from '@loom/contracts/domains'
 import type { DomainListParams } from '@/api'
+import { clampPage } from '@/components/shared/clamp-page'
+
+// 页码边界逻辑与其它列表共用；这里继续导出，域名模块的调用与测试不受影响。
+export { clampPage }
 
 /** 列表每页固定条数，与服务端默认值一致。 */
 export const DOMAINS_PAGE_SIZE = 20
@@ -34,12 +38,6 @@ export type DomainListAction =
   | { type: 'page'; page: number }
   | { type: 'resetFilters' }
   | { type: 'clampPage'; total: number; pageSize: number }
-
-/** 把页码限制在 1 到最后一页之间；空结果也保留第 1 页。 */
-export function clampPage(page: number, total: number, pageSize: number): number {
-  const lastPage = Math.max(1, Math.ceil(total / pageSize))
-  return Math.min(Math.max(1, page), lastPage)
-}
 
 /** 查询条件变化（搜索、状态、排序）回到第 1 页；仅翻页时保留其他条件。 */
 export function domainListReducer(

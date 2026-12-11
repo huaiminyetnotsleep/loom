@@ -5,7 +5,6 @@ import { DomainBatchDeleteDialog } from '@/components/domains/DomainBatchDeleteD
 import { DomainCardList } from '@/components/domains/DomainCardList'
 import { DomainDeleteDialog } from '@/components/domains/DomainDeleteDialog'
 import { DomainFormDialog } from '@/components/domains/DomainFormDialog'
-import { DomainPagination } from '@/components/domains/DomainPagination'
 import { DomainTable } from '@/components/domains/DomainTable'
 import { DomainToolbar } from '@/components/domains/DomainToolbar'
 import { DOMAINS_PAGE_SIZE, hasActiveFilters } from '@/components/domains/domain-list-query'
@@ -20,6 +19,7 @@ import {
   type DomainSelection,
 } from '@/components/domains/domain-selection'
 import { useDomainList } from '@/components/domains/use-domain-list'
+import { Pagination } from '@/components/shared/Pagination'
 import { focusFirstVisible } from '@/lib/focus'
 import { useGlobalLoading } from '@/stores/loading'
 import { Button } from '@/components/ui/button'
@@ -202,7 +202,8 @@ export default function DomainsPage() {
             />
           </div>
           {total > 0 && (
-            <DomainPagination
+            <Pagination
+              label="域名列表分页"
               page={state.page}
               pageSize={pageSize}
               total={total}

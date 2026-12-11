@@ -1,0 +1,73 @@
+import { describe, expect, it, vi } from 'vitest'
+import { buildSiteListSearchParams, listSites, siteListQueryKey, sitesQueryKey } from '../sites'
+
+const mocks = vi.hoisted(() => ({ request: vi.fn() }))
+
+vi.mock('../client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../client')>()),
+  request: mocks.request,
+}))
+
+describe('buildSiteListSearchParams', () => {
+  it('serializes provided query parameters', () => {
+    const search = buildSiteListSearchParams({
+      q: 'example.com',
+      category: '博客',
+      active: false,
+      page: 2,
+      pageSize: 50,
+    })
+
+    expect(search.toString()).toBe(
+      'q=example.com&category=%E5%8D%9A%E5%AE%A2&active=false&page=2&pageSize=50',
+    )
+  })
+
+  it('omits empty, blank and undefined values', () => {
+    const search = buildSiteListSearchParams({
+      q: '   ',
+      category: undefined,
+      active: undefined,
+      page: undefined,
+      pageSize: undefined,
+    })
+
+    expect(search.toString()).toBe('')
+  })
+
+  it('serializes the active filter as a string boolean', () => {
+    expect(buildSiteListSearchParams({ active: true }).get('active')).toBe('true')
+    expect(buildSiteListSearchParams({ active: false }).get('active')).toBe('false')
+  })
+
+  it('trims the search term and category and encodes reserved characters', () => {
+    const search = buildSiteListSearchParams({ q: '  中文 & test  ', category: ' dev blog ' })
+
+    expect(search.get('q')).toBe('中文 & test')
+    expect(search.get('category')).toBe('dev blog')
+    expect(search.toString()).toContain('q=%E4%B8%AD%E6%96%87+%26+test')
+  })
+})
+
+describe('siteListQueryKey', () => {
+  it('extends the shared prefix so existing invalidations still match', () => {
+    const key = siteListQueryKey({ page: 2, q: 'example' })
+
+    expect(key[0]).toBe(sitesQueryKey[0])
+    expect(key).toEqual(['sites', { page: 2, q: 'example' }])
+  })
+})
+
+describe('listSites', () => {
+  it('requests /api/sites without a query string by default', async () => {
+    mocks.request.mockResolvedValue({ sites: [], total: 0, page: 1, pageSize: 50 })
+    await listSites()
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites')
+  })
+
+  it('appends the built search params', async () => {
+    mocks.request.mockResolvedValue({ sites: [], total: 0, page: 1, pageSize: 50 })
+    await listSites({ q: 'nas', active: true, page: 3 })
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites?q=nas&active=true&page=3')
+  })
+})

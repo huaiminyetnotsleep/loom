@@ -1,4 +1,4 @@
-import { Globe, type LucideIcon } from 'lucide-react'
+import { AppWindow, Globe, type LucideIcon } from 'lucide-react'
 import { paths } from '@/routes/paths'
 
 export interface NavLink {
@@ -15,7 +15,10 @@ export interface NavGroup {
 export const navGroups: NavGroup[] = [
   {
     title: '管理',
-    items: [{ href: paths.home, label: '域名', icon: Globe }],
+    items: [
+      { href: paths.home, label: '域名', icon: Globe },
+      { href: paths.sites, label: '站点', icon: AppWindow },
+    ],
   },
 ]
 

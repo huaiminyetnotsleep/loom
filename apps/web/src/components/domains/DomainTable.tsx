@@ -18,8 +18,8 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { pageSelectionState } from './domain-selection'
 import { DomainEmptyState } from './DomainEmptyState'
-import { DomainNotesDialog } from './DomainNotesDialog'
 import { StatusBadge } from './StatusBadge'
+import { NotesDialog } from '@/components/shared/NotesDialog'
 
 const COUNTDOWN_DOT_STYLE: Record<DomainRow['status'], string> = {
   expired: 'bg-red-400',
@@ -282,13 +282,15 @@ export function DomainTable({
           </Table>
         </TooltipProvider>
       </div>
-      <DomainNotesDialog
-        domain={notesDomain}
+      <NotesDialog
         open={notesDomain !== null}
-        onCloseAutoFocus={restoreNotesFocus}
         onOpenChange={(next) => {
           if (!next) setNotesDomain(null)
         }}
+        title={`备注 · ${notesDomain?.name ?? ''}`}
+        description="查看该域名的完整备注"
+        content={notesDomain?.notes ?? null}
+        onCloseAutoFocus={restoreNotesFocus}
       />
     </>
   )

@@ -167,7 +167,9 @@ Loom/
 | `src/api/auth.ts`                                         | 认证请求函数：`authState`、`setupAuth`、`login`、`logout`。                                                                                                     |
 | `src/api/domains.ts`                                      | 域名的增删改查与并发批量删除请求函数、列表查询参数与 `domainsQueryKey`。                                                                                        |
 | `src/api/domains.test.ts`                                 | 列表查询参数构造、缓存键前缀与并发删除（404 视为已删除）的单元测试。                                                                                            |
-| `src/api/index.ts`                                        | API 模块汇总导出（client、domains）。                                                                                                                           |
+| `src/api/sites.ts`                                        | 站点的列表与分类请求函数、列表查询参数与 `sitesQueryKey`。                                                                                                      |
+| `src/api/__tests__/sites.test.ts`                         | 站点列表查询参数构造、查询键与请求路径的单元测试。                                                                                                              |
+| `src/api/index.ts`                                        | API 模块汇总导出（client、domains、sites）。                                                                                                                    |
 | `src/components/ui/*.tsx`                                 | shadcn/ui 基础组件（alert-dialog、badge、button、card、checkbox、dialog、dropdown-menu、input、label、select、sheet、table、textarea、tooltip），只放通用样式。 |
 | `src/components/auth/AuthForm.tsx`                        | 登录与首次设置密码共用表单。                                                                                                                                    |
 | `src/components/domains/DomainBatchBar.tsx`               | 桌面端批量操作栏：有勾选时底部居中悬浮（z-30），显示已选条数，提供删除与取消选择。                                                                              |
@@ -178,9 +180,6 @@ Loom/
 | `src/components/domains/DomainDeleteDialog.tsx`           | 应用内删除确认对话框。                                                                                                                                          |
 | `src/components/domains/DomainEmptyState.tsx`             | 域名列表空状态：区分「还没有域名」与筛选无结果，并提供清除筛选。                                                                                                |
 | `src/components/domains/DomainFormDialog.tsx`             | 新建与编辑共用的弹窗表单，新建时可带模板（“以此新建”）。                                                                                                        |
-| `src/components/domains/DomainNotesDialog.tsx`            | 桌面表格中查看完整备注的只读弹窗，保留换行。                                                                                                                    |
-| `src/components/domains/DomainPagination.tsx`             | 列表分页：上一页/下一页、首尾页禁用与页范围播报。                                                                                                               |
-| `src/components/domains/DomainPagination.test.tsx`        | 分页范围与首尾页状态的组件测试。                                                                                                                                |
 | `src/components/domains/DomainTable.tsx`                  | 1024px 及以上显示域名表格：勾选列（全选本页、半选）、备注预览与查看（关闭后恢复焦点）、到期倒计时、状态与行操作（以此新建 / 编辑 / 删除）。                     |
 | `src/components/domains/DomainTable.test.tsx`             | 表格备注预览、倒计时、以此新建入口与两类空状态的组件测试。                                                                                                      |
 | `src/components/domains/DomainToolbar.tsx`                | 域名页顶部工具栏：搜索、状态筛选、排序与新建域名按钮。                                                                                                          |
@@ -193,6 +192,26 @@ Loom/
 | `src/components/domains/domain-form.ts`                   | 表单值转请求体（备注去首尾空格、为空时传 null）与表单初始值计算（编辑取原值、新建可带模板）。                                                                   |
 | `src/components/domains/domain-form.test.ts`              | 表单值转换与表单初始值的单元测试。                                                                                                                              |
 | `src/components/domains/StatusBadge.tsx`                  | 到期状态徽标（正常/即将到期/已过期）。                                                                                                                          |
+| `src/components/shared/Pagination.tsx`                    | 列表分页通用组件：上一页/下一页、首尾页禁用与页范围播报；`<nav>` 的读屏名称由调用方传入。                                                                       |
+| `src/components/shared/__tests__/Pagination.test.tsx`     | 分页读屏名称、页范围与首尾页状态的组件测试。                                                                                                                    |
+| `src/components/shared/ListEmptyState.tsx`                | 列表空状态通用组件：区分「还没有内容」与筛选无结果，文案、图标与清除筛选动作由调用方传入。                                                                      |
+| `src/components/shared/__tests__/ListEmptyState.test.tsx` | 空状态两类文案与清除筛选按钮的组件测试。                                                                                                                        |
+| `src/components/shared/NotesDialog.tsx`                   | 只读备注弹窗通用组件：标题、读屏描述与内容由调用方传入，保留换行、弹窗内滚动。                                                                                  |
+| `src/components/shared/__tests__/NotesDialog.test.tsx`    | 备注弹窗标题、读屏描述与内容传递的组件测试。                                                                                                                    |
+| `src/components/shared/clamp-page.ts`                     | 页码边界纯函数：把页码限制在 1 到最后一页之间，空结果保留第 1 页。                                                                                              |
+| `src/components/sites/site-list-query.ts`                 | 站点列表查询条件 reducer、筛选判断与请求参数转换。                                                                                                              |
+| `src/components/sites/__tests__/site-list-query.test.ts`  | 查询条件重置、页码边界与参数转换的单元测试。                                                                                                                    |
+| `src/components/sites/use-site-list.ts`                   | 站点列表查询状态：搜索防抖、条件变化重置页码、保留上一页数据与总数回落。                                                                                        |
+| `src/components/sites/__tests__/use-site-list.test.tsx`   | 列表查询不保留上一页数据的单元测试。                                                                                                                            |
+| `src/components/sites/SiteToolbar.tsx`                    | 站点页顶部工具栏：搜索、分类筛选（带数量与失败重试）与启用筛选。                                                                                                |
+| `src/components/sites/__tests__/SiteToolbar.test.tsx`     | 工具栏可访问名称与清除搜索按钮的组件测试。                                                                                                                      |
+| `src/components/sites/site-icon.ts`                       | favicon 地址推导（http/https 且可解析）与名称首字提取（按字符取、ASCII 转大写）。                                                                               |
+| `src/components/sites/__tests__/site-icon.test.ts`        | favicon 推导边界与首字提取的单元测试。                                                                                                                          |
+| `src/components/sites/SiteIcon.tsx`                       | 站点图标：圆角方块显示名称首字，叠加 `icon_url` 或源站 favicon，加载失败不重试、无破图。                                                                        |
+| `src/components/sites/__tests__/SiteIcon.test.tsx`        | 图标来源优先级、降级与图片属性的组件测试。                                                                                                                      |
+| `src/components/sites/SiteEmptyState.tsx`                 | 站点列表空状态：区分「还没有站点」与筛选无结果，并提供清除筛选。                                                                                                |
+| `src/components/sites/SiteTable.tsx`                      | 站点表格（只读）：名称新标签页链接、网址小字、分类小块、备注预览与弹窗查看（关闭后恢复焦点）、启用徽标；容器内横向滚动。                                        |
+| `src/components/sites/__tests__/SiteTable.test.tsx`       | 表头顺序、链接属性、占位符、状态徽标与两类空状态的组件测试。                                                                                                    |
 | `src/components/layout/AppLayout.tsx`                     | 路由布局兼应用外壳：侧栏、header（主题切换、登出）与内容区，含手机导航抽屉。                                                                                    |
 | `src/components/layout/LogoutButton.tsx`                  | header 右侧的退出登录按钮。                                                                                                                                     |
 | `src/components/layout/SidebarNav.tsx`                    | 侧栏导航菜单与当前项高亮，支持折叠态与导航回调。                                                                                                                |
@@ -204,6 +223,8 @@ Loom/
 | `src/components/theme/theme.test.ts`                      | 主题逻辑单元测试。                                                                                                                                              |
 | `src/pages/LoginPage.tsx`                                 | 登录/初始化页面容器。                                                                                                                                           |
 | `src/pages/DomainsPage.tsx`                               | 域名管理主页：组合筛选、分页、卡片/表格列表、勾选状态与新建/编辑弹窗、单条/批量删除确认及焦点恢复。                                                             |
+| `src/pages/SitesPage.tsx`                                 | 站点管理主页（只读）：组合筛选、分页与表格列表，加载失败可重试；窄屏卡片视图待后续任务。                                                                        |
+| `src/pages/__tests__/SitesPage.test.tsx`                  | 列表加载失败、翻页加载态与数据就绪状态的组件测试。                                                                                                              |
 | `src/routes/index.tsx`                                    | 路由表：`RequireAuth` 门控与嵌套布局路由。                                                                                                                      |
 | `src/routes/paths.ts`                                     | 路由路径常量。                                                                                                                                                  |
 | `src/stores/auth.ts`                                      | Zustand 认证状态与动作（refresh/login/setup/logout/expire）。                                                                                                   |

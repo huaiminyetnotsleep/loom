@@ -5,6 +5,7 @@ import { useGlobalLoading } from '@/stores/loading'
 import { AppLayout } from '@/components/layout/AppLayout'
 import LoginPage from '@/pages/LoginPage'
 import DomainsPage from '@/pages/DomainsPage'
+import SitesPage from '@/pages/SitesPage'
 import { paths } from './paths'
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -27,6 +28,7 @@ export function AppRoutes() {
         }
       >
         <Route path={paths.home} element={<DomainsPage />} />
+        <Route path={paths.sites} element={<SitesPage />} />
       </Route>
       <Route path="*" element={<Navigate to={paths.home} replace />} />
     </Routes>
