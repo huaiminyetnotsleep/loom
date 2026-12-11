@@ -49,6 +49,7 @@ describe('D1 运行时迁移执行器', () => {
         'domains',
         'login_rate_limit',
         'loom_migrations',
+        'sites',
       ])
       const history = await db.all<{ name: string; checksum: string }>(
         'select name, checksum from loom_migrations order by name',
@@ -181,6 +182,101 @@ describe('D1 运行时迁移执行器', () => {
       // CHECK 约束拒绝超过 10 个字符的 registered_on 值。
       await expect(
         db.run("UPDATE domains SET registered_on = '2026-02-301' WHERE id = 1"),
+      ).rejects.toThrow()
+    })
+  })
+
+  it('升级已有域名数据：新建 sites 表且域名行原样保留', async () => {
+    await withD1(async (d1, db) => {
+      const migrations = toMigrations(MIGRATION_NAMES)
+      // 锚定 0010：先应用它之前的全部迁移（含 0009），写入旧数据，再应用 0010 本身。
+      const sitesIndex = migrations.findIndex(({ name }) => name === '0010_sites.sql')
+      expect(sitesIndex).toBeGreaterThan(-1)
+      await applyD1Migrations(d1, migrations.slice(0, sitesIndex))
+      await db.run(
+        'INSERT INTO domains (id, name, expires_on, notes, tags, registered_on) VALUES (?, ?, ?, ?, ?, ?)',
+        [1, 'legacy.example', '2030-01-01', '已有备注', '["alpha"]', '2020-01-01'],
+      )
+      const applied = await applyD1Migrations(d1, migrations.slice(0, sitesIndex + 1))
+      expect(applied).toEqual([migrations[sitesIndex].name])
+      // 旧数据原样保留，新表结构不改动 domains 行。
+      const rows = await db.all<{
+        id: number
+        name: string
+        expires_on: string
+        notes: string | null
+        tags: string
+        registered_on: string | null
+      }>('SELECT * FROM domains WHERE id = 1')
+      expect(rows[0]).toEqual({
+        id: 1,
+        name: 'legacy.example',
+        expires_on: '2030-01-01',
+        notes: '已有备注',
+        tags: '["alpha"]',
+        registered_on: '2020-01-01',
+      })
+      // sites 表可以读写：可空字段缺省为 NULL，启用开关默认为 1。
+      await db.run('INSERT INTO sites (id, name, url) VALUES (?, ?, ?)', [
+        1,
+        '示例站点',
+        'https://example.com',
+      ])
+      const siteRows = await db.all<{
+        id: number
+        name: string
+        url: string
+        category: string | null
+        icon_url: string | null
+        notes: string | null
+        is_active: number
+      }>('SELECT * FROM sites WHERE id = 1')
+      expect(siteRows[0]).toEqual({
+        id: 1,
+        name: '示例站点',
+        url: 'https://example.com',
+        category: null,
+        icon_url: null,
+        notes: null,
+        is_active: 1,
+      })
+      // CHECK 约束：名称唯一（NOCASE，大小写不同也算重复）、空白名称与网址、非 0/1 的开关都被拒绝。
+      await expect(
+        db.run('INSERT INTO sites (id, name, url) VALUES (?, ?, ?)', [
+          2,
+          '示例站点',
+          'https://other.example',
+        ]),
+      ).rejects.toThrow()
+      await db.run('INSERT INTO sites (id, name, url) VALUES (?, ?, ?)', [
+        2,
+        'Example',
+        'https://other.example',
+      ])
+      await expect(
+        db.run('INSERT INTO sites (id, name, url) VALUES (?, ?, ?)', [
+          3,
+          'EXAMPLE',
+          'https://other.example',
+        ]),
+      ).rejects.toThrow()
+      await expect(
+        db.run('INSERT INTO sites (id, name, url) VALUES (?, ?, ?)', [
+          4,
+          ' ',
+          'https://other.example',
+        ]),
+      ).rejects.toThrow()
+      await expect(
+        db.run('INSERT INTO sites (id, name, url) VALUES (?, ?, ?)', [5, '空白网址', ' ']),
+      ).rejects.toThrow()
+      await expect(
+        db.run('INSERT INTO sites (id, name, url, is_active) VALUES (?, ?, ?, ?)', [
+          6,
+          '坏开关',
+          'https://other.example',
+          2,
+        ]),
       ).rejects.toThrow()
     })
   })

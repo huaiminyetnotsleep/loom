@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./domains": "./src/domains.ts",
+    "./sites": "./src/sites.ts",
     "./auth": "./src/auth.ts"
   },
   "dependencies": {

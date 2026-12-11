@@ -1,4 +1,5 @@
 import type { DomainListOrder, DomainListSort, DomainStatus } from '@loom/contracts/domains'
+import { asciiLower, escapeLike } from './sql.js'
 
 /**
  * 数据库层的最小共享 SQL 接口。Node SQLite 与 Cloudflare D1 的适配器都实现
@@ -44,13 +45,6 @@ export interface DomainListFilters {
   offset: number
   limit: number
 }
-
-/** SQLite 的 LOWER 只折叠 ASCII；JS 侧保持同一口径，避免非 ASCII 被意外匹配。 */
-const asciiLower = (value: string) =>
-  value.replace(/[A-Z]/g, (character) => character.toLowerCase())
-
-/** 转义 LIKE 的通配符与转义符本身，与 SQL 中的 ESCAPE '\' 配合使用。 */
-const escapeLike = (value: string) => value.replace(/[\\%_]/g, (character) => `\\${character}`)
 
 /** 支持排序的列白名单；用户输入只用于查表，不进入 SQL 文本。 */
 const SORT_COLUMNS: Record<DomainListSort, string> = {

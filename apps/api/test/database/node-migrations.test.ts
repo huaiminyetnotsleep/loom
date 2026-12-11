@@ -131,6 +131,65 @@ it('upgrades existing rows with a null registered_on and enforces the 10-char li
   }
 })
 
+it('creates the sites table on upgrade and preserves existing domain rows', () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    // 锚定 0010：先应用它之前的全部迁移（含 0009），写入旧数据，再应用 0010 本身。
+    const sitesIndex = allMigrations.findIndex(({ name }) => name === '0010_sites.sql')
+    expect(sitesIndex).toBeGreaterThan(-1)
+    expect(applyMigrations(db, allMigrations.slice(0, sitesIndex))).toEqual(
+      allMigrations.slice(0, sitesIndex).map(({ name }) => name),
+    )
+    db.exec(
+      "INSERT INTO domains (id, name, expires_on, notes, tags, registered_on) VALUES (1, 'legacy.example', '2030-01-01', '已有备注', '[\"alpha\"]', '2020-01-01')",
+    )
+    expect(applyMigrations(db, allMigrations.slice(0, sitesIndex + 1))).toEqual([
+      allMigrations[sitesIndex].name,
+    ])
+    // 旧数据原样保留，新表结构不改动 domains 行。
+    expect(db.prepare('SELECT * FROM domains WHERE id = 1').get()).toEqual({
+      id: 1,
+      name: 'legacy.example',
+      expires_on: '2030-01-01',
+      notes: '已有备注',
+      tags: '["alpha"]',
+      registered_on: '2020-01-01',
+    })
+    // sites 表可以读写：可空字段缺省为 NULL，启用开关默认为 1。
+    db.exec("INSERT INTO sites (id, name, url) VALUES (1, '示例站点', 'https://example.com')")
+    expect(db.prepare('SELECT * FROM sites WHERE id = 1').get()).toEqual({
+      id: 1,
+      name: '示例站点',
+      url: 'https://example.com',
+      category: null,
+      icon_url: null,
+      notes: null,
+      is_active: 1,
+    })
+    // CHECK 约束：名称唯一（NOCASE 大小写不同也算重复）、空白名称与网址、非 0/1 的开关都被拒绝。
+    expect(() =>
+      db.exec("INSERT INTO sites (id, name, url) VALUES (2, '示例站点', 'https://other.example')"),
+    ).toThrow()
+    expect(() =>
+      db.exec("INSERT INTO sites (id, name, url) VALUES (3, 'example', 'https://other.example')"),
+    ).not.toThrow()
+    expect(() =>
+      db.exec("INSERT INTO sites (id, name, url) VALUES (4, 'EXAMPLE', 'https://other.example')"),
+    ).toThrow()
+    expect(() =>
+      db.exec("INSERT INTO sites (id, name, url) VALUES (5, ' ', 'https://other.example')"),
+    ).toThrow()
+    expect(() => db.exec("INSERT INTO sites (id, name, url) VALUES (6, '空白网址', ' ')")).toThrow()
+    expect(() =>
+      db.exec(
+        "INSERT INTO sites (id, name, url, is_active) VALUES (7, '坏开关', 'https://other.example', 2)",
+      ),
+    ).toThrow()
+  } finally {
+    db.close()
+  }
+})
+
 it('records migrations, upgrades existing data, detects drift, and is repeatable', () => {
   const db = new DatabaseSync(':memory:')
   try {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { domains } from '@loom/database/domains'
+import { sites } from '@loom/database/sites'
 import {
   applyFixtureMigrations,
   d1Fixture,
@@ -115,6 +116,57 @@ for (const [name, createFixture] of [
           'bad-tags.example',
           '2030-01-01',
           'not-json',
+        ]),
+      ).rejects.toThrow()
+    })
+
+    it('enforces database-level site constraints', async () => {
+      const current = await createFixture()
+      fixture = current
+      await applyFixtureMigrations(current.db)
+      const repo = sites(current.db)
+      const created = await repo.create({
+        name: 'Example',
+        url: 'https://example.com',
+        category: null,
+        icon_url: null,
+        notes: null,
+      })
+      expect(created).toEqual({
+        id: 1,
+        name: 'Example',
+        url: 'https://example.com',
+        category: null,
+        icon_url: null,
+        notes: null,
+        is_active: true,
+      })
+      expect(await repo.findByName('Example')).toEqual(created)
+      // 名称列是 NOCASE：直接用 SQL 插入大小写不同的名称也被拒（两个后端一致）。
+      await expect(
+        current.db.run('INSERT INTO sites (id, name, url) VALUES (?, ?, ?)', [
+          2,
+          'EXAMPLE',
+          'https://other.example',
+        ]),
+      ).rejects.toThrow()
+      await expect(
+        current.db.run('INSERT INTO sites (id, name, url) VALUES (?, ?, ?)', [
+          3,
+          ' ',
+          'https://other.example',
+        ]),
+      ).rejects.toThrow()
+      await expect(
+        current.db.run('INSERT INTO sites (id, name, url) VALUES (?, ?, ?)', [4, '空白网址', ' ']),
+      ).rejects.toThrow()
+      // is_active 只能是 0 或 1。
+      await expect(
+        current.db.run('INSERT INTO sites (id, name, url, is_active) VALUES (?, ?, ?, ?)', [
+          5,
+          '坏开关',
+          'https://other.example',
+          2,
         ]),
       ).rejects.toThrow()
     })

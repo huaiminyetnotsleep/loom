@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono'
 import { domains, type Database } from '@loom/database/domains'
 import { createAuth } from './modules/auth/routes.js'
 import { createDomainRoutes } from './modules/domains/routes.js'
+import { createSiteRoutes } from './modules/sites/routes.js'
 
 export interface AppOptions {
   db: Database
@@ -55,6 +56,7 @@ export function createApp(options: AppOptions) {
   })
   app.route('/', routes)
   app.route('/', createDomainRoutes(db, requireAuth))
+  app.route('/', createSiteRoutes(db, requireAuth))
 
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404))
   return app
