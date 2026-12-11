@@ -47,6 +47,7 @@ export function useDomainList() {
     setSort: (sort: DomainListSort, order: DomainListOrder) =>
       dispatch({ type: 'sort', sort, order }),
     setPage: (page: number) => dispatch({ type: 'page', page }),
+    setPageSize: (pageSize: number) => dispatch({ type: 'pageSize', pageSize }),
     clearFilters: () => {
       setSearchInput('')
       dispatch({ type: 'resetFilters' })

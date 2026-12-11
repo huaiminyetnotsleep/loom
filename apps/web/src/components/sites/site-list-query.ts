@@ -1,18 +1,22 @@
 import type { SiteListParams } from '@/api'
 import { clampPage } from '@/components/shared/clamp-page'
 
-/** 列表每页固定条数，与服务端默认值一致。 */
-export const SITES_PAGE_SIZE = 50
+/** 列表每页条数的默认值，与服务端默认值一致；不持久化，每次进入页面用它。 */
+export const SITES_DEFAULT_PAGE_SIZE = 50
+
+/** 每页条数的可选项。 */
+export const SITES_PAGE_SIZE_OPTIONS: readonly number[] = [20, 50, 100]
 
 /** 启用筛选值：`all` 表示不筛选。 */
 export type SiteActiveFilter = 'all' | 'active' | 'inactive'
 
-/** 站点列表的查询条件；页码独立于筛选条件管理。 */
+/** 站点列表的查询条件；页码与每页条数独立于筛选条件管理。 */
 export interface SiteListState {
   q: string
   category: string | null
   active: SiteActiveFilter
   page: number
+  pageSize: number
 }
 
 export const initialSiteListState: SiteListState = {
@@ -20,6 +24,7 @@ export const initialSiteListState: SiteListState = {
   category: null,
   active: 'all',
   page: 1,
+  pageSize: SITES_DEFAULT_PAGE_SIZE,
 }
 
 export type SiteListAction =
@@ -27,6 +32,7 @@ export type SiteListAction =
   | { type: 'category'; category: string | null }
   | { type: 'active'; active: SiteActiveFilter }
   | { type: 'page'; page: number }
+  | { type: 'pageSize'; pageSize: number }
   | { type: 'resetFilters' }
   | { type: 'clampPage'; total: number; pageSize: number }
 
@@ -46,6 +52,12 @@ export function siteListReducer(state: SiteListState, action: SiteListAction): S
     case 'page': {
       const page = Math.max(1, action.page)
       return page === state.page ? state : { ...state, page }
+    }
+    case 'pageSize': {
+      // 只有可选项之一且与当前值不同才更新；改变后回到第 1 页。
+      if (!SITES_PAGE_SIZE_OPTIONS.includes(action.pageSize)) return state
+      if (action.pageSize === state.pageSize) return state
+      return { ...state, pageSize: action.pageSize, page: 1 }
     }
     case 'resetFilters':
       return { ...state, q: '', category: null, active: 'all', page: 1 }
@@ -68,6 +80,6 @@ export function toSiteListParams(state: SiteListState): SiteListParams {
     category: state.category ?? undefined,
     active: state.active === 'all' ? undefined : state.active === 'active',
     page: state.page,
-    pageSize: SITES_PAGE_SIZE,
+    pageSize: state.pageSize,
   }
 }

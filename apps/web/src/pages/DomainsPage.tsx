@@ -7,7 +7,11 @@ import { DomainDeleteDialog } from '@/components/domains/DomainDeleteDialog'
 import { DomainFormDialog } from '@/components/domains/DomainFormDialog'
 import { DomainTable } from '@/components/domains/DomainTable'
 import { DomainToolbar } from '@/components/domains/DomainToolbar'
-import { DOMAINS_PAGE_SIZE, hasActiveFilters } from '@/components/domains/domain-list-query'
+import {
+  DOMAINS_DEFAULT_PAGE_SIZE,
+  DOMAINS_PAGE_SIZE_OPTIONS,
+  hasActiveFilters,
+} from '@/components/domains/domain-list-query'
 import {
   createSelection,
   removeSelected,
@@ -34,13 +38,14 @@ export default function DomainsPage() {
     setTag,
     setSort,
     setPage,
+    setPageSize,
     clearFilters,
     query,
   } = useDomainList()
 
   const domains = query.data?.domains ?? []
   const total = query.data?.total ?? 0
-  const pageSize = query.data?.pageSize ?? DOMAINS_PAGE_SIZE
+  const pageSize = query.data?.pageSize ?? DOMAINS_DEFAULT_PAGE_SIZE
   const filtered = hasActiveFilters(state)
   // 页码超出总页数时先保持加载态，等待回落到最后一页，避免闪出错误的空状态。
   const correctingPage = domains.length === 0 && total > 0
@@ -208,6 +213,8 @@ export default function DomainsPage() {
               pageSize={pageSize}
               total={total}
               onPageChange={setPage}
+              pageSizeOptions={DOMAINS_PAGE_SIZE_OPTIONS}
+              onPageSizeChange={setPageSize}
             />
           )}
         </div>

@@ -15,6 +15,7 @@ const onPage: DomainListState = {
   sort: 'name',
   order: 'desc',
   page: 3,
+  pageSize: 20,
 }
 
 describe('domainListReducer', () => {
@@ -66,6 +67,21 @@ describe('domainListReducer', () => {
     expect(next.sort).toBe('name')
   })
 
+  it('resets to page 1 when the page size changes', () => {
+    const next = domainListReducer(onPage, { type: 'pageSize', pageSize: 100 })
+
+    expect(next.pageSize).toBe(100)
+    expect(next.page).toBe(1)
+    expect(next.q).toBe('example')
+    expect(next.status).toBe('active')
+  })
+
+  it('rejects page sizes outside the options and ignores the current value', () => {
+    expect(domainListReducer(onPage, { type: 'pageSize', pageSize: 33 })).toBe(onPage)
+    expect(domainListReducer(onPage, { type: 'pageSize', pageSize: 0 })).toBe(onPage)
+    expect(domainListReducer(onPage, { type: 'pageSize', pageSize: 20 })).toBe(onPage)
+  })
+
   it('clears search and status but keeps sorting when filters reset', () => {
     const next = domainListReducer(onPage, { type: 'resetFilters' })
 
@@ -111,7 +127,7 @@ describe('hasActiveFilters', () => {
 })
 
 describe('toDomainListParams', () => {
-  it('omits empty filters and always sends fixed paging', () => {
+  it('omits empty filters and sends the default page size on first load', () => {
     expect(toDomainListParams(initialDomainListState)).toEqual({
       q: undefined,
       status: undefined,
@@ -123,7 +139,7 @@ describe('toDomainListParams', () => {
     })
   })
 
-  it('passes applied filters through', () => {
+  it('passes applied filters and the selected page size through', () => {
     expect(toDomainListParams(onPage)).toEqual({
       q: 'example',
       status: 'active',
@@ -133,5 +149,6 @@ describe('toDomainListParams', () => {
       page: 3,
       pageSize: 20,
     })
+    expect(toDomainListParams({ ...onPage, pageSize: 100 }).pageSize).toBe(100)
   })
 })

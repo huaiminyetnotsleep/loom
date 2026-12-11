@@ -27,13 +27,14 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/components/domains/use-domain-list', () => ({
   useDomainList: () => ({
-    state: { status: 'all', tag: null, q: '', sort: 'id', order: 'asc', page: 2 },
+    state: { status: 'all', tag: null, q: '', sort: 'id', order: 'asc', page: 2, pageSize: 20 },
     searchInput: '',
     setSearchInput: vi.fn(),
     setStatus: vi.fn(),
     setTag: vi.fn(),
     setSort: vi.fn(),
     setPage: vi.fn(),
+    setPageSize: vi.fn(),
     clearFilters: vi.fn(),
     query: mocks.query,
   }),
@@ -83,5 +84,14 @@ describe('DomainsPage list states', () => {
     expect(markup).toContain('aria-busy="true"')
     expect(markup).not.toContain('old.example')
     expect(markup).not.toContain('没有符合条件的域名')
+  })
+
+  it('renders rows with pagination and the page size select when data is ready', () => {
+    const markup = renderToStaticMarkup(<DomainsPage />)
+    expect(markup).toContain('old.example')
+    expect(markup).toContain('aria-label="域名列表分页"')
+    expect(markup).toContain('第 2 / 2 页')
+    expect(markup).toContain('aria-label="每页条数"')
+    expect(markup).toContain('每页 20 条')
   })
 })

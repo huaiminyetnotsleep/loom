@@ -184,24 +184,24 @@ Loom/
 | `src/components/domains/DomainTable.test.tsx`             | 表格备注预览、倒计时、以此新建入口与两类空状态的组件测试。                                                                                                      |
 | `src/components/domains/DomainToolbar.tsx`                | 域名页顶部工具栏：搜索、状态筛选、排序与新建域名按钮。                                                                                                          |
 | `src/components/domains/DomainToolbar.test.tsx`           | 工具栏可访问名称与清除搜索按钮的组件测试。                                                                                                                      |
-| `src/components/domains/domain-list-query.ts`             | 列表查询条件 reducer、页码边界、筛选判断与请求参数转换。                                                                                                        |
-| `src/components/domains/domain-list-query.test.ts`        | 查询条件重置、页码边界与参数转换的单元测试。                                                                                                                    |
-| `src/components/domains/use-domain-list.ts`               | 域名列表查询状态：搜索防抖、条件变化重置页码、保留上一页数据与总数回落。                                                                                        |
-| `src/components/domains/domain-selection.ts`              | 勾选状态纯逻辑：勾选与查询条件绑定（改条件即失效、翻页保留）、单条增删、当前页全选/取消与表头三态。                                                             |
+| `src/components/domains/domain-list-query.ts`             | 列表查询条件 reducer、每页条数状态（默认 20，可选 20/50/100）、页码边界、筛选判断与请求参数转换。                                                               |
+| `src/components/domains/domain-list-query.test.ts`        | 查询条件重置、每页条数切换、页码边界与参数转换的单元测试。                                                                                                      |
+| `src/components/domains/use-domain-list.ts`               | 域名列表查询状态：搜索防抖、条件变化重置页码、切换每页条数、保留上一页数据与总数回落。                                                                          |
+| `src/components/domains/domain-selection.ts`              | 勾选状态纯逻辑：勾选与查询条件绑定（改条件即失效，翻页与改每页条数保留）、单条增删、当前页全选/取消与表头三态。                                                 |
 | `src/components/domains/domain-selection.test.ts`         | 勾选增删、跨页保留、条件失效与表头三态的单元测试。                                                                                                              |
 | `src/components/domains/domain-form.ts`                   | 表单值转请求体（备注去首尾空格、为空时传 null）与表单初始值计算（编辑取原值、新建可带模板）。                                                                   |
 | `src/components/domains/domain-form.test.ts`              | 表单值转换与表单初始值的单元测试。                                                                                                                              |
 | `src/components/domains/StatusBadge.tsx`                  | 到期状态徽标（正常/即将到期/已过期）。                                                                                                                          |
-| `src/components/shared/Pagination.tsx`                    | 列表分页通用组件：上一页/下一页、首尾页禁用与页范围播报；`<nav>` 的读屏名称由调用方传入。                                                                       |
-| `src/components/shared/__tests__/Pagination.test.tsx`     | 分页读屏名称、页范围与首尾页状态的组件测试。                                                                                                                    |
+| `src/components/shared/Pagination.tsx`                    | 列表分页通用组件：上一页/下一页、首尾页禁用与页范围播报；`<nav>` 的读屏名称由调用方传入；同时传入可选条数与回调时显示「每页 N 条」下拉（窄屏隐藏）。            |
+| `src/components/shared/__tests__/Pagination.test.tsx`     | 分页读屏名称、页范围、首尾页状态与每页条数下拉的组件测试。                                                                                                      |
 | `src/components/shared/ListEmptyState.tsx`                | 列表空状态通用组件：区分「还没有内容」与筛选无结果，文案、图标与清除筛选动作由调用方传入。                                                                      |
 | `src/components/shared/__tests__/ListEmptyState.test.tsx` | 空状态两类文案与清除筛选按钮的组件测试。                                                                                                                        |
 | `src/components/shared/NotesDialog.tsx`                   | 只读备注弹窗通用组件：标题、读屏描述与内容由调用方传入，保留换行、弹窗内滚动。                                                                                  |
 | `src/components/shared/__tests__/NotesDialog.test.tsx`    | 备注弹窗标题、读屏描述与内容传递的组件测试。                                                                                                                    |
 | `src/components/shared/clamp-page.ts`                     | 页码边界纯函数：把页码限制在 1 到最后一页之间，空结果保留第 1 页。                                                                                              |
-| `src/components/sites/site-list-query.ts`                 | 站点列表查询条件 reducer、筛选判断与请求参数转换。                                                                                                              |
-| `src/components/sites/__tests__/site-list-query.test.ts`  | 查询条件重置、页码边界与参数转换的单元测试。                                                                                                                    |
-| `src/components/sites/use-site-list.ts`                   | 站点列表查询状态：搜索防抖、条件变化重置页码、保留上一页数据与总数回落。                                                                                        |
+| `src/components/sites/site-list-query.ts`                 | 站点列表查询条件 reducer、每页条数状态（默认 50，可选 20/50/100）、筛选判断与请求参数转换。                                                                     |
+| `src/components/sites/__tests__/site-list-query.test.ts`  | 查询条件重置、每页条数切换、页码边界与参数转换的单元测试。                                                                                                      |
+| `src/components/sites/use-site-list.ts`                   | 站点列表查询状态：搜索防抖、条件变化重置页码、切换每页条数、保留上一页数据与总数回落。                                                                          |
 | `src/components/sites/__tests__/use-site-list.test.tsx`   | 列表查询不保留上一页数据的单元测试。                                                                                                                            |
 | `src/components/sites/SiteToolbar.tsx`                    | 站点页顶部工具栏：搜索、分类筛选（带数量与失败重试）与启用筛选。                                                                                                |
 | `src/components/sites/__tests__/SiteToolbar.test.tsx`     | 工具栏可访问名称与清除搜索按钮的组件测试。                                                                                                                      |

@@ -12,6 +12,7 @@ const onPage: SiteListState = {
   category: '家庭服务',
   active: 'inactive',
   page: 3,
+  pageSize: 50,
 }
 
 describe('siteListReducer', () => {
@@ -52,6 +53,21 @@ describe('siteListReducer', () => {
     expect(next.active).toBe('inactive')
   })
 
+  it('resets to page 1 when the page size changes', () => {
+    const next = siteListReducer(onPage, { type: 'pageSize', pageSize: 20 })
+
+    expect(next.pageSize).toBe(20)
+    expect(next.page).toBe(1)
+    expect(next.q).toBe('nas')
+    expect(next.category).toBe('家庭服务')
+  })
+
+  it('rejects page sizes outside the options and ignores the current value', () => {
+    expect(siteListReducer(onPage, { type: 'pageSize', pageSize: 33 })).toBe(onPage)
+    expect(siteListReducer(onPage, { type: 'pageSize', pageSize: 0 })).toBe(onPage)
+    expect(siteListReducer(onPage, { type: 'pageSize', pageSize: 50 })).toBe(onPage)
+  })
+
   it('clears search, category and active filters when filters reset', () => {
     const next = siteListReducer(onPage, { type: 'resetFilters' })
 
@@ -85,7 +101,7 @@ describe('hasActiveFilters', () => {
 })
 
 describe('toSiteListParams', () => {
-  it('omits empty filters and always sends fixed paging', () => {
+  it('omits empty filters and sends the default page size on first load', () => {
     expect(toSiteListParams(initialSiteListState)).toEqual({
       q: undefined,
       category: undefined,
@@ -95,7 +111,7 @@ describe('toSiteListParams', () => {
     })
   })
 
-  it('passes applied filters through and maps active to a boolean', () => {
+  it('passes applied filters, the selected page size and maps active to a boolean', () => {
     expect(toSiteListParams(onPage)).toEqual({
       q: 'nas',
       category: '家庭服务',
@@ -104,5 +120,6 @@ describe('toSiteListParams', () => {
       pageSize: 50,
     })
     expect(toSiteListParams({ ...onPage, active: 'active' }).active).toBe(true)
+    expect(toSiteListParams({ ...onPage, pageSize: 100 }).pageSize).toBe(100)
   })
 })

@@ -1,6 +1,10 @@
 import { SiteTable } from '@/components/sites/SiteTable'
 import { SiteToolbar } from '@/components/sites/SiteToolbar'
-import { SITES_PAGE_SIZE, hasActiveFilters } from '@/components/sites/site-list-query'
+import {
+  SITES_DEFAULT_PAGE_SIZE,
+  SITES_PAGE_SIZE_OPTIONS,
+  hasActiveFilters,
+} from '@/components/sites/site-list-query'
 import { useSiteList } from '@/components/sites/use-site-list'
 import { Pagination } from '@/components/shared/Pagination'
 import { useGlobalLoading } from '@/stores/loading'
@@ -14,13 +18,14 @@ export default function SitesPage() {
     setCategory,
     setActive,
     setPage,
+    setPageSize,
     clearFilters,
     query,
   } = useSiteList()
 
   const sites = query.data?.sites ?? []
   const total = query.data?.total ?? 0
-  const pageSize = query.data?.pageSize ?? SITES_PAGE_SIZE
+  const pageSize = query.data?.pageSize ?? SITES_DEFAULT_PAGE_SIZE
   const filtered = hasActiveFilters(state)
   // 页码超出总页数时先保持加载态，等待回落到最后一页，避免闪出错误的空状态。
   const correctingPage = sites.length === 0 && total > 0
@@ -60,6 +65,8 @@ export default function SitesPage() {
               pageSize={pageSize}
               total={total}
               onPageChange={setPage}
+              pageSizeOptions={SITES_PAGE_SIZE_OPTIONS}
+              onPageSizeChange={setPageSize}
             />
           )}
         </div>

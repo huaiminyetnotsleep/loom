@@ -1,8 +1,8 @@
 import type { DomainRow } from '@/api'
 import type { DomainListState } from './domain-list-query'
 
-/** 与勾选绑定的查询条件：翻页不在此列，其余条件变化时勾选整体失效。 */
-export type SelectionConditions = Omit<DomainListState, 'page'>
+/** 与勾选绑定的查询条件：页码与每页条数不在此列，其余条件变化时勾选整体失效。 */
+export type SelectionConditions = Omit<DomainListState, 'page' | 'pageSize'>
 
 /** 一条勾选记录：确认框要列出域名，而翻页后当前页已没有其他页的数据。 */
 export interface SelectedDomain {
@@ -47,7 +47,7 @@ export function reconcileSelection(
 
 /**
  * 当前条件下有效的勾选；条件（搜索、状态、标签、排序）已变化时返回空数组。
- * 页码不在比较范围内，因此翻页后勾选保留。
+ * 页码与每页条数不在比较范围内，因此翻页和改变每页条数后勾选保留。
  */
 export function resolveSelection(
   selection: DomainSelection,

@@ -40,6 +40,7 @@ export function useSiteList() {
     setCategory: (category: string | null) => dispatch({ type: 'category', category }),
     setActive: (active: SiteActiveFilter) => dispatch({ type: 'active', active }),
     setPage: (page: number) => dispatch({ type: 'page', page }),
+    setPageSize: (pageSize: number) => dispatch({ type: 'pageSize', pageSize }),
     clearFilters: () => {
       setSearchInput('')
       dispatch({ type: 'resetFilters' })

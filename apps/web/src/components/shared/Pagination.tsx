@@ -1,5 +1,12 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 
 export interface PaginationProps {
   /** `<nav>` 的读屏名称，用于区分不同列表的分页区域。 */
@@ -8,14 +15,29 @@ export interface PaginationProps {
   pageSize: number
   total: number
   onPageChange: (page: number) => void
+  /** 可选的每页条数；与 `onPageSizeChange` 同时提供时才显示切换下拉。 */
+  pageSizeOptions?: readonly number[]
+  onPageSizeChange?: (pageSize: number) => void
 }
 
-/** 列表分页：每页条数固定，窄屏单行展示摘要与图标翻页，宽屏展示完整范围。 */
-export function Pagination({ label, page, pageSize, total, onPageChange }: PaginationProps) {
+/**
+ * 列表分页：窄屏单行展示摘要与图标翻页，宽屏展示完整范围；
+ * 同时提供 `pageSizeOptions` 与 `onPageSizeChange` 时，翻页按钮左侧多一个每页条数下拉（窄屏不显示）。
+ */
+export function Pagination({
+  label,
+  page,
+  pageSize,
+  total,
+  onPageChange,
+  pageSizeOptions,
+  onPageSizeChange,
+}: PaginationProps) {
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
   const currentPage = Math.min(Math.max(1, page), pageCount)
   const start = total === 0 ? 0 : (currentPage - 1) * pageSize + 1
   const end = Math.min(currentPage * pageSize, total)
+  const hasPageSizeSelect = pageSizeOptions !== undefined && onPageSizeChange !== undefined
 
   return (
     <nav
@@ -35,6 +57,25 @@ export function Pagination({ label, page, pageSize, total, onPageChange }: Pagin
         </span>
       </p>
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        {hasPageSizeSelect && (
+          <div className="hidden items-center lg:flex">
+            <Select
+              value={String(pageSize)}
+              onValueChange={(value) => onPageSizeChange?.(Number(value))}
+            >
+              <SelectTrigger aria-label="每页条数" className="h-7 w-36">
+                <SelectValue>每页 {pageSize} 条</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {pageSizeOptions.map((size) => (
+                  <SelectItem key={size} value={String(size)}>
+                    每页 {size} 条
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
         <Button
           type="button"
           variant="outline"

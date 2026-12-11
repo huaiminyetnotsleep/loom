@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DomainRow } from '@/api'
-import { initialDomainListState } from '../domain-list-query'
+import { initialDomainListState, type DomainListState } from '../domain-list-query'
 import {
   createSelection,
   pageSelectionState,
@@ -12,7 +12,7 @@ import {
   togglePage,
 } from '../domain-selection'
 
-// DomainListState 结构上包含 SelectionConditions 的五个字段，页码不参与比较。
+// DomainListState 结构上包含 SelectionConditions 的五个字段，页码与每页条数不参与比较。
 const conditions = initialDomainListState
 
 const row = (id: number): DomainRow => ({
@@ -48,6 +48,14 @@ describe('reconcileSelection', () => {
     const original = toggleDomain(createSelection(conditions), row(1), conditions)
     const nextPage = { ...conditions, page: 2 }
     expect(reconcileSelection(original, nextPage)).toBe(original)
+  })
+
+  it('preserves selection when only the page size changes', () => {
+    const original = toggleDomain(createSelection(conditions), row(1), conditions)
+    // 与页面一致：把整个 DomainListState 作为条件传入（页码与每页条数被忽略）。
+    const biggerPage: DomainListState = { ...conditions, pageSize: 100 }
+    expect(reconcileSelection(original, biggerPage)).toBe(original)
+    expect(resolveSelection(original, biggerPage)).toEqual([{ id: 1, name: 'domain-1.com' }])
   })
 
   it.each([
