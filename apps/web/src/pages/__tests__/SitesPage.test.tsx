@@ -120,6 +120,19 @@ describe('SitesPage list states', () => {
     expect(markup).toContain('aria-label="删除 old.example"')
   })
 
+  it('mounts both the card list and table containers for the 1024px breakpoint switch', () => {
+    const markup = renderPage()
+
+    // 窄屏卡片与宽屏表格各有一个包裹容器，切换断点时不重复渲染页面级状态。
+    expect(markup).toContain('lg:hidden')
+    expect(markup).toContain('hidden lg:block')
+    // 两种视图共用同一组行操作回调，各渲染一次编辑与删除按钮。
+    expect(markup.match(/aria-label="编辑 old\.example"/g)).toHaveLength(2)
+    expect(markup.match(/aria-label="删除 old\.example"/g)).toHaveLength(2)
+    expect(markup).toContain('data-testid="site-form-dialog"')
+    expect(markup).toContain('data-testid="site-delete-dialog"')
+  })
+
   it('mounts the form and delete dialogs with live region and alert wiring', () => {
     const markup = renderPage()
 

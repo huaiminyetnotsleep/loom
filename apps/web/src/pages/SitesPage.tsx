@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { SiteRow } from '@/api'
 import { sitesQueryKey, updateSite } from '@/api'
+import { SiteCardList } from '@/components/sites/SiteCardList'
 import { SiteDeleteDialog } from '@/components/sites/SiteDeleteDialog'
 import { SiteFormDialog } from '@/components/sites/SiteFormDialog'
 import { SiteTable } from '@/components/sites/SiteTable'
@@ -165,17 +166,31 @@ export default function SitesPage() {
         <div className="min-h-64" aria-busy="true" />
       ) : (
         <div className="animate-in fade-in-0 duration-200">
-          {/* 窄屏卡片视图是任务 4 的内容；此前表格随容器横向滚动，两种断点共用一套表格。 */}
-          <SiteTable
-            sites={sites}
-            filtered={filtered}
-            onClearFilters={clearFilters}
-            onToggleActive={handleToggleActive}
-            togglingIds={togglingIds}
-            onEdit={openEdit}
-            onDelete={openDelete}
-            fallbackFocusRef={createButtonRef}
-          />
+          {/* 窄于 1024px 用卡片列表，1024px 及以上用表格；两种视图共用同一组分页与操作回调。 */}
+          <div className="lg:hidden">
+            <SiteCardList
+              sites={sites}
+              filtered={filtered}
+              onClearFilters={clearFilters}
+              onToggleActive={handleToggleActive}
+              togglingIds={togglingIds}
+              onEdit={openEdit}
+              onDelete={openDelete}
+              fallbackFocusRef={createButtonRef}
+            />
+          </div>
+          <div className="hidden lg:block">
+            <SiteTable
+              sites={sites}
+              filtered={filtered}
+              onClearFilters={clearFilters}
+              onToggleActive={handleToggleActive}
+              togglingIds={togglingIds}
+              onEdit={openEdit}
+              onDelete={openDelete}
+              fallbackFocusRef={createButtonRef}
+            />
+          </div>
           {total > 0 && (
             <Pagination
               label="站点列表分页"

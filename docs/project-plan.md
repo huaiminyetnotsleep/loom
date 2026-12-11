@@ -220,6 +220,8 @@ Loom/
 | `src/components/sites/SiteEmptyState.tsx`                           | 站点列表空状态：区分「还没有站点」与筛选无结果，并提供清除筛选。                                                                                                        |
 | `src/components/sites/SiteTable.tsx`                                | 站点表格：名称新标签页链接、网址小字、分类小块、备注预览与弹窗查看（关闭后恢复焦点）、启用开关（请求进行中不可重复切换）与编辑、删除操作；容器内横向滚动。              |
 | `src/components/sites/__tests__/SiteTable.test.tsx`                 | 表头顺序、链接属性、占位符、启用开关、行操作与两类空状态的组件测试。                                                                                                    |
+| `src/components/sites/SiteCardList.tsx`                             | 窄于 1024px 的站点卡片：图标、名称链接、分类、网址、备注预览与全文弹窗、启用开关、编辑与删除。                                                                          |
+| `src/components/sites/__tests__/SiteCardList.test.tsx`              | 卡片内容、开关状态、行操作与空状态的组件测试。                                                                                                                          |
 | `src/components/layout/AppLayout.tsx`                               | 路由布局兼应用外壳：侧栏、header（主题切换、登出）与内容区，含手机导航抽屉。                                                                                            |
 | `src/components/layout/LogoutButton.tsx`                            | header 右侧的退出登录按钮。                                                                                                                                             |
 | `src/components/layout/SidebarNav.tsx`                              | 侧栏导航菜单与当前项高亮，支持折叠态与导航回调。                                                                                                                        |
@@ -231,7 +233,7 @@ Loom/
 | `src/components/theme/theme.test.ts`                                | 主题逻辑单元测试。                                                                                                                                                      |
 | `src/pages/LoginPage.tsx`                                           | 登录/初始化页面容器。                                                                                                                                                   |
 | `src/pages/DomainsPage.tsx`                                         | 域名管理主页：组合筛选、分页、卡片/表格列表、勾选状态与新建/编辑弹窗、单条/批量删除确认及焦点恢复。                                                                     |
-| `src/pages/SitesPage.tsx`                                           | 站点管理主页：组合筛选、分页、表格列表与新建/编辑弹窗、删除确认、启用开关（统一发请求、读屏播报、失败提示与焦点恢复）；窄屏卡片视图待后续任务。                         |
+| `src/pages/SitesPage.tsx`                                           | 站点管理主页：组合筛选、分页、卡片与表格按 1024px 切换、新建/编辑弹窗、删除确认、启用开关（统一发请求、读屏播报、失败提示与焦点恢复）。                                 |
 | `src/pages/__tests__/SitesPage.test.tsx`                            | 列表加载失败、翻页加载态、数据就绪与弹窗接线的组件测试。                                                                                                                |
 | `src/routes/index.tsx`                                              | 路由表：`RequireAuth` 门控与嵌套布局路由。                                                                                                                              |
 | `src/routes/paths.ts`                                               | 路由路径常量。                                                                                                                                                          |
