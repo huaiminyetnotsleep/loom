@@ -8,6 +8,7 @@ import { SiteFormDialog } from '@/components/sites/SiteFormDialog'
 import { SiteTable } from '@/components/sites/SiteTable'
 import { SiteToolbar } from '@/components/sites/SiteToolbar'
 import { describeSiteError } from '@/components/sites/site-errors'
+import { notifySiteToggled, notifySiteToggleFailed } from '@/components/sites/site-toast'
 import {
   SITES_DEFAULT_PAGE_SIZE,
   SITES_PAGE_SIZE_OPTIONS,
@@ -87,10 +88,8 @@ export default function SitesPage() {
     focusFirstVisible(openerRef.current, createButtonRef.current)
   }
 
-  // 启用开关：请求由页面统一发出；进行中忽略重复切换，结果用读屏播报，失败在工具栏下提示。
+  // 启用开关：请求由页面统一发出；进行中忽略重复切换，结果统一用右下角 toast 提示。
   const [togglingIds, setTogglingIds] = useState<ReadonlySet<number>>(() => new Set())
-  const [toggleError, setToggleError] = useState<string | null>(null)
-  const [toggleAnnouncement, setToggleAnnouncement] = useState('')
 
   // 进行中的拦截用 ref 同步判断：同一时刻的两次触发都发生在重新渲染之前，
   // 只看 togglingIds 这个 state 拦不住，ref 的 Set 原地增删则即时生效。
@@ -106,13 +105,14 @@ export default function SitesPage() {
       await queryClient.invalidateQueries({ queryKey: sitesQueryKey })
     },
     onSuccess: (_data, variables) => {
-      setToggleError(null)
-      setToggleAnnouncement(
-        variables.active ? `已启用 ${variables.site.name}` : `已停用 ${variables.site.name}`,
-      )
+      notifySiteToggled(variables.site.name, variables.active)
     },
-    onError: (error: unknown) => {
-      setToggleError(describeSiteError(error, '操作失败'))
+    onError: (error: unknown, variables) => {
+      notifySiteToggleFailed(
+        variables.site.name,
+        variables.active,
+        describeSiteError(error, '操作失败'),
+      )
     },
     onSettled: (_data, _error, variables) => {
       togglingIdsRef.current.delete(variables.site.id)
@@ -127,7 +127,6 @@ export default function SitesPage() {
   const handleToggleActive = (site: SiteRow) => {
     if (togglingIdsRef.current.has(site.id)) return
     togglingIdsRef.current.add(site.id)
-    setToggleError(null)
     setTogglingIds((prev) => new Set(prev).add(site.id))
     toggleMutation.mutate({ site, active: !site.is_active })
   }
@@ -144,14 +143,6 @@ export default function SitesPage() {
         onCreate={openCreate}
         createButtonRef={createButtonRef}
       />
-      <p role="status" aria-live="polite" className="sr-only">
-        {toggleAnnouncement}
-      </p>
-      {toggleError && (
-        <div role="alert" className="mb-4 text-sm text-destructive">
-          {toggleError}
-        </div>
-      )}
       <p role="status" aria-live="polite" className="sr-only">
         {query.data ? `共 ${total} 个站点` : ''}
       </p>

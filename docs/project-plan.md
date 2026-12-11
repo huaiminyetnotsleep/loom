@@ -160,7 +160,7 @@ Loom/
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `index.html`                                                        | Vite HTML 入口，挂载 `#root`，内联防闪烁主题脚本。                                                                                                                      |
 | `src/main.tsx`                                                      | 应用引导：注册 401 处理、启动时拉取认证状态、挂载 QueryClient、Router 与 ThemeProvider。                                                                                |
-| `src/App.tsx`                                                       | 根组件，仅渲染路由。                                                                                                                                                    |
+| `src/App.tsx`                                                       | 根组件，渲染路由、全局加载层与 toast 容器。                                                                                                                             |
 | `src/style.css`                                                     | Tailwind v4 引入与 shadcn 明暗主题变量。                                                                                                                                |
 | `src/vite-env.d.ts`                                                 | Vite 客户端类型引用。                                                                                                                                                   |
 | `src/api/client.ts`                                                 | `fetch` 封装：JSON 处理、`ApiError`、401 统一登出、`authExempt` 跳过凭据类请求。                                                                                        |
@@ -171,6 +171,7 @@ Loom/
 | `src/api/__tests__/sites.test.ts`                                   | 站点列表查询参数构造、查询键、请求路径与增删改请求体的单元测试。                                                                                                        |
 | `src/api/index.ts`                                                  | API 模块汇总导出（client、domains、sites）。                                                                                                                            |
 | `src/components/ui/*.tsx`                                           | shadcn/ui 基础组件（alert-dialog、badge、button、card、checkbox、dialog、dropdown-menu、input、label、select、sheet、switch、table、textarea、tooltip），只放通用样式。 |
+| `src/components/ui/sonner.tsx`                                      | 全局 toast 容器：主题接入 ThemeProvider，配色沿用 popover 变量，位置为右下角。                                                                                          |
 | `src/components/auth/AuthForm.tsx`                                  | 登录与首次设置密码共用表单。                                                                                                                                            |
 | `src/components/domains/DomainBatchBar.tsx`                         | 桌面端批量操作栏：有勾选时底部居中悬浮（z-30），显示已选条数，提供删除与取消选择。                                                                                      |
 | `src/components/domains/__tests__/DomainBatchBar.test.tsx`          | 操作栏条数播报、按钮与悬浮定位的组件测试。                                                                                                                              |
@@ -191,6 +192,8 @@ Loom/
 | `src/components/domains/__tests__/domain-selection.test.ts`         | 勾选增删、跨页保留、条件失效与表头三态的单元测试。                                                                                                                      |
 | `src/components/domains/domain-form.ts`                             | 表单值转请求体（备注去首尾空格、为空时传 null）与表单初始值计算（编辑取原值、新建可带模板）。                                                                           |
 | `src/components/domains/__tests__/domain-form.test.ts`              | 表单值转换与表单初始值的单元测试。                                                                                                                                      |
+| `src/components/domains/domain-toast.ts`                            | 域名新建、编辑、删除与批量删除成功的 toast 文案（成功提示停留 4 秒）。                                                                                                  |
+| `src/components/domains/__tests__/domain-toast.test.ts`             | 域名成功提示的文案与时长单元测试。                                                                                                                                      |
 | `src/components/domains/StatusBadge.tsx`                            | 到期状态徽标（正常/即将到期/已过期）。                                                                                                                                  |
 | `src/components/shared/Pagination.tsx`                              | 列表分页通用组件：上一页/下一页、首尾页禁用与页范围播报；`<nav>` 的读屏名称由调用方传入；同时传入可选条数与回调时显示「每页 N 条」下拉（窄屏隐藏）。                    |
 | `src/components/shared/__tests__/Pagination.test.tsx`               | 分页读屏名称、页范围、首尾页状态与每页条数下拉的组件测试。                                                                                                              |
@@ -209,6 +212,8 @@ Loom/
 | `src/components/sites/__tests__/site-errors.test.ts`                | 错误码到文案映射与回退的单元测试。                                                                                                                                      |
 | `src/components/sites/site-form.ts`                                 | 表单值类型与初始值（编辑取原值）、字段校验（与后端契约共用长度常量与网址规则）与新建请求体转换（空可选字段传 null）。                                                   |
 | `src/components/sites/__tests__/site-form.test.ts`                  | 表单校验（localhost、内网 IP 与非法网址）、空值转 null 与初始值的单元测试。                                                                                             |
+| `src/components/sites/site-toast.ts`                                | 站点启用切换、新建、编辑、删除的 toast 文案（成功 4 秒、失败 6 秒）。                                                                                                   |
+| `src/components/sites/__tests__/site-toast.test.ts`                 | 站点成功与失败 toast 的文案与时长单元测试。                                                                                                                             |
 | `src/components/sites/SiteFormDialog.tsx`                           | 新建与编辑共用的弹窗表单：字段级校验与焦点管理、分类快捷按钮（打开时请求）、图标预览防抖（停止输入且网址合法才更新预览）。                                              |
 | `src/components/sites/__tests__/SiteFormDialog.test.tsx`            | 表单弹窗的标题、字段、分类快捷按钮与请求体的组件测试。                                                                                                                  |
 | `src/components/sites/SiteDeleteDialog.tsx`                         | 删除确认对话框：进行中禁止 Esc、失败显示错误、成功后等列表刷新再关闭。                                                                                                  |

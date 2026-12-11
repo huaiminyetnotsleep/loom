@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { domainsQueryKey, removeDomains, tagsQueryKey } from '@/api'
 import type { SelectedDomain } from '@/components/domains/domain-selection'
 import { describeDomainError } from './domain-errors'
+import { notifyDomainsBatchDeleted } from './domain-toast'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -57,6 +58,7 @@ export function DomainBatchDeleteDialog({
     onSuccess: ({ deletedCount, failedItems }) => {
       if (failedItems.length === 0) {
         // 全部成功：清空勾选（操作栏随之消失）并关闭确认框。
+        notifyDomainsBatchDeleted(deletedCount)
         onAllDeleted()
         onOpenChange(false)
         return

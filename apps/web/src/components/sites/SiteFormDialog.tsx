@@ -25,6 +25,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { SiteIcon } from './SiteIcon'
 import { previewIconUrl, previewSiteUrl } from './site-icon'
 import { describeSiteError } from './site-errors'
+import { notifySiteCreated, notifySiteUpdated } from './site-toast'
 import { initialFormValues, toSiteInput, validateSiteForm } from './site-form'
 import type { SiteFormField, SiteFormErrors, SiteFormValues } from './site-form'
 
@@ -113,7 +114,12 @@ export function SiteFormDialog({
       ])
       return row
     },
-    onSuccess: () => {
+    onSuccess: (row) => {
+      if (editing) {
+        notifySiteUpdated(row.name)
+      } else {
+        notifySiteCreated(row.name)
+      }
       onOpenChange(false)
     },
     onError: (error: unknown) => {

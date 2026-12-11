@@ -5,6 +5,7 @@ import { addTag } from './domain-form'
 import { DomainTagInput } from './DomainTagInput'
 import type { DomainRow } from '@/api'
 import { describeDomainError } from './domain-errors'
+import { notifyDomainCreated, notifyDomainUpdated } from './domain-toast'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -80,7 +81,12 @@ export function DomainFormDialog({
       return row
     },
     onSuccess: (row) => {
-      if (domain) onUpdated?.(row)
+      if (domain) {
+        notifyDomainUpdated(row.name)
+        onUpdated?.(row)
+      } else {
+        notifyDomainCreated(row.name)
+      }
       onOpenChange(false)
     },
     onError: (error: unknown) => {

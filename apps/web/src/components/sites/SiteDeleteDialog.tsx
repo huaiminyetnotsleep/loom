@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { SiteRow } from '@/api'
 import { removeSite, siteCategoriesQueryKey, sitesQueryKey } from '@/api'
 import { describeSiteError } from './site-errors'
+import { notifySiteDeleted } from './site-toast'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -51,6 +52,7 @@ export function SiteDeleteDialog({
       ])
     },
     onSuccess: () => {
+      if (target) notifySiteDeleted(target.name)
       onOpenChange(false)
     },
     onError: (error: unknown) => {

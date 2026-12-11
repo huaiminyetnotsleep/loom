@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { DomainRow } from '@/api'
 import { domainsQueryKey, removeDomain, tagsQueryKey } from '@/api'
 import { describeDomainError } from './domain-errors'
+import { notifyDomainDeleted } from './domain-toast'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -55,6 +56,7 @@ export function DomainDeleteDialog({
       onDeleted?.(id)
     },
     onSuccess: () => {
+      if (target) notifyDomainDeleted(target.name)
       onOpenChange(false)
     },
     onError: (error: unknown) => {
