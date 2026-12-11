@@ -77,7 +77,7 @@ function isNotFound(error: unknown): boolean {
 
 /** 并发删除多条域名。404（记录已不存在）算已删除；其余错误算失败，交由调用方重试。 */
 export async function removeDomains(ids: number[]): Promise<RemoveDomainsResult> {
-  const settled = await Promise.allSettled(
+  const results = await Promise.all(
     ids.map((id) =>
       removeDomain(id).then(
         () => ({ id, failed: false }),
@@ -87,10 +87,9 @@ export async function removeDomains(ids: number[]): Promise<RemoveDomainsResult>
   )
   const deleted: number[] = []
   const failed: number[] = []
-  for (const entry of settled) {
-    if (entry.status !== 'fulfilled') continue
-    if (entry.value.failed) failed.push(entry.value.id)
-    else deleted.push(entry.value.id)
+  for (const result of results) {
+    if (result.failed) failed.push(result.id)
+    else deleted.push(result.id)
   }
   return { deleted, failed }
 }

@@ -13,6 +13,8 @@ import {
   createSelection,
   removeSelected,
   resolveSelection,
+  reconcileSelection,
+  updateSelected,
   toggleDomain,
   togglePage,
   type DomainSelection,
@@ -58,6 +60,11 @@ export default function DomainsPage() {
 
   // 勾选状态：与查询条件（不含页码）一起保存，条件对不上时视为没有勾选，翻页保留。
   const [selection, setSelection] = useState<DomainSelection>(() => createSelection(state))
+  // 条件变化时真正清空旧选择，避免切回原条件后旧选择重新出现；翻页不受影响。
+  const reconciledSelection = reconcileSelection(selection, state)
+  if (reconciledSelection !== selection) {
+    setSelection(reconciledSelection)
+  }
   const selectedItems = resolveSelection(selection, state)
   const selectedIds = useMemo(() => new Set(selectedItems.map((item) => item.id)), [selectedItems])
   // 表头勾选框；“取消选择”后焦点回到这里。
@@ -222,6 +229,7 @@ export default function DomainsPage() {
         }}
         domain={formDomain}
         template={formTemplate}
+        onUpdated={(domain) => setSelection((current) => updateSelected(current, domain, state))}
         onCloseAutoFocus={restoreFocus}
       />
       <DomainDeleteDialog

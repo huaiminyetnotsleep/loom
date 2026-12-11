@@ -26,6 +26,8 @@ export interface DomainFormDialogProps {
   domain?: DomainRow | null
   /** 新建时可传模板域名（“以此新建”）：沿用其域名与日期，标签与备注留空；编辑时忽略。 */
   template?: DomainRow | null
+  /** 编辑成功后的最新记录，用于同步已选域名。 */
+  onUpdated?: (domain: DomainRow) => void
   /** 对话框关闭动画结束后的回调；用于把焦点还给打开前的元素。 */
   onCloseAutoFocus?: (event: Event) => void
 }
@@ -35,19 +37,13 @@ export function DomainFormDialog({
   onOpenChange,
   domain,
   template,
+  onUpdated,
   onCloseAutoFocus,
 }: DomainFormDialogProps) {
   const queryClient = useQueryClient()
   const editing = domain != null
 
-  const [values, setValues] = useState<DomainFormValues>({
-    name: '',
-    expiresOn: '',
-    registeredOn: '',
-    tags: [],
-    tagInput: '',
-    notes: '',
-  })
+  const [values, setValues] = useState<DomainFormValues>(initialFormValues)
   const [message, setMessage] = useState<string | null>(null)
   const [tagMessage, setTagMessage] = useState<string | null>(null)
   const tagInputRef = useRef<HTMLInputElement>(null)
@@ -83,7 +79,8 @@ export function DomainFormDialog({
       ])
       return row
     },
-    onSuccess: () => {
+    onSuccess: (row) => {
+      if (domain) onUpdated?.(row)
       onOpenChange(false)
     },
     onError: (error: unknown) => {

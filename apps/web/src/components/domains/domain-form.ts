@@ -45,25 +45,13 @@ export function initialFormValues(
   domain?: DomainRow | null,
   template?: DomainRow | null,
 ): DomainFormValues {
-  if (domain) {
-    return {
-      name: domain.name,
-      expiresOn: domain.expires_on,
-      registeredOn: domain.registered_on ?? '',
-      tags: domain.tags,
-      tagInput: '',
-      notes: domain.notes ?? '',
-    }
+  const source = domain ?? template
+  return {
+    name: source?.name ?? '',
+    expiresOn: source?.expires_on ?? '',
+    registeredOn: source?.registered_on ?? '',
+    tags: domain?.tags ?? [],
+    tagInput: '',
+    notes: domain?.notes ?? '',
   }
-  if (template) {
-    return {
-      name: template.name,
-      expiresOn: template.expires_on,
-      registeredOn: template.registered_on ?? '',
-      tags: [],
-      tagInput: '',
-      notes: '',
-    }
-  }
-  return { name: '', expiresOn: '', registeredOn: '', tags: [], tagInput: '', notes: '' }
 }

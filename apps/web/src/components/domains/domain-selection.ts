@@ -1,15 +1,8 @@
 import type { DomainRow } from '@/api'
-import type { DomainListOrder, DomainListSort } from '@loom/contracts/domains'
-import type { DomainStatusFilter } from './domain-list-query'
+import type { DomainListState } from './domain-list-query'
 
 /** 与勾选绑定的查询条件：翻页不在此列，其余条件变化时勾选整体失效。 */
-export interface SelectionConditions {
-  q: string
-  status: DomainStatusFilter
-  tag: string | null
-  sort: DomainListSort
-  order: DomainListOrder
-}
+export type SelectionConditions = Omit<DomainListState, 'page'>
 
 /** 一条勾选记录：确认框要列出域名，而翻页后当前页已没有其他页的数据。 */
 export interface SelectedDomain {
@@ -42,6 +35,14 @@ function sameConditions(a: SelectionConditions, b: SelectionConditions): boolean
     a.sort === b.sort &&
     a.order === b.order
   )
+}
+
+/** 条件变化时丢弃旧选择；仅页码变化时保留原状态。 */
+export function reconcileSelection(
+  selection: DomainSelection,
+  conditions: SelectionConditions,
+): DomainSelection {
+  return sameConditions(selection.conditions, conditions) ? selection : createSelection(conditions)
 }
 
 /**
@@ -85,6 +86,19 @@ export function togglePage(
   }
   const pageIds = new Set(domains.map((domain) => domain.id))
   return { conditions, items: items.filter((item) => !pageIds.has(item.id)) }
+}
+
+/** 编辑成功后同步已选记录的名称，不改变其他勾选。 */
+export function updateSelected(
+  selection: DomainSelection,
+  domain: DomainRow,
+  conditions: SelectionConditions,
+): DomainSelection {
+  const items = resolveSelection(selection, conditions)
+  return {
+    conditions,
+    items: items.map((item) => (item.id === domain.id ? { id: item.id, name: domain.name } : item)),
+  }
 }
 
 /** 单条删除成功后把该记录移出勾选，其余保持不变。 */

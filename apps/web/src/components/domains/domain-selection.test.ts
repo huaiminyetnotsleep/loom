@@ -6,6 +6,8 @@ import {
   pageSelectionState,
   removeSelected,
   resolveSelection,
+  reconcileSelection,
+  updateSelected,
   toggleDomain,
   togglePage,
 } from './domain-selection'
@@ -31,6 +33,45 @@ describe('resolveSelection', () => {
     const selection = toggleDomain(createSelection(conditions), row(1), conditions)
     expect(resolveSelection(selection, conditions)).toHaveLength(1)
     expect(resolveSelection(selection, { ...conditions, status: 'expired' })).toEqual([])
+  })
+})
+
+describe('reconcileSelection', () => {
+  it('clears selection when conditions change and does not restore it when they change back', () => {
+    const original = toggleDomain(createSelection(conditions), row(1), conditions)
+    const changed = reconcileSelection(original, { ...conditions, status: 'expired' })
+    const restored = reconcileSelection(changed, conditions)
+    expect(restored.items).toEqual([])
+  })
+
+  it('preserves selection when only the page changes', () => {
+    const original = toggleDomain(createSelection(conditions), row(1), conditions)
+    const nextPage = { ...conditions, page: 2 }
+    expect(reconcileSelection(original, nextPage)).toBe(original)
+  })
+
+  it.each([
+    { q: 'search' },
+    { status: 'expired' as const },
+    { tag: 'work' },
+    { sort: 'name' as const },
+    { order: 'desc' as const },
+  ])('clears selection when a query condition changes: %o', (change) => {
+    const original = toggleDomain(createSelection(conditions), row(1), conditions)
+    expect(reconcileSelection(original, { ...conditions, ...change }).items).toEqual([])
+  })
+})
+
+describe('updateSelected', () => {
+  it('updates only the selected record and leaves other selections intact', () => {
+    const selection = togglePage(createSelection(conditions), pageOne, true, conditions)
+    const updated = updateSelected(selection, { ...row(2), name: 'renamed.example' }, conditions)
+    expect(updated.items).toEqual([
+      { id: 1, name: 'domain-1.com' },
+      { id: 2, name: 'renamed.example' },
+      { id: 3, name: 'domain-3.com' },
+    ])
+    expect(updateSelected(updated, row(99), conditions).items).toEqual(updated.items)
   })
 })
 

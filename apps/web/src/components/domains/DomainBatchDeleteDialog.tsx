@@ -48,9 +48,10 @@ export function DomainBatchDeleteDialog({
         queryClient.invalidateQueries({ queryKey: domainsQueryKey }),
         queryClient.invalidateQueries({ queryKey: tagsQueryKey }),
       ])
+      const failedIds = new Set(failed)
       return {
         deletedCount: deleted.length,
-        failedItems: batch.filter((item) => failed.includes(item.id)),
+        failedItems: batch.filter((item) => failedIds.has(item.id)),
       }
     },
     onSuccess: ({ deletedCount, failedItems }) => {
