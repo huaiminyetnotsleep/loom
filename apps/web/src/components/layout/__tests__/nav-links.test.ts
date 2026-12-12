@@ -12,6 +12,9 @@ describe('isActive', () => {
     expect(isActive('/domains/1', '/domains')).toBe(true)
     expect(isActive('/domains-other', '/domains')).toBe(false)
     expect(isActive('/', '/domains')).toBe(false)
+    expect(isActive('/accounts', '/accounts')).toBe(true)
+    expect(isActive('/accounts/1', '/accounts')).toBe(true)
+    expect(isActive('/accounts-other', '/accounts')).toBe(false)
   })
 })
 
@@ -23,5 +26,11 @@ describe('navGroups', () => {
     for (const item of items) {
       expect(item.label.length).toBeGreaterThan(0)
     }
+  })
+
+  it('lists domains, sites and accounts in management order', () => {
+    const items = navGroups.flatMap((group) => group.items)
+    expect(items.map((item) => item.href)).toEqual(['/', '/sites', '/accounts'])
+    expect(items.map((item) => item.label)).toEqual(['域名', '站点', '账号'])
   })
 })
