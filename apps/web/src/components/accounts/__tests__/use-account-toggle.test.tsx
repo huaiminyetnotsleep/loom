@@ -1,0 +1,217 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { accountsQueryKey } from '@/api'
+import type { AccountRow } from '@/api'
+import { ApiError } from '@/api/client'
+import { useAccountToggle, shouldRestoreToggleFocus } from '../use-account-toggle'
+
+interface ToggleVariables {
+  account: AccountRow
+  active: boolean
+}
+
+const mocks = vi.hoisted(() => ({
+  invalidate: vi.fn().mockResolvedValue(undefined),
+  update: vi.fn(),
+  mutate: vi.fn(),
+  mutation: {} as {
+    mutationFn?: (variables: ToggleVariables) => Promise<void>
+    onSuccess?: (data: unknown, variables: ToggleVariables) => void
+    onError?: (error: unknown, variables: ToggleVariables) => void
+    onSettled?: (data: unknown, error: unknown, variables: ToggleVariables) => void
+  },
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}))
+
+vi.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ invalidateQueries: mocks.invalidate }),
+  useMutation: (options: {
+    mutationFn: (variables: ToggleVariables) => Promise<void>
+    onSuccess: (data: unknown, variables: ToggleVariables) => void
+    onError: (error: unknown, variables: ToggleVariables) => void
+    onSettled: (data: unknown, error: unknown, variables: ToggleVariables) => void
+  }) => {
+    mocks.mutation = options
+    return { isPending: false, mutate: mocks.mutate }
+  },
+}))
+vi.mock('@/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api')>()),
+  updateAccount: mocks.update,
+}))
+vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }))
+
+const account: AccountRow = {
+  id: 1,
+  name: 'GitHub 工作号',
+  identifier: '007-Dev@example.com',
+  email: null,
+  tags: [],
+  password_location: null,
+  notes: null,
+  is_active: true,
+  created_at: '2026-12-01T00:00:00.000Z',
+  updated_at: '2026-12-01T00:00:00.000Z',
+}
+
+let captured:
+  { togglingIds: ReadonlySet<number>; toggleActive: (account: AccountRow) => void } | undefined
+const focusSpy = vi.fn()
+const fallbackFocusRef: { current: HTMLElement | null } = {
+  // focusFirstVisible 只需要 isConnected / getClientRects / focus 这三个成员。
+  current: {
+    isConnected: true,
+    getClientRects: () => [{ length: 1 }],
+    focus: focusSpy,
+  } as unknown as HTMLElement,
+}
+
+function Consumer({ activeFilter }: { activeFilter: 'all' | 'active' | 'inactive' }) {
+  captured = useAccountToggle({ fallbackFocusRef, activeFilter })
+  return null
+}
+
+function renderHook(activeFilter: 'all' | 'active' | 'inactive' = 'all') {
+  captured = undefined
+  renderToStaticMarkup(<Consumer activeFilter={activeFilter} />)
+}
+
+/** 让 document.activeElement 表现为位于某账号行内；null 表示焦点在行外（搜索框、弹窗等）。 */
+function stubFocusedRow(rowId: number | null) {
+  vi.stubGlobal('document', {
+    activeElement:
+      rowId === null ? null : { closest: () => ({ getAttribute: () => String(rowId) }) },
+  })
+}
+
+beforeEach(() => {
+  vi.unstubAllGlobals()
+  mocks.invalidate.mockClear()
+  mocks.update.mockReset()
+  mocks.mutate.mockClear()
+  mocks.toastSuccess.mockClear()
+  mocks.toastError.mockClear()
+  focusSpy.mockClear()
+})
+
+describe('useAccountToggle', () => {
+  it('ignores repeated triggers for the same row while its request is pending', () => {
+    renderHook()
+
+    captured?.toggleActive(account)
+    captured?.toggleActive(account)
+
+    expect(mocks.mutate).toHaveBeenCalledTimes(1)
+    expect(mocks.mutate).toHaveBeenCalledWith({ account, active: false })
+  })
+
+  it('keeps other rows operable while one row is pending', () => {
+    renderHook()
+    const other: AccountRow = { ...account, id: 2, identifier: 'ops@example.com', name: null }
+
+    captured?.toggleActive(account)
+    captured?.toggleActive(other)
+
+    expect(mocks.mutate).toHaveBeenCalledTimes(2)
+  })
+
+  it('re-enables a row after its request settles', () => {
+    renderHook()
+
+    captured?.toggleActive(account)
+    mocks.mutation.onSettled?.(undefined, null, { account, active: false })
+    captured?.toggleActive(account)
+
+    expect(mocks.mutate).toHaveBeenCalledTimes(2)
+  })
+
+  it('patches only is_active and invalidates just the accounts list', async () => {
+    mocks.update.mockResolvedValue({ ...account, is_active: false })
+    renderHook()
+
+    await mocks.mutation.mutationFn?.({ account, active: false })
+
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    expect(mocks.update).toHaveBeenCalledWith(1, { is_active: false })
+    expect(mocks.invalidate).toHaveBeenCalledTimes(1)
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountsQueryKey })
+  })
+
+  it('announces the resulting state on success', async () => {
+    mocks.update.mockResolvedValue({ ...account, is_active: false })
+    renderHook()
+
+    await mocks.mutation.onSuccess?.(undefined, { account, active: false })
+
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已停用「GitHub 工作号」', { duration: 4000 })
+    expect(mocks.toastError).not.toHaveBeenCalled()
+  })
+
+  it('keeps the list cache when the request fails and reports the reason', async () => {
+    mocks.update.mockRejectedValue(new ApiError(500, 'request_failed'))
+    renderHook()
+
+    await expect(mocks.mutation.mutationFn?.({ account, active: false })).rejects.toThrow()
+    mocks.mutation.onError?.(new ApiError(500, 'request_failed'), { account, active: false })
+
+    // 失败不做乐观更新也不失效列表，开关保持原值。
+    expect(mocks.invalidate).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalledWith('停用「GitHub 工作号」失败', {
+      description: '操作失败（request_failed）',
+      duration: 6000,
+    })
+  })
+
+  it('moves focus to the fallback control when the focused row vanishes under the active filter', async () => {
+    mocks.update.mockResolvedValue({ ...account, is_active: false })
+    stubFocusedRow(account.id)
+
+    // 「启用」筛选下把账号停用，刷新后这一行会消失，焦点仍在行内时才移到稳定控件。
+    renderHook('active')
+    await mocks.mutation.mutationFn?.({ account, active: false })
+    expect(focusSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves focus alone when it already moved out of the vanished row', async () => {
+    mocks.update.mockResolvedValue({ ...account, is_active: false })
+
+    // 请求期间用户把焦点移到搜索框继续输入：旧响应不应把焦点抢回新建按钮。
+    stubFocusedRow(null)
+    renderHook('active')
+    await mocks.mutation.mutationFn?.({ account, active: false })
+    expect(focusSpy).not.toHaveBeenCalled()
+  })
+
+  it('leaves focus alone when another row holds it', async () => {
+    mocks.update.mockResolvedValue({ ...account, is_active: false })
+
+    stubFocusedRow(2)
+    renderHook('active')
+    await mocks.mutation.mutationFn?.({ account, active: false })
+    expect(focusSpy).not.toHaveBeenCalled()
+  })
+
+  it('leaves focus alone when the current filter keeps the row', async () => {
+    mocks.update.mockResolvedValue({ ...account, is_active: false })
+
+    // 请求期间筛选已切到「全部状态」，行不会消失，焦点不应被抢走。
+    stubFocusedRow(account.id)
+    renderHook('all')
+    await mocks.mutation.mutationFn?.({ account, active: false })
+    expect(focusSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('shouldRestoreToggleFocus', () => {
+  it('only asks to move focus when a focused row will be filtered out', () => {
+    expect(shouldRestoreToggleFocus('active', false, true)).toBe(true)
+    expect(shouldRestoreToggleFocus('inactive', true, true)).toBe(true)
+
+    expect(shouldRestoreToggleFocus('active', false, false)).toBe(false)
+    expect(shouldRestoreToggleFocus('inactive', true, false)).toBe(false)
+    expect(shouldRestoreToggleFocus('all', false, true)).toBe(false)
+    expect(shouldRestoreToggleFocus('active', true, true)).toBe(false)
+    expect(shouldRestoreToggleFocus('inactive', false, true)).toBe(false)
+  })
+})

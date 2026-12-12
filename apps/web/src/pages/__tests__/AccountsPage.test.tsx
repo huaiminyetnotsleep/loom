@@ -98,12 +98,16 @@ describe('AccountsPage list states', () => {
     expect(markup).toContain('每页 50 条')
   })
 
-  it('renders row edit actions while the create entry lives in the toolbar', () => {
+  it('renders row actions with the create entry living in the toolbar', () => {
     const markup = renderPage()
 
     expect(markup).toContain('aria-label="编辑 GitHub 工作号"')
-    expect(markup).not.toContain('aria-label="删除')
-    expect(markup).not.toContain('data-state="checked"')
+    // 删除与「以此新建」收在每行的更多操作菜单里；确认对话框未打开时不渲染正文。
+    expect(markup).toContain('aria-label="更多操作：GitHub 工作号"')
+    expect(markup).not.toContain('确定删除')
+    // 启停开关直接在状态列，启用中的行是 checked。
+    expect(markup).toContain('data-state="checked"')
+    expect(markup).toContain('aria-label="切换 GitHub 工作号 的启用状态"')
   })
 
   it('hides the pagination when the filtered list has no rows', () => {

@@ -2,7 +2,9 @@ import { useRef, useState } from 'react'
 import type { AccountRow } from '@/api'
 import { AccountTable } from '@/components/accounts/AccountTable'
 import { AccountToolbar } from '@/components/accounts/AccountToolbar'
+import { AccountDeleteDialog } from '@/components/accounts/AccountDeleteDialog'
 import { AccountFormDialog } from '@/components/accounts/AccountFormDialog'
+import { useAccountToggle } from '@/components/accounts/use-account-toggle'
 import {
   ACCOUNTS_DEFAULT_PAGE_SIZE,
   ACCOUNTS_PAGE_SIZE_OPTIONS,
@@ -36,10 +38,14 @@ export default function AccountsPage() {
   const loading = !query.isError && (query.isPending || correctingPage)
   useGlobalLoading(loading)
 
-  // 表单为谁打开：null + 关闭 = 没打开；null + 打开 = 新建；某个账号 = 编辑。
+  // 表单为谁打开：null + 关闭 = 没打开；null + 打开 = 新建（可带模板）；某个账号 = 编辑。
   const [formAccount, setFormAccount] = useState<AccountRow | null>(null)
+  // 「以此新建」的模板账号：打开新建表单时带入其登录账号、邮箱、标签与密码库位置，关闭时清空。
+  const [formTemplate, setFormTemplate] = useState<AccountRow | null>(null)
   const [formOpen, setFormOpen] = useState(false)
-  // 打开对话框时拥有焦点的元素，关闭后把焦点还给它；原元素随列表刷新消失时退回新建按钮。
+  // 删除确认为哪个账号打开；null 表示关闭。
+  const [deleteAccount, setDeleteAccount] = useState<AccountRow | null>(null)
+  // 打开对话框时拥有焦点的元素，关闭后把焦点还给它；原元素随行删除/列表刷新消失时退回新建按钮。
   const openerRef = useRef<HTMLElement | null>(null)
   const createButtonRef = useRef<HTMLButtonElement | null>(null)
 
@@ -60,6 +66,18 @@ export default function AccountsPage() {
     setFormOpen(true)
   }
 
+  const openCreateFrom = (account: AccountRow) => {
+    captureOpener()
+    setFormAccount(null)
+    setFormTemplate(account)
+    setFormOpen(true)
+  }
+
+  const openDelete = (account: AccountRow) => {
+    captureOpener()
+    setDeleteAccount(account)
+  }
+
   // 状态驱动的对话框没有触发器，Radix 关闭后不会自动恢复焦点，这里手动恢复。
   const restoreFocus = (event: Event) => {
     event.preventDefault()
@@ -67,7 +85,11 @@ export default function AccountsPage() {
     focusFirstVisible(openerRef.current, createButtonRef.current)
   }
 
-  // 行内「以此新建」、删除与启停属于后续任务；表单保存后的列表刷新由弹窗内部的缓存失效完成。
+  // 启停开关：请求由页面统一发出，进行中同一行忽略重复触发。
+  const { togglingIds, toggleActive } = useAccountToggle({
+    fallbackFocusRef: createButtonRef,
+    activeFilter: state.active,
+  })
 
   return (
     <div className="w-full">
@@ -95,12 +117,17 @@ export default function AccountsPage() {
         <div className="min-h-64" aria-busy="true" />
       ) : (
         <div className="animate-in fade-in-0 duration-200">
-          {/* 当前任务只有桌面表格；窄屏卡片视图与删除、启停属于后续任务。 */}
+          {/* 当前任务只有桌面表格；窄屏卡片视图属于后续任务。 */}
           <AccountTable
             accounts={accounts}
             filtered={filtered}
             onClearFilters={clearFilters}
+            onToggleActive={toggleActive}
+            togglingIds={togglingIds}
             onEdit={openEdit}
+            onCreateFrom={openCreateFrom}
+            onDelete={openDelete}
+            fallbackFocusRef={createButtonRef}
           />
           {total > 0 && (
             <Pagination
@@ -117,8 +144,21 @@ export default function AccountsPage() {
       )}
       <AccountFormDialog
         open={formOpen}
-        onOpenChange={setFormOpen}
+        onOpenChange={(next) => {
+          // 关闭时清掉模板，保证下次普通「新建」是空表单。
+          if (!next) setFormTemplate(null)
+          setFormOpen(next)
+        }}
         account={formAccount}
+        template={formTemplate}
+        onCloseAutoFocus={restoreFocus}
+      />
+      <AccountDeleteDialog
+        account={deleteAccount}
+        open={deleteAccount !== null}
+        onOpenChange={(next) => {
+          if (!next) setDeleteAccount(null)
+        }}
         onCloseAutoFocus={restoreFocus}
       />
     </div>

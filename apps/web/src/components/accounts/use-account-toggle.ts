@@ -1,0 +1,105 @@
+import { useRef, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import type { AccountRow } from '@/api'
+import { accountsQueryKey, updateAccount } from '@/api'
+import { focusFirstVisible } from '@/lib/focus'
+import { describeAccountError } from './account-errors'
+import { notifyAccountToggleFailed, notifyAccountToggled } from './account-toast'
+import type { AccountActiveFilter } from './account-list-query'
+
+/** 启用开关一次切换的载荷。 */
+export interface ToggleActiveVariables {
+  account: AccountRow
+  /** 切换后的启用状态。 */
+  active: boolean
+}
+
+export interface UseAccountToggleOptions {
+  /** 当前行随状态筛选消失时的焦点兜底，通常是页面顶部的稳定控件。 */
+  fallbackFocusRef?: { current: HTMLElement | null } | undefined
+  /** 当前的启用筛选；决定切换后这一行会不会在刷新中消失。 */
+  activeFilter: AccountActiveFilter
+}
+
+/**
+ * 切换后这一行会不会从当前筛选结果里消失，同时这一行是否仍持有焦点。
+ * 只有两者同时成立才需要把焦点移到兜底控件：用户可能已经把焦点移到搜索框、
+ * 其他行或弹窗，这时抢焦点会打断操作；筛选也可能在请求期间被改成「全部状态」。
+ */
+export function shouldRestoreToggleFocus(
+  activeFilter: AccountActiveFilter,
+  nextActive: boolean,
+  rowHasFocus: boolean,
+): boolean {
+  if (!rowHasFocus) return false
+  return (activeFilter === 'active' && !nextActive) || (activeFilter === 'inactive' && nextActive)
+}
+
+/** 当前焦点所在账号行的 id；焦点在搜索框、弹窗或 body 时返回 null。 */
+function focusedAccountRowId(): string | null {
+  if (typeof document === 'undefined') return null
+  const row = document.activeElement?.closest('[data-account-row]')
+  return row?.getAttribute('data-account-row') ?? null
+}
+
+/**
+ * 账号启停：请求由页面统一发出，PATCH 只传 is_active；
+ * 进行中忽略同一行的重复切换，其他行不受影响，结果统一用 toast 提示。
+ */
+export function useAccountToggle({ fallbackFocusRef, activeFilter }: UseAccountToggleOptions) {
+  const queryClient = useQueryClient()
+  const [togglingIds, setTogglingIds] = useState<ReadonlySet<number>>(() => new Set())
+
+  // 请求返回时用的是届时最新的筛选，而不是发起请求时的那个；切换筛选不应被旧响应带偏。
+  const activeFilterRef = useRef(activeFilter)
+  activeFilterRef.current = activeFilter
+
+  // 进行中的拦截用 ref 同步判断：同一时刻的两次触发都发生在重新渲染之前，
+  // 只看 togglingIds 这个 state 拦不住，ref 的 Set 原地增删则即时生效。
+  const togglingIdsRef = useRef<Set<number>>(new Set())
+
+  const mutation = useMutation({
+    mutationFn: async ({ account, active }: ToggleActiveVariables) => {
+      await updateAccount(account.id, { is_active: active })
+      // 刷新前判断：这一行会消失（按当前筛选）且焦点仍在它身上时，先把焦点移到稳定控件，
+      // 否则刷新移除该行后焦点会落到 body。
+      if (
+        shouldRestoreToggleFocus(
+          activeFilterRef.current,
+          active,
+          focusedAccountRowId() === String(account.id),
+        )
+      ) {
+        focusFirstVisible(fallbackFocusRef?.current)
+      }
+      await queryClient.invalidateQueries({ queryKey: accountsQueryKey })
+    },
+    onSuccess: (_data, variables) => {
+      notifyAccountToggled(variables.account, variables.active)
+    },
+    onError: (error: unknown, variables) => {
+      notifyAccountToggleFailed(
+        variables.account,
+        variables.active,
+        describeAccountError(error, '操作失败'),
+      )
+    },
+    onSettled: (_data, _error, variables) => {
+      togglingIdsRef.current.delete(variables.account.id)
+      setTogglingIds((prev) => {
+        const next = new Set(prev)
+        next.delete(variables.account.id)
+        return next
+      })
+    },
+  })
+
+  const toggleActive = (account: AccountRow) => {
+    if (togglingIdsRef.current.has(account.id)) return
+    togglingIdsRef.current.add(account.id)
+    setTogglingIds((prev) => new Set(prev).add(account.id))
+    mutation.mutate({ account, active: !account.is_active })
+  }
+
+  return { togglingIds, toggleActive }
+}

@@ -8,6 +8,7 @@ import {
   createAccount,
   listAccountTags,
   listAccounts,
+  removeAccount,
   updateAccount,
 } from '../accounts'
 
@@ -138,5 +139,24 @@ describe('updateAccount', () => {
       method: 'PATCH',
       body: JSON.stringify(patch),
     })
+  })
+
+  it('accepts a toggle patch with only is_active', async () => {
+    mocks.request.mockResolvedValue({ id: 7 })
+
+    await updateAccount(7, { is_active: true })
+    expect(mocks.request).toHaveBeenCalledWith('/api/accounts/7', {
+      method: 'PATCH',
+      body: JSON.stringify({ is_active: true }),
+    })
+  })
+})
+
+describe('removeAccount', () => {
+  it('sends DELETE to the record path and resolves without a body', async () => {
+    mocks.request.mockResolvedValue(undefined)
+
+    await expect(removeAccount(9)).resolves.toBeUndefined()
+    expect(mocks.request).toHaveBeenCalledWith('/api/accounts/9', { method: 'DELETE' })
   })
 })

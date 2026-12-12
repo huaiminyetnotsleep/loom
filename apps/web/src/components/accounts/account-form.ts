@@ -32,18 +32,35 @@ export type AccountFormErrors = Partial<Record<AccountFormField, string>>
 
 /**
  * 表单初始值：编辑按当前记录完整回填（null 显示为空字符串，启用状态原样保留）；
- * 新建全空且默认启用。每次打开都从目标记录重建，避免上次弹窗的残留串到别的账号。
+ * 新建可带模板（“以此新建”）：沿用登录账号、绑定邮箱、标签与密码库位置，
+ * 名称与备注清空、默认启用，绝不携带源账号的任何标识与时间；否则全空。
+ * 每次打开都从目标记录重建，避免上次弹窗的残留串到别的账号。
  */
-export function initialFormValues(account?: AccountRow | null): AccountFormValues {
+export function initialFormValues(
+  account?: AccountRow | null,
+  template?: AccountRow | null,
+): AccountFormValues {
+  if (account) {
+    return {
+      name: account.name ?? '',
+      identifier: account.identifier,
+      email: account.email ?? '',
+      tags: account.tags,
+      tagInput: '',
+      passwordLocation: account.password_location ?? '',
+      notes: account.notes ?? '',
+      isActive: account.is_active,
+    }
+  }
   return {
-    name: account?.name ?? '',
-    identifier: account?.identifier ?? '',
-    email: account?.email ?? '',
-    tags: account?.tags ?? [],
+    name: '',
+    identifier: template?.identifier ?? '',
+    email: template?.email ?? '',
+    tags: template?.tags ?? [],
     tagInput: '',
-    passwordLocation: account?.password_location ?? '',
-    notes: account?.notes ?? '',
-    isActive: account?.is_active ?? true,
+    passwordLocation: template?.password_location ?? '',
+    notes: '',
+    isActive: true,
   }
 }
 

@@ -41,6 +41,8 @@ export interface AccountFormDialogProps {
   onOpenChange: (open: boolean) => void
   /** 传入时为编辑该账号，缺省为新建。 */
   account?: AccountRow | null
+  /** 新建时可传模板账号（“以此新建”）：沿用其登录账号、邮箱、标签与密码库位置；编辑时忽略。 */
+  template?: AccountRow | null
   /** 对话框关闭动画结束后的回调；用于把焦点还给打开前的元素。 */
   onCloseAutoFocus?: (event: Event) => void
 }
@@ -49,6 +51,7 @@ export function AccountFormDialog({
   open,
   onOpenChange,
   account,
+  template,
   onCloseAutoFocus,
 }: AccountFormDialogProps) {
   const queryClient = useQueryClient()
@@ -83,10 +86,10 @@ export function AccountFormDialog({
   // 提交进行中的重复触发用 ref 同步拦截：state 更新前的第二次触发拦不住。
   const submittingRef = useRef(false)
 
-  // 每次打开时按目标账号重置：编辑完整回填，新建清空并默认启用；同时清掉上次的校验与请求错误。
+  // 每次打开时按目标账号重置：编辑完整回填，新建可带模板（“以此新建”）或清空并默认启用；同时清掉上次的校验与请求错误。
   useEffect(() => {
     if (!open) return
-    setValues(initialFormValues(account))
+    setValues(initialFormValues(account, template))
     setErrors({})
     setMessage(null)
     setTagMessage(null)
@@ -95,7 +98,7 @@ export function AccountFormDialog({
       nameRef.current?.focus()
     })
     return () => cancelAnimationFrame(frame)
-  }, [open, account])
+  }, [open, account, template])
 
   const mutation = useMutation({
     mutationFn: async (current: AccountFormValues) => {

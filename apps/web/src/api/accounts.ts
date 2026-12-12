@@ -60,3 +60,7 @@ export const createAccount = (input: AccountInput) =>
 /** 更新账号；提交表单的全部可编辑字段，可空字段传 null 表示清空。 */
 export const updateAccount = (id: number, patch: AccountPatch) =>
   request<AccountRow>(`/api/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(patch) })
+
+/** 删除账号；只移除 Loom 里的这条记录，服务端以 204 无内容返回。 */
+export const removeAccount = (id: number) =>
+  request<void>(`/api/accounts/${id}`, { method: 'DELETE' })

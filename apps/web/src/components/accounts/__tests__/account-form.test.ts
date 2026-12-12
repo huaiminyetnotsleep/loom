@@ -81,6 +81,49 @@ describe('initialFormValues', () => {
       isActive: false,
     })
   })
+
+  it('keeps login account, email, tags and password location from the template', () => {
+    const values = initialFormValues(null, account)
+
+    expect(values.identifier).toBe('007-Dev@example.com')
+    expect(values.email).toBe('dev@example.com')
+    expect(values.tags).toEqual(['work', '代码托管'])
+    expect(values.passwordLocation).toBe('1Password / 工作保险库')
+  })
+
+  it('clears the name and notes and defaults the switch to on, ignoring the template state', () => {
+    const values = initialFormValues(null, { ...account, is_active: false })
+
+    expect(values.name).toBe('')
+    expect(values.notes).toBe('')
+    expect(values.isActive).toBe(true)
+  })
+
+  it('maps null template optionals to empty strings', () => {
+    expect(
+      initialFormValues(null, {
+        ...account,
+        email: null,
+        password_location: null,
+        tags: [],
+      }),
+    ).toEqual({
+      name: '',
+      identifier: '007-Dev@example.com',
+      email: '',
+      tags: [],
+      tagInput: '',
+      passwordLocation: '',
+      notes: '',
+      isActive: true,
+    })
+  })
+
+  it('still refills every field when editing, ignoring the template', () => {
+    const other: AccountRow = { ...account, identifier: 'ops@example.com', notes: '模板备注' }
+
+    expect(initialFormValues(account, other)).toEqual(initialFormValues(account))
+  })
 })
 
 describe('validateAccountForm', () => {

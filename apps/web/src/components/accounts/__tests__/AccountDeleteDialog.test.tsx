@@ -1,0 +1,219 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { accountsQueryKey, accountTagsQueryKey } from '@/api'
+import type { AccountRow } from '@/api'
+import { ApiError } from '@/api/client'
+import { AccountDeleteDialog, accountDeleteSummary } from '../AccountDeleteDialog'
+
+const mocks = vi.hoisted(() => ({
+  invalidate: vi.fn().mockResolvedValue(undefined),
+  remove: vi.fn().mockResolvedValue(undefined),
+  mutate: vi.fn(),
+  isPending: false,
+  dialogProps: {} as Record<string, Record<string, unknown>>,
+  mutation: {} as {
+    mutationFn?: (id: number) => Promise<void>
+    onError?: (error: unknown) => void
+    onSettled?: () => void
+  },
+}))
+
+vi.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ invalidateQueries: mocks.invalidate }),
+  useMutation: (options: {
+    mutationFn: (id: number) => Promise<void>
+    onError: (error: unknown) => void
+    onSettled: () => void
+  }) => {
+    mocks.mutation = options
+    return { isPending: mocks.isPending, mutate: mocks.mutate }
+  },
+}))
+vi.mock('@/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api')>()),
+  removeAccount: mocks.remove,
+}))
+
+// AlertDialog 的内容经 Portal 挂载，静态渲染输出为空；这里用透传替身验证文案与属性。
+vi.mock('@/components/ui/alert-dialog', () => {
+  const passthrough =
+    (tag: string) =>
+    ({ children, ...props }: { children?: React.ReactNode } & Record<string, unknown>) => {
+      mocks.dialogProps[tag] = props
+      return <div data-stub={tag}>{children}</div>
+    }
+  return {
+    AlertDialog: passthrough('alert-dialog'),
+    AlertDialogContent: passthrough('content'),
+    AlertDialogHeader: passthrough('header'),
+    AlertDialogTitle: passthrough('title'),
+    AlertDialogDescription: passthrough('description'),
+    AlertDialogFooter: passthrough('footer'),
+    AlertDialogCancel: passthrough('cancel'),
+    AlertDialogAction: passthrough('action'),
+  }
+})
+
+const account: AccountRow = {
+  id: 1,
+  name: 'GitHub 工作号',
+  identifier: '007-Dev@example.com',
+  email: null,
+  tags: [],
+  password_location: null,
+  notes: null,
+  is_active: true,
+  created_at: '2026-12-01T00:00:00.000Z',
+  updated_at: '2026-12-01T00:00:00.000Z',
+}
+
+beforeEach(() => {
+  mocks.invalidate.mockClear()
+  mocks.remove.mockClear()
+  mocks.mutate.mockClear()
+  mocks.isPending = false
+  mocks.dialogProps = {}
+})
+
+describe('accountDeleteSummary', () => {
+  it('names both the display name and the login account when they differ', () => {
+    expect(accountDeleteSummary(account)).toBe('「GitHub 工作号」（登录账号 007-Dev@example.com）')
+  })
+
+  it('does not repeat the identifier when the name is missing or identical', () => {
+    expect(accountDeleteSummary({ ...account, name: null })).toBe('「007-Dev@example.com」')
+    expect(accountDeleteSummary({ ...account, name: account.identifier })).toBe(
+      '「007-Dev@example.com」',
+    )
+  })
+})
+
+describe('AccountDeleteDialog', () => {
+  it('shows the confirm copy with both names and states the record is only removed here', () => {
+    const markup = renderToStaticMarkup(
+      <AccountDeleteDialog open onOpenChange={vi.fn()} account={account} />,
+    )
+
+    expect(markup).toContain('删除账号')
+    expect(markup).toContain(
+      '确定删除 「GitHub 工作号」（登录账号 007-Dev@example.com） 吗？删除后无法恢复',
+    )
+    expect(markup).toContain('只删除 Loom')
+    expect(markup).toContain('不会影响网站上的真实账号')
+    expect(markup).toContain('取消')
+    expect(markup).toContain('删除')
+  })
+
+  it('mentions the login account only once when there is no display name', () => {
+    const markup = renderToStaticMarkup(
+      <AccountDeleteDialog open onOpenChange={vi.fn()} account={{ ...account, name: null }} />,
+    )
+
+    expect(markup).toContain('确定删除 「007-Dev@example.com」 吗？')
+    expect(markup.match(/007-Dev@example\.com/g)).toHaveLength(1)
+  })
+
+  it('renders no body when there is no target account', () => {
+    const markup = renderToStaticMarkup(
+      <AccountDeleteDialog open onOpenChange={vi.fn()} account={null} />,
+    )
+
+    expect(markup).not.toContain('删除账号')
+  })
+
+  it('removes the record and refreshes the list and account tag candidates', async () => {
+    mocks.invalidate.mockClear()
+    mocks.remove.mockClear()
+    renderToStaticMarkup(<AccountDeleteDialog open onOpenChange={vi.fn()} account={account} />)
+    expect(mocks.mutation.mutationFn).toBeDefined()
+
+    await mocks.mutation.mutationFn?.(42)
+    expect(mocks.remove).toHaveBeenCalledWith(42)
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountsQueryKey })
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountTagsQueryKey })
+  })
+
+  it('refreshes the list and account tag candidates when the target was already deleted elsewhere', async () => {
+    mocks.invalidate.mockClear()
+    renderToStaticMarkup(<AccountDeleteDialog open onOpenChange={vi.fn()} account={account} />)
+
+    mocks.mutation.onError?.(new ApiError(404, 'not_found'))
+    // 被外部删除的唯一标签也要从候选里消失，两处缓存都要刷新。
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountsQueryKey })
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountTagsQueryKey })
+  })
+
+  it('leaves the state untouched for retryable errors', () => {
+    mocks.invalidate.mockClear()
+    renderToStaticMarkup(<AccountDeleteDialog open onOpenChange={vi.fn()} account={account} />)
+
+    mocks.mutation.onError?.(new ApiError(400, 'invalid_id'))
+    expect(mocks.invalidate).not.toHaveBeenCalled()
+  })
+})
+
+describe('AccountDeleteDialog pending behavior', () => {
+  const fakeEvent = () => ({ preventDefault: vi.fn() })
+
+  type Handler = (event: { preventDefault: () => void }) => void
+
+  function renderDialog() {
+    renderToStaticMarkup(<AccountDeleteDialog open onOpenChange={vi.fn()} account={account} />)
+    return {
+      action: mocks.dialogProps.action ?? {},
+      cancel: mocks.dialogProps.cancel ?? {},
+      content: mocks.dialogProps.content ?? {},
+    }
+  }
+
+  it('keeps the buttons focusable with aria-disabled and blocks every close path while pending', () => {
+    mocks.isPending = true
+    const { action, cancel, content } = renderDialog()
+
+    // 不用原生 disabled，否则焦点会从按钮掉到 body。
+    expect(action.disabled).toBeUndefined()
+    expect(cancel.disabled).toBeUndefined()
+    expect(action['aria-disabled']).toBe(true)
+    expect(cancel['aria-disabled']).toBe(true)
+
+    const cancelEvent = fakeEvent()
+    ;(cancel.onClick as Handler)(cancelEvent)
+    expect(cancelEvent.preventDefault).toHaveBeenCalled()
+
+    const actionEvent = fakeEvent()
+    ;(action.onClick as Handler)(actionEvent)
+    expect(actionEvent.preventDefault).toHaveBeenCalled()
+    expect(mocks.mutate).not.toHaveBeenCalled()
+
+    const escapeEvent = fakeEvent()
+    ;(content.onEscapeKeyDown as Handler)(escapeEvent)
+    expect(escapeEvent.preventDefault).toHaveBeenCalled()
+
+    // 遮罩点击由 AlertDialog 原语固定阻止，不经过本组件；这里确认没有额外处理。
+    expect(content.onInteractOutside).toBeUndefined()
+  })
+
+  it('sends only one delete for a rapid double click', () => {
+    mocks.isPending = false
+    const { action } = renderDialog()
+    const first = fakeEvent()
+
+    ;(action.onClick as Handler)(first)
+    ;(action.onClick as Handler)(first)
+
+    expect(mocks.mutate).toHaveBeenCalledTimes(1)
+    expect(mocks.mutate).toHaveBeenCalledWith(account.id)
+    expect(first.preventDefault).toHaveBeenCalled()
+  })
+
+  it('allows a retry after a failed request settles', () => {
+    mocks.isPending = false
+    const { action } = renderDialog()
+
+    ;(action.onClick as Handler)(fakeEvent())
+    mocks.mutation.onError?.(new ApiError(500, 'request_failed'))
+    ;(action.onClick as Handler)(fakeEvent())
+
+    expect(mocks.mutate).toHaveBeenCalledTimes(2)
+  })
+})

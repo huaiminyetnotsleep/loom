@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
+import type { ReactNode } from 'react'
 import type { AccountRow } from '@/api'
 import { AccountTable, accountDisplayLabel } from '../AccountTable'
 
@@ -16,11 +17,52 @@ const account: AccountRow = {
   updated_at: '2026-12-01T00:00:00.000Z',
 }
 
+const mocks = vi.hoisted(() => ({
+  copies: [] as { value: string; field: string; label: string }[],
+}))
+
+// 复制按钮用替身记录 props：验证复制的是实际字段值而不是展示名称。
+vi.mock('../AccountCopyButton', () => ({
+  AccountCopyButton: ({ value, field, label }: { value: string; field: string; label: string }) => {
+    mocks.copies.push({ value, field, label })
+    return (
+      <button type="button" aria-label={label} data-copy-value={value} data-copy-field={field} />
+    )
+  },
+}))
+
+// DropdownMenu 的内容经 Portal 挂载，静态渲染输出为空；用透传替身验证菜单项文案。
+vi.mock('@/components/ui/dropdown-menu', () => {
+  const passthrough =
+    (tag: string) =>
+    ({ children }: { children?: ReactNode }) => <div data-stub={tag}>{children}</div>
+  return {
+    DropdownMenu: passthrough('menu'),
+    DropdownMenuTrigger: passthrough('trigger'),
+    DropdownMenuContent: passthrough('content'),
+    DropdownMenuItem: passthrough('item'),
+    DropdownMenuSeparator: passthrough('separator'),
+  }
+})
+
+const noop = vi.fn()
+
 function renderTable(
   overrides: Partial<Parameters<typeof AccountTable>[0]> = {},
-  row = account,
+  row: AccountRow = account,
 ): string {
-  return renderToStaticMarkup(<AccountTable accounts={[row]} onEdit={vi.fn()} {...overrides} />)
+  mocks.copies = []
+  return renderToStaticMarkup(
+    <AccountTable
+      accounts={[row]}
+      onToggleActive={noop}
+      togglingIds={new Set()}
+      onEdit={noop}
+      onCreateFrom={noop}
+      onDelete={noop}
+      {...overrides}
+    />,
+  )
 }
 
 describe('accountDisplayLabel', () => {
@@ -42,21 +84,22 @@ describe('AccountTable columns', () => {
     expect([...headerOrder].sort((a, b) => a - b)).toEqual(headerOrder)
   })
 
-  it('offers row editing but keeps delete, toggling and create out of the table', () => {
+  it('offers copy, the active switch, editing and a more menu in every row', () => {
     const markup = renderTable()
 
     expect(markup).toContain('aria-label="编辑 GitHub 工作号"')
-    expect(markup).not.toContain('aria-label="删除')
-    expect(markup).not.toContain('data-state="checked"')
-    expect(markup).not.toContain('data-state="unchecked"')
-    expect(markup).not.toContain('新建')
-    expect(markup).not.toContain('switch')
+    expect(markup).toContain('aria-label="更多操作：GitHub 工作号"')
+    expect(markup).toContain('以此新建')
+    expect(markup).toContain('删除')
+    expect(markup).toContain('role="switch"')
   })
 
-  it('labels the edit action with the identifier when there is no display name', () => {
+  it('labels the actions with the identifier when there is no display name', () => {
     const markup = renderTable({}, { ...account, name: null })
 
     expect(markup).toContain('aria-label="编辑 007-Dev@example.com"')
+    expect(markup).toContain('aria-label="更多操作：007-Dev@example.com"')
+    expect(markup).toContain('aria-label="复制 007-Dev@example.com 的登录账号"')
   })
 })
 
@@ -72,12 +115,12 @@ describe('AccountTable account cell', () => {
   })
 
   it('shows only the identifier once when the name is missing, preserving case and leading zeros', () => {
-    const markup = renderTable({}, { ...account, name: null })
+    const markup = renderTable({}, { ...account, name: null, identifier: '007-Dev' })
 
-    // 标签与备注的 aria-label 里也会出现登录账号，这里只数单元格正文的那一次。
-    expect(markup.match(/>007-Dev@example\.com<\/span>/g)).toHaveLength(1)
+    // 标签、备注与复制按钮的 aria-label 里也会出现登录账号，这里只数单元格正文的那一次。
+    expect(markup.match(/>007-Dev<\/span>/g)).toHaveLength(1)
     expect(markup).not.toContain('title="GitHub 工作号"')
-    expect(markup).toContain('007-Dev@example.com')
+    expect(markup).toContain('007-Dev')
     expect(markup).toContain('break-all')
   })
 
@@ -86,6 +129,44 @@ describe('AccountTable account cell', () => {
 
     expect(markup.match(/007-Dev@example\.com</g)).toHaveLength(1)
     expect(markup).not.toContain('truncate font-mono text-xs')
+  })
+})
+
+describe('AccountTable copy actions', () => {
+  it('copies the identifier itself, never the display name', () => {
+    renderTable()
+
+    expect(mocks.copies).toContainEqual({
+      value: '007-Dev@example.com',
+      field: 'identifier',
+      label: '复制 GitHub 工作号 的登录账号',
+    })
+  })
+
+  it('copies the email only when there is one', () => {
+    renderTable()
+
+    expect(mocks.copies).toContainEqual({
+      value: 'dev@example.com',
+      field: 'email',
+      label: '复制 GitHub 工作号 的绑定邮箱',
+    })
+  })
+
+  it('offers no email copy when the email is empty', () => {
+    renderTable({}, { ...account, email: null })
+
+    expect(mocks.copies).toHaveLength(1)
+    expect(mocks.copies[0]?.field).toBe('identifier')
+  })
+
+  it('keeps the full value as typed, leading zeros included', () => {
+    renderTable({}, { ...account, name: null, identifier: '00912', email: '00lead@example.com' })
+
+    expect(mocks.copies).toEqual([
+      { value: '00912', field: 'identifier', label: '复制 00912 的登录账号' },
+      { value: '00lead@example.com', field: 'email', label: '复制 00912 的绑定邮箱' },
+    ])
   })
 })
 
@@ -144,18 +225,51 @@ describe('AccountTable optional columns', () => {
 })
 
 describe('AccountTable status column', () => {
-  it('marks active accounts as 启用', () => {
+  it('renders an enabled switch for active accounts instead of a read-only badge', () => {
     const markup = renderTable()
 
-    expect(markup).toContain('启用')
+    expect(markup).toContain('data-state="checked"')
+    expect(markup).toContain('aria-label="切换 GitHub 工作号 的启用状态"')
+    expect(markup).not.toContain('bg-emerald-100')
     expect(markup).not.toContain('已停用')
   })
 
-  it('marks disabled accounts as 已停用', () => {
+  it('renders an unchecked switch for disabled accounts', () => {
     const markup = renderTable({}, { ...account, is_active: false })
 
-    expect(markup).toContain('已停用')
-    expect(markup).not.toContain('>启用</span>')
+    expect(markup).toContain('data-state="unchecked"')
+    expect(markup).not.toContain('data-state="checked"')
+  })
+
+  it('marks only the pending row as unavailable', () => {
+    const other: AccountRow = { ...account, id: 2, identifier: 'ops@example.com', name: null }
+    const markup = renderToStaticMarkup(
+      <AccountTable
+        accounts={[account, other]}
+        onToggleActive={noop}
+        togglingIds={new Set([2])}
+        onEdit={noop}
+        onCreateFrom={noop}
+        onDelete={noop}
+      />,
+    )
+
+    expect(markup).toContain('aria-disabled="true"')
+    expect(markup.match(/aria-disabled="true"/g)).toHaveLength(1)
+  })
+})
+
+describe('AccountTable layout', () => {
+  it('keeps the actions reachable and marks each row for focus checks', () => {
+    const markup = renderTable()
+
+    // shadcn Table 的内层容器才是横向滚动容器；更窄时从这里滚动，内容不被裁切。
+    expect(markup).toContain('overflow-x-auto')
+    expect(markup).toContain('data-account-row="1"')
+    // 常用桌面内容宽度（约 704–736px）下，收紧后的最小列宽不再把操作列顶出右边界。
+    expect(markup).not.toContain('min-w-48')
+    expect(markup).not.toContain('min-w-36')
+    expect(markup).toContain('min-w-44')
   })
 })
 
@@ -168,7 +282,7 @@ describe('AccountTable empty states', () => {
   })
 
   it('offers clearing filters when a filtered list has no rows', () => {
-    const markup = renderTable({ accounts: [], filtered: true, onClearFilters: vi.fn() })
+    const markup = renderTable({ accounts: [], filtered: true, onClearFilters: noop })
 
     expect(markup).toContain('没有符合条件的账号')
     expect(markup).toContain('清除筛选')
@@ -186,7 +300,14 @@ describe('AccountTable rows', () => {
   it('renders one row per account', () => {
     const other: AccountRow = { ...account, id: 2, identifier: 'ops@example.com', name: null }
     const markup = renderToStaticMarkup(
-      <AccountTable accounts={[account, other]} onEdit={vi.fn()} />,
+      <AccountTable
+        accounts={[account, other]}
+        onToggleActive={noop}
+        togglingIds={new Set()}
+        onEdit={noop}
+        onCreateFrom={noop}
+        onDelete={noop}
+      />,
     )
 
     expect(markup).toContain('007-Dev@example.com')
