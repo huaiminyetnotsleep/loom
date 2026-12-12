@@ -44,6 +44,7 @@ describe('D1 运行时迁移执行器', () => {
         "select name from sqlite_master where type='table' and name not like 'sqlite_%' order by name",
       )
       expect(tables.map((row) => row.name)).toEqual([
+        'accounts',
         'app_user',
         'auth_session',
         'domains',

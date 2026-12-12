@@ -1,4 +1,11 @@
 import { z } from 'zod'
+import { normalizeTags, tagQuerySchema, tagsSchema as makeTagsSchema } from './tags.js'
+
+export {
+  asciiLowerTag,
+  TAG_NAME_MAX_LENGTH,
+  TAGS_PER_RECORD_MAX as TAGS_PER_DOMAIN_MAX,
+} from './tags.js'
 
 /** 前后端共享的域名契约；服务端使用这些 schema 重新校验输入。 */
 
@@ -37,46 +44,8 @@ const notesSchema = z
   .nullish()
   .transform((value) => value ?? null)
 
-/** 单个标签的最大字符数（规范化后）。 */
-export const TAG_NAME_MAX_LENGTH = 20
-
-/** 每个域名规范化去重后最多保留的标签数量。 */
-export const TAGS_PER_DOMAIN_MAX = 10
-
-/** 标签与搜索保持同一口径：SQLite 的 LOWER 只折叠 ASCII，JS 侧只折叠英文大小写。 */
-export const asciiLowerTag = (value: string) =>
-  value.replace(/[A-Z]/g, (character) => character.toLowerCase())
-
-/** 标签规范化：去首尾空格并折叠英文大小写。 */
-const normalizeTag = (value: string) => asciiLowerTag(value.trim())
-
-/**
- * 标签数组输入：每项规范化后去重并保持首次出现顺序；单个 1–20 字符，
- * 去重后最多 10 个。所有校验错误都挂在数组本身上，`details[].path` 指向 tags。
- */
-export function normalizeDomainTags(items: unknown[]): { tags: string[]; error: string | null } {
-  const tags: string[] = []
-  for (const item of items) {
-    if (typeof item !== 'string') return { tags, error: '标签必须是字符串' }
-    const tag = normalizeTag(item)
-    if (!tag) return { tags, error: '标签不能为空' }
-    if (tag.length > TAG_NAME_MAX_LENGTH)
-      return { tags, error: `标签最多 ${TAG_NAME_MAX_LENGTH} 个字符` }
-    if (!tags.includes(tag)) tags.push(tag)
-  }
-  if (tags.length > TAGS_PER_DOMAIN_MAX)
-    return { tags, error: `每个域名最多 ${TAGS_PER_DOMAIN_MAX} 个标签` }
-  return { tags, error: null }
-}
-
-const tagsSchema = z.array(z.unknown()).transform((items, ctx) => {
-  const result = normalizeDomainTags(items)
-  if (result.error) {
-    ctx.addIssue({ code: 'custom', message: result.error })
-    return z.NEVER
-  }
-  return result.tags
-})
+export const normalizeDomainTags = (items: unknown[]) => normalizeTags(items, '域名')
+const tagsSchema = makeTagsSchema('域名')
 
 /** 创建域名的请求体；tags 缺省按空列表保存，registered_on 缺省保存为 null。 */
 export const domainCreateSchema = z.object({
@@ -134,22 +103,6 @@ const searchQuerySchema = z
   .trim()
   .max(100, '搜索词最多 100 个字符')
   .transform((value) => (value.length > 0 ? value : undefined))
-  .optional()
-
-/**
- * 标签筛选值：规范化规则与标签名一致（去空格、折叠英文大小写），
- * 纯空白视为未提供，超过长度上限返回 400。
- */
-const tagQuerySchema = z
-  .string()
-  .transform((value, ctx) => {
-    const tag = normalizeTag(value)
-    if (tag.length > TAG_NAME_MAX_LENGTH) {
-      ctx.addIssue({ code: 'custom', message: `标签筛选最多 ${TAG_NAME_MAX_LENGTH} 个字符` })
-      return z.NEVER
-    }
-    return tag.length > 0 ? tag : undefined
-  })
   .optional()
 
 /**

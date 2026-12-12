@@ -1,5 +1,5 @@
 import type { DomainListOrder, DomainListSort, DomainStatus } from '@loom/contracts/domains'
-import { asciiLower, escapeLike, paginatedSelectSql } from './sql.js'
+import { asciiLower, escapeLike, paginatedSelectSql, parseTags } from './sql.js'
 
 /**
  * 数据库层的最小共享 SQL 接口。Node SQLite 与 Cloudflare D1 的适配器都实现
@@ -60,14 +60,6 @@ const SORT_DIRECTIONS: Record<DomainListOrder, 'ASC' | 'DESC'> = {
 
 /** 数据库中的原始行：`tags` 列是 JSON 字符串，在仓储边界解析为数组。 */
 type DomainRaw = Omit<Domain, 'tags'> & { tags: string }
-
-/** 解析 tags 列；格式损坏的数据直接抛错暴露，不静默降级为空数组。 */
-function parseTags(raw: string): string[] {
-  const parsed: unknown = JSON.parse(raw)
-  if (!Array.isArray(parsed) || parsed.some((tag) => typeof tag !== 'string'))
-    throw new Error(`Corrupted tags column: ${raw}`)
-  return parsed
-}
 
 /** 原始行转为领域对象：解析 tags JSON。逐字段映射，避免分页列（total）混入 DTO。 */
 const toDomain = (row: DomainRaw): Domain => ({

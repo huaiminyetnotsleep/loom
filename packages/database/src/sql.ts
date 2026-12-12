@@ -17,3 +17,11 @@ export function paginatedSelectSql(table: string, where: string, orderBy: string
         SELECT page.*, counts.total FROM (SELECT COUNT(*) AS total FROM filtered) AS counts
         LEFT JOIN page ON 1 = 1 ORDER BY ${orderBy}`
 }
+
+/** 解析 tags 列；格式损坏的数据直接抛错暴露，不静默降级为空数组。 */
+export function parseTags(raw: string): string[] {
+  const parsed: unknown = JSON.parse(raw)
+  if (!Array.isArray(parsed) || parsed.some((tag) => typeof tag !== 'string'))
+    throw new Error(`Corrupted tags column: ${raw}`)
+  return parsed
+}

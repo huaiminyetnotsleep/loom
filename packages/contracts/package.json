@@ -5,6 +5,7 @@
   "exports": {
     "./domains": "./src/domains.ts",
     "./sites": "./src/sites.ts",
+    "./accounts": "./src/accounts.ts",
     "./auth": "./src/auth.ts"
   },
   "dependencies": {

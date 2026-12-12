@@ -49,6 +49,17 @@ it('runs shared repository code and per-source login limits in a real local Work
     const setup = await postJson('/api/auth/setup', { setupToken: SETUP_TOKEN, password: PASSWORD })
     expect(setup.status).toBe(201)
 
+    // 验证 Worker 打包的迁移清单和账号路由可直接用于全新 D1。
+    const cookie = setup.headers.get('set-cookie')?.split(';')[0]
+    if (!cookie) throw new Error('setup did not return a session cookie')
+    const account = await postJson('/api/accounts', { identifier: '001Worker' }, { cookie })
+    expect(account.status).toBe(201)
+    expect(await account.json()).toMatchObject({
+      identifier: '001Worker',
+      tags: [],
+      is_active: true,
+    })
+
     // 跨站 Origin 被拒且不消耗限速配额；同站 Origin 放行。
     const evilOrigin = await postJson(
       '/api/auth/login',
