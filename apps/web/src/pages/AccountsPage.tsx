@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import type { AccountRow } from '@/api'
+import { AccountCardList } from '@/components/accounts/AccountCardList'
 import { AccountTable } from '@/components/accounts/AccountTable'
 import { AccountToolbar } from '@/components/accounts/AccountToolbar'
 import { AccountDeleteDialog } from '@/components/accounts/AccountDeleteDialog'
@@ -13,8 +14,12 @@ import {
 import { useAccountList } from '@/components/accounts/use-account-list'
 import { Pagination } from '@/components/shared/Pagination'
 import { focusFirstVisible } from '@/lib/focus'
+import { useMediaQuery } from '@/lib/use-media-query'
 import { useGlobalLoading } from '@/stores/loading'
 import { Button } from '@/components/ui/button'
+
+/** 与 Tailwind 的 lg 断点一致：1024px 以下用卡片列表，1024px 及以上用表格。 */
+const DESKTOP_LAYOUT_QUERY = '(min-width: 1024px)'
 
 export default function AccountsPage() {
   const {
@@ -29,6 +34,8 @@ export default function AccountsPage() {
     query,
   } = useAccountList()
 
+  // 断点监听只注册一次；两个列表都挂载，由这里告诉各自视图当前是否可见。
+  const desktopLayout = useMediaQuery(DESKTOP_LAYOUT_QUERY)
   const accounts = query.data?.accounts ?? []
   const total = query.data?.total ?? 0
   const pageSize = query.data?.pageSize ?? ACCOUNTS_DEFAULT_PAGE_SIZE
@@ -50,8 +57,9 @@ export default function AccountsPage() {
   const createButtonRef = useRef<HTMLButtonElement | null>(null)
 
   const captureOpener = () => {
-    openerRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const active = document.activeElement
+    // 跨断点时原按钮可能已随视图隐藏，浏览器会把焦点挪到 body；不要把 body 当成回焦目标。
+    openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null
   }
 
   const openCreate = () => {
@@ -91,6 +99,12 @@ export default function AccountsPage() {
     activeFilter: state.active,
   })
 
+  // 窄屏工具栏的「清除筛选」只清标签与状态，保留用户正在输入的搜索词。
+  const clearFacetFilters = () => {
+    setTag(null)
+    setActive('all')
+  }
+
   return (
     <div className="w-full">
       <AccountToolbar
@@ -100,8 +114,10 @@ export default function AccountsPage() {
         onTagChange={setTag}
         active={state.active}
         onActiveChange={setActive}
+        onClearFilters={clearFacetFilters}
         onCreate={openCreate}
         createButtonRef={createButtonRef}
+        desktopLayout={desktopLayout}
       />
       <p role="status" aria-live="polite" className="sr-only">
         {query.data ? `共 ${total} 个账号` : ''}
@@ -117,18 +133,35 @@ export default function AccountsPage() {
         <div className="min-h-64" aria-busy="true" />
       ) : (
         <div className="animate-in fade-in-0 duration-200">
-          {/* 当前任务只有桌面表格；窄屏卡片视图属于后续任务。 */}
-          <AccountTable
-            accounts={accounts}
-            filtered={filtered}
-            onClearFilters={clearFilters}
-            onToggleActive={toggleActive}
-            togglingIds={togglingIds}
-            onEdit={openEdit}
-            onCreateFrom={openCreateFrom}
-            onDelete={openDelete}
-            fallbackFocusRef={createButtonRef}
-          />
+          {/* 窄于 1024px 用卡片列表，1024px 及以上用表格；两套视图共用同一组筛选、分页与操作回调。 */}
+          <div className="lg:hidden">
+            <AccountCardList
+              accounts={accounts}
+              filtered={filtered}
+              onClearFilters={clearFilters}
+              onToggleActive={toggleActive}
+              togglingIds={togglingIds}
+              onEdit={openEdit}
+              onCreateFrom={openCreateFrom}
+              onDelete={openDelete}
+              fallbackFocusRef={createButtonRef}
+              viewVisible={!desktopLayout}
+            />
+          </div>
+          <div className="hidden lg:block">
+            <AccountTable
+              accounts={accounts}
+              filtered={filtered}
+              onClearFilters={clearFilters}
+              onToggleActive={toggleActive}
+              togglingIds={togglingIds}
+              onEdit={openEdit}
+              onCreateFrom={openCreateFrom}
+              onDelete={openDelete}
+              fallbackFocusRef={createButtonRef}
+              viewVisible={desktopLayout}
+            />
+          </div>
           {total > 0 && (
             <Pagination
               label="账号列表分页"

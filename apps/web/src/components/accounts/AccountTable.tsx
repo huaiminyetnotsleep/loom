@@ -1,15 +1,7 @@
-import { useRef } from 'react'
 import type { RefObject } from 'react'
-import { MoreHorizontal, Pencil, CopyPlus, Trash2 } from 'lucide-react'
+import { Pencil } from 'lucide-react'
 import type { AccountRow } from '@/api'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import {
   Table,
   TableBody,
@@ -24,6 +16,7 @@ import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 import { AccountEmptyState } from './AccountEmptyState'
 import { AccountActiveSwitch } from './AccountActiveSwitch'
 import { AccountCopyButton } from './AccountCopyButton'
+import { AccountRowMenu } from './AccountRowMenu'
 import { accountDisplayLabel } from './account-label'
 
 export interface AccountTableProps {
@@ -43,72 +36,8 @@ export interface AccountTableProps {
   onDelete: (account: AccountRow) => void
   /** 触发按钮断开或不可见时的焦点兜底，通常是页面顶部的稳定控件。 */
   fallbackFocusRef?: RefObject<HTMLButtonElement | null>
-}
-
-/**
- * 行操作菜单：选择动作时不立刻打开弹窗，等菜单关闭、焦点回到触发按钮后再打开，
- * 弹窗关闭时焦点才能退回这一行。
- */
-function AccountRowMenu({
-  account,
-  rowLabel,
-  onCreateFrom,
-  onDelete,
-}: {
-  account: AccountRow
-  rowLabel: string
-  onCreateFrom: (account: AccountRow) => void
-  onDelete: (account: AccountRow) => void
-}) {
-  const triggerRef = useRef<HTMLButtonElement | null>(null)
-  const pendingActionRef = useRef<(() => void) | null>(null)
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          ref={triggerRef}
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="text-muted-foreground hover:text-foreground"
-          aria-label={`更多操作：${rowLabel}`}
-        >
-          <MoreHorizontal aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        onCloseAutoFocus={(event) => {
-          const action = pendingActionRef.current
-          if (!action) return
-          pendingActionRef.current = null
-          event.preventDefault()
-          triggerRef.current?.focus()
-          action()
-        }}
-      >
-        <DropdownMenuItem
-          onSelect={() => {
-            pendingActionRef.current = () => onCreateFrom(account)
-          }}
-        >
-          <CopyPlus aria-hidden="true" />
-          <span>以此新建</span>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          variant="destructive"
-          onSelect={() => {
-            pendingActionRef.current = () => onDelete(account)
-          }}
-        >
-          <Trash2 aria-hidden="true" />
-          <span>删除</span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
+  /** 表格视图当前是否可见（lg 及以上）；断点切换时用于关闭残留菜单。 */
+  viewVisible?: boolean
 }
 
 /** 账号表格的一行：复制、启停、编辑与更多操作都直接挂在这一行上。 */
@@ -120,6 +49,8 @@ function AccountTableRow({
   onCreateFrom,
   onDelete,
   openNotes,
+  viewVisible,
+  fallbackFocusRef,
 }: {
   account: AccountRow
   togglingIds: ReadonlySet<number>
@@ -128,6 +59,8 @@ function AccountTableRow({
   onCreateFrom: (account: AccountRow) => void
   onDelete: (account: AccountRow) => void
   openNotes: (event: React.MouseEvent<HTMLButtonElement>, account: AccountRow) => void
+  viewVisible: boolean
+  fallbackFocusRef?: RefObject<HTMLButtonElement | null>
 }) {
   const displayName = accountDisplayLabel(account)
   const rowLabel = displayName ?? account.identifier
@@ -247,6 +180,8 @@ function AccountTableRow({
             rowLabel={rowLabel}
             onCreateFrom={onCreateFrom}
             onDelete={onDelete}
+            viewVisible={viewVisible}
+            fallbackFocusRef={fallbackFocusRef}
           />
         </div>
       </TableCell>
@@ -265,6 +200,7 @@ export function AccountTable({
   onCreateFrom,
   onDelete,
   fallbackFocusRef,
+  viewVisible = true,
 }: AccountTableProps) {
   const {
     target: notesAccount,
@@ -311,6 +247,8 @@ export function AccountTable({
                     onCreateFrom={onCreateFrom}
                     onDelete={onDelete}
                     openNotes={openNotes}
+                    viewVisible={viewVisible}
+                    fallbackFocusRef={fallbackFocusRef}
                   />
                 ))
               )}

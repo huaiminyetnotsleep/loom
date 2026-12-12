@@ -2,7 +2,15 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import { accountTagsQueryKey } from '@/api'
-import { AccountToolbar } from '../AccountToolbar'
+import {
+  AccountToolbar,
+  accountFiltersPanelClassName,
+  accountToolbarOrder,
+  countActiveFilters,
+  describeActiveFilters,
+  resolveToolbarFocusFallback,
+} from '../AccountToolbar'
+import type { AccountToolbarProps } from '../AccountToolbar'
 
 interface CapturedQueryOptions {
   queryKey: readonly unknown[]
@@ -26,7 +34,11 @@ vi.mock('@/api/client', async (importOriginal) => ({
   request: mocks.request,
 }))
 
-function renderToolbar(searchInput = '', tag: string | null = null) {
+function renderToolbar(
+  searchInput = '',
+  tag: string | null = null,
+  overrides: Partial<AccountToolbarProps> = {},
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
@@ -38,6 +50,8 @@ function renderToolbar(searchInput = '', tag: string | null = null) {
         active="all"
         onActiveChange={vi.fn()}
         onCreate={vi.fn()}
+        desktopLayout={false}
+        {...overrides}
       />
     </QueryClientProvider>,
   )
@@ -69,6 +83,140 @@ describe('AccountToolbar controls', () => {
 
     expect(markup).toContain('新建账号')
     expect(markup).not.toContain('>添加')
+  })
+})
+
+describe('AccountToolbar mobile filters', () => {
+  it('keeps the facet controls mounted once under a collapsed panel by default', () => {
+    const markup = renderToolbar()
+
+    expect(markup).toContain('aria-expanded="false"')
+    expect(markup).toContain('aria-controls="account-filters"')
+    expect(markup).toContain('id="account-filters"')
+    expect(markup).toContain('hidden')
+    expect(markup).toContain('lg:contents')
+    // 收起只是 display:none：两个下拉仍各挂载一次，展开不会重置或重建控件。
+    expect(markup.match(/aria-label="标签筛选"/g)).toHaveLength(1)
+    expect(markup.match(/aria-label="状态筛选"/g)).toHaveLength(1)
+  })
+
+  it('switches the panel between collapsed and expanded classes', () => {
+    expect(accountFiltersPanelClassName(false)).toContain('hidden')
+    expect(accountFiltersPanelClassName(false)).toContain('lg:contents')
+    expect(accountFiltersPanelClassName(true)).toContain('flex')
+    expect(accountFiltersPanelClassName(true)).not.toContain('hidden')
+  })
+
+  it('counts only the tag and status facets on the collapsed toggle', () => {
+    expect(countActiveFilters(null, 'all')).toBe(0)
+    expect(countActiveFilters('work', 'all')).toBe(1)
+    expect(countActiveFilters(null, 'inactive')).toBe(1)
+    expect(countActiveFilters('work', 'active')).toBe(2)
+
+    const none = renderToolbar()
+    expect(none).toContain('aria-label="筛选"')
+    const filtered = renderToolbar('search', 'work', { active: 'inactive' })
+    expect(filtered).toContain('aria-label="筛选，2 项已生效"')
+    expect(filtered).toContain('>2</span>')
+  })
+
+  it('gives the clear action a 40px touch target on mobile', () => {
+    const markup = renderToolbar('', 'work', { onClearFilters: vi.fn() })
+
+    // 折叠状态下摘要与清除入口仍可见；移动端热区 40px，桌面保持紧凑高度。
+    expect(markup).toContain('已筛选：标签「work」')
+    expect(markup).toContain('清除筛选')
+    expect(markup).toContain('h-10')
+    expect(markup).toContain('lg:h-8')
+  })
+})
+
+describe('AccountToolbar keyboard order', () => {
+  it('keeps the narrow-screen create entry before the collapsible filter panel', () => {
+    expect(accountToolbarOrder(false)).toEqual(['search', 'toggle', 'create', 'panel', 'summary'])
+  })
+
+  it('puts the tag and status filters before create on desktop', () => {
+    expect(accountToolbarOrder(true)).toEqual(['search', 'toggle', 'panel', 'summary', 'create'])
+  })
+
+  it('renders the desktop DOM in visual order', () => {
+    const markup = renderToolbar('', null, { desktopLayout: true })
+
+    // 桌面视觉是搜索 → 标签 → 状态 → 新建，Tab 顺序必须与 DOM 顺序一致。
+    expect(markup.indexOf('aria-label="标签筛选"')).toBeLessThan(markup.indexOf('新建账号'))
+    expect(markup.indexOf('aria-label="状态筛选"')).toBeLessThan(markup.indexOf('新建账号'))
+  })
+
+  it('renders the narrow DOM in visual order', () => {
+    const markup = renderToolbar()
+
+    expect(markup.indexOf('新建账号')).toBeLessThan(markup.indexOf('aria-label="标签筛选"'))
+  })
+})
+
+describe('AccountToolbar breakpoint focus', () => {
+  it('moves focus from a collapsing filter control to the filter toggle', () => {
+    expect(
+      resolveToolbarFocusFallback({ desktopLayout: false, filtersOpen: false, focused: 'tag' }),
+    ).toBe('toggle')
+    expect(
+      resolveToolbarFocusFallback({ desktopLayout: false, filtersOpen: false, focused: 'status' }),
+    ).toBe('toggle')
+  })
+
+  it('keeps the filter control when the panel stays open', () => {
+    expect(
+      resolveToolbarFocusFallback({ desktopLayout: false, filtersOpen: true, focused: 'tag' }),
+    ).toBeNull()
+  })
+
+  it('moves focus off the disappearing filter toggle at desktop', () => {
+    expect(
+      resolveToolbarFocusFallback({ desktopLayout: true, filtersOpen: false, focused: 'toggle' }),
+    ).toBe('tag')
+  })
+
+  it('leaves visible controls alone', () => {
+    expect(
+      resolveToolbarFocusFallback({ desktopLayout: true, filtersOpen: false, focused: 'status' }),
+    ).toBeNull()
+    expect(
+      resolveToolbarFocusFallback({ desktopLayout: false, filtersOpen: true, focused: 'toggle' }),
+    ).toBeNull()
+  })
+})
+
+describe('AccountToolbar active filter summary', () => {
+  it('describes only the tag and status facets, never the search term', () => {
+    expect(describeActiveFilters(null, 'all')).toBeNull()
+    expect(describeActiveFilters('work', 'all')).toBe('已筛选：标签「work」')
+    expect(describeActiveFilters(null, 'inactive')).toBe('已筛选：已停用')
+    expect(describeActiveFilters('work', 'active')).toBe('已筛选：标签「work」 · 启用')
+  })
+
+  it('shows the summary and a clear entry only when a facet filter is active', () => {
+    const none = renderToolbar()
+    expect(none).not.toContain('已筛选')
+    expect(none).not.toContain('清除筛选')
+
+    const tagged = renderToolbar('', 'work', { onClearFilters: vi.fn() })
+    expect(tagged).toContain('已筛选：标签「work」')
+    expect(tagged).toContain('清除筛选')
+    expect(tagged).toContain('role="status"')
+  })
+
+  it('shows the status-only summary when only the active filter is set', () => {
+    const markup = renderToolbar('', null, { active: 'inactive', onClearFilters: vi.fn() })
+
+    expect(markup).toContain('已筛选：已停用')
+  })
+
+  it('omits the clear entry without a handler while keeping the summary', () => {
+    const markup = renderToolbar('', 'work')
+
+    expect(markup).toContain('已筛选：标签「work」')
+    expect(markup).not.toContain('清除筛选')
   })
 })
 

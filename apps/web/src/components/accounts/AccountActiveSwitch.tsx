@@ -9,6 +9,8 @@ export interface AccountActiveSwitchProps {
   onToggle: (account: AccountRow) => void
   /** 开关的无障碍名称；推荐带上账号的展示标签，与状态无关。 */
   label: string
+  /** 额外样式，窄屏卡片用它控制与标题的对齐。 */
+  className?: string
 }
 
 /**
@@ -20,6 +22,7 @@ export function AccountActiveSwitch({
   toggling,
   onToggle,
   label,
+  className,
 }: AccountActiveSwitchProps) {
   return (
     <Switch
@@ -29,7 +32,7 @@ export function AccountActiveSwitch({
         onToggle(account)
       }}
       aria-disabled={toggling || undefined}
-      className={cn(toggling && 'opacity-50')}
+      className={cn(toggling && 'opacity-50', className)}
       aria-label={label}
     />
   )

@@ -18,22 +18,34 @@ const mocks = vi.hoisted(() => ({
     isPending: false,
     refetch: vi.fn(),
   },
+  toolbar: undefined as Record<string, unknown> | undefined,
+  list: {
+    setSearchInput: vi.fn(),
+    setTag: vi.fn(),
+    setActive: vi.fn(),
+    clearFilters: vi.fn(),
+  },
 }))
 
 vi.mock('@/components/accounts/use-account-list', () => ({
   useAccountList: () => ({
     state: { tag: null, active: 'all', q: '', page: 2, pageSize: 50 },
     searchInput: '',
-    setSearchInput: vi.fn(),
-    setTag: vi.fn(),
-    setActive: vi.fn(),
+    setSearchInput: mocks.list.setSearchInput,
+    setTag: mocks.list.setTag,
+    setActive: mocks.list.setActive,
     setPage: vi.fn(),
     setPageSize: vi.fn(),
-    clearFilters: vi.fn(),
+    clearFilters: mocks.list.clearFilters,
     query: mocks.query,
   }),
 }))
-vi.mock('@/components/accounts/AccountToolbar', () => ({ AccountToolbar: () => null }))
+vi.mock('@/components/accounts/AccountToolbar', () => ({
+  AccountToolbar: (props: Record<string, unknown>) => {
+    mocks.toolbar = props
+    return null
+  },
+}))
 
 const account: AccountRow = {
   id: 1,
@@ -116,5 +128,43 @@ describe('AccountsPage list states', () => {
 
     expect(markup).toContain('还没有账号')
     expect(markup).not.toContain('账号列表分页')
+  })
+})
+
+describe('AccountsPage responsive wiring', () => {
+  beforeEach(() => {
+    mocks.query.data = oldData
+    mocks.query.isError = false
+    mocks.query.isPending = false
+    mocks.toolbar = undefined
+    vi.clearAllMocks()
+  })
+
+  it('mounts the card list below lg and the desktop table at lg and above', () => {
+    const markup = renderPage()
+
+    expect(markup).toContain('lg:hidden')
+    expect(markup).toContain('hidden lg:block')
+    // 两套视图都挂载，但隐藏的一方只是 display:none，不会抢焦点。
+    expect(markup.match(/data-account-row="1"/g)).toHaveLength(2)
+    expect(markup.match(/aria-label="编辑 GitHub 工作号"/g)).toHaveLength(2)
+    expect(markup).toContain('md:grid-cols-2')
+    expect(markup).toContain('overflow-x-auto')
+  })
+
+  it('gives the toolbar a handler that clears only the facet filters', () => {
+    renderPage()
+
+    expect(mocks.toolbar?.onClearFilters).toEqual(expect.any(Function))
+    expect(mocks.toolbar?.createButtonRef).toBeDefined()
+
+    const clearFacetFilters = mocks.toolbar?.onClearFilters as () => void
+    clearFacetFilters()
+
+    // 只清标签与状态（reducer 会带回第 1 页），保留正在输入的搜索词；不走整页 reset。
+    expect(mocks.list.setTag).toHaveBeenCalledWith(null)
+    expect(mocks.list.setActive).toHaveBeenCalledWith('all')
+    expect(mocks.list.setSearchInput).not.toHaveBeenCalled()
+    expect(mocks.list.clearFilters).not.toHaveBeenCalled()
   })
 })
