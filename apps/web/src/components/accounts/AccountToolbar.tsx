@@ -5,27 +5,14 @@ import { accountTagsQueryKey, listAccountTags } from '@/api'
 import { Plus, SlidersHorizontal } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { ListSearchInput } from '@/components/shared/ListSearchInput'
+import { ListFacetSelect } from '@/components/shared/ListFacetSelect'
+import { ACTIVE_FILTER_OPTIONS, ListStatusSelect } from '@/components/shared/ListStatusSelect'
+import { ListQueryErrorRow } from '@/components/shared/ListQueryErrorRow'
 import type { AccountActiveFilter } from './account-list-query'
-
-const ACTIVE_OPTIONS: { value: AccountActiveFilter; label: string }[] = [
-  { value: 'all', label: '全部状态' },
-  { value: 'active', label: '启用' },
-  { value: 'inactive', label: '已停用' },
-]
 
 /** 标签下拉把「全部标签」与标签名区分开；标签名本身可能含任意字符。 */
 const TAG_PREFIX = 'tag:'
-
-const isAccountActiveFilter = (value: string): value is AccountActiveFilter =>
-  value === 'all' || value === 'active' || value === 'inactive'
 
 const ACTIVE_FILTER_LABEL: Record<Exclude<AccountActiveFilter, 'all'>, string> = {
   active: '启用',
@@ -129,11 +116,6 @@ export function AccountToolbar({
   const tagsQuery = useQuery({ queryKey: accountTagsQueryKey, queryFn: listAccountTags })
 
   const tags = tagsQuery.data?.tags ?? []
-  // 当前筛选的标签可能已不在账号里（最后一个带该标签的账号被改标签或删除）；补上以免触发器显示「全部标签」。
-  const tagOptions =
-    tag !== null && !tags.some((item) => item.name === tag)
-      ? [...tags, { name: tag, count: 0 }]
-      : tags
   const activeFilterSummary = describeActiveFilters(tag, active)
   const activeFilterCount = countActiveFilters(tag, active)
   // 窄屏筛选默认收起；切换只改本地显示状态，不动查询条件，也不触发列表请求。
@@ -250,56 +232,24 @@ export function AccountToolbar({
     ),
     panel: (
       <div key="panel" id={FILTERS_PANEL_ID} className={accountFiltersPanelClassName(filtersOpen)}>
-        <Select
-          value={tag === null ? 'all' : `${TAG_PREFIX}${tag}`}
-          onValueChange={(value) =>
-            onTagChange(value.startsWith(TAG_PREFIX) ? value.slice(TAG_PREFIX.length) : null)
-          }
-        >
-          <SelectTrigger
-            ref={tagTriggerRef}
-            className="h-9 w-[calc(50%-0.25rem)] min-w-0 sm:h-8 sm:w-44 lg:order-2 [&>span]:min-w-0 [&>span]:truncate"
-            aria-label="标签筛选"
-          >
-            <SelectValue placeholder="全部标签" />
-          </SelectTrigger>
-          <SelectContent className="sm:max-w-80">
-            <SelectItem value="all">全部标签</SelectItem>
-            {tagOptions.map(({ name, count }) => (
-              <SelectItem key={name} value={`${TAG_PREFIX}${name}`} title={name}>
-                <span className="flex w-full min-w-0 items-center justify-between gap-3">
-                  <span className="min-w-0 truncate">{name}</span>
-                  {/* 数量只出现在下拉列表里；触发器中的复制内容用该选择器隐藏。 */}
-                  <span className="shrink-0 text-muted-foreground tabular-nums [&:is([data-slot=select-value]_*)]:hidden">
-                    {count}
-                  </span>
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <ListFacetSelect
+          prefix={TAG_PREFIX}
+          options={tags}
+          value={tag}
+          onChange={onTagChange}
+          allLabel="全部标签"
+          ariaLabel="标签筛选"
+          triggerRef={tagTriggerRef}
+          className="lg:order-2"
+        />
 
-        <Select
+        <ListStatusSelect
+          options={ACTIVE_FILTER_OPTIONS}
           value={active}
-          onValueChange={(value) => {
-            if (isAccountActiveFilter(value)) onActiveChange(value)
-          }}
-        >
-          <SelectTrigger
-            ref={statusTriggerRef}
-            className="h-9 w-[calc(50%-0.25rem)] min-w-0 sm:h-8 sm:w-36 lg:order-3 [&>span]:min-w-0 [&>span]:truncate"
-            aria-label="状态筛选"
-          >
-            <SelectValue placeholder="全部状态" />
-          </SelectTrigger>
-          <SelectContent>
-            {ACTIVE_OPTIONS.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onChange={onActiveChange}
+          triggerRef={statusTriggerRef}
+          className="lg:order-3"
+        />
       </div>
     ),
     summary: activeFilterSummary ? (
@@ -337,21 +287,11 @@ export function AccountToolbar({
       {accountToolbarOrder(desktopLayout).map((block) => blocks[block])}
 
       {tagsQuery.isError && (
-        <span
-          className="order-last flex w-full items-center gap-2 text-xs text-destructive"
-          role="alert"
-        >
-          标签列表加载失败。
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            className="h-auto p-0"
-            onClick={() => void tagsQuery.refetch()}
-          >
-            重试
-          </Button>
-        </span>
+        <ListQueryErrorRow
+          message="标签列表加载失败。"
+          onRetry={() => void tagsQuery.refetch()}
+          className="order-last"
+        />
       )}
     </div>
   )

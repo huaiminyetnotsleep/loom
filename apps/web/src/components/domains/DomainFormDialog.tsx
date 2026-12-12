@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createDomain, domainsQueryKey, listTags, tagsQueryKey, updateDomain } from '@/api'
+import { confirmPendingTag } from '@/components/shared/tag-input'
 import { addTag } from './domain-form'
 import { DomainTagInput } from './DomainTagInput'
 import type { DomainRow } from '@/api'
@@ -96,19 +97,15 @@ export function DomainFormDialog({
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
-    const pendingTag = values.tagInput.trim()
-    let tags = values.tags
-    if (pendingTag) {
-      const result = addTag(tags, pendingTag)
-      if (result.error) {
-        setTagMessage(result.error)
-        tagInputRef.current?.focus()
-        return
-      }
-      tags = result.tags
+    // 先并入输入框里未确认的标签；出错时聚焦标签输入框并保留输入。
+    const pending = confirmPendingTag(values, addTag)
+    if (pending.error) {
+      setTagMessage(pending.error)
+      tagInputRef.current?.focus()
+      return
     }
     setMessage(null)
-    mutation.mutate({ ...values, tags, tagInput: '' })
+    mutation.mutate(pending.values)
   }
 
   return (

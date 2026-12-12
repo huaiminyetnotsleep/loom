@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AccountRow } from '@/api'
+import { makeAccount } from './account-fixture'
 import {
   notifyAccountCopied,
   notifyAccountCopyFailed,
@@ -17,18 +17,11 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('sonner', () => ({ toast: { success: mocks.success, error: mocks.error } }))
 
-const named: AccountRow = {
-  id: 1,
-  name: 'GitHub 工作号',
+const named = makeAccount({
   identifier: '007-Dev',
-  email: null,
-  tags: [],
-  password_location: null,
-  notes: null,
-  is_active: true,
   created_at: '2026-12-12T00:00:00.000Z',
   updated_at: '2026-12-12T00:00:00.000Z',
-}
+})
 
 beforeEach(() => {
   mocks.success.mockClear()

@@ -7,3 +7,8 @@ import type { AccountRow } from '@/api'
 export function accountDisplayLabel(account: AccountRow): string | null {
   return account.name && account.name !== account.identifier ? account.name : null
 }
+
+/** 行标签：展示名称缺失时退回登录账号，用于 aria-label、提示文案与备注标题。 */
+export function accountRowLabel(account: AccountRow): string {
+  return accountDisplayLabel(account) ?? account.identifier
+}

@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { NotesDialog } from '@/components/shared/NotesDialog'
+import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
 import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 import { SiteActiveSwitch } from './SiteActiveSwitch'
 import { SiteEmptyState } from './SiteEmptyState'
@@ -110,16 +111,12 @@ export function SiteTable({
                     </TableCell>
                     <TableCell className="w-[30%] max-w-64 whitespace-normal">
                       {site.notes ? (
-                        <button
-                          type="button"
-                          aria-label={`查看 ${site.name} 的完整备注`}
-                          onClick={(event) => openNotes(event, site)}
-                          className="-mx-1.5 -my-1 block w-full max-w-64 cursor-pointer rounded-md px-1.5 py-1 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                        >
-                          <span className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">
-                            {site.notes}
-                          </span>
-                        </button>
+                        <NotesPreviewButton
+                          label={site.name}
+                          notes={site.notes}
+                          onOpen={(event) => openNotes(event, site)}
+                          className="-my-1 w-full max-w-64"
+                        />
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}

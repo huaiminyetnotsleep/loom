@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DomainRow } from '@/api'
-import {
-  addTag,
-  initialFormValues,
-  normalizeDomainTags,
-  splitTagInput,
-  toDomainInput,
-} from '../domain-form'
+import { splitTagInput } from '@/components/shared/tag-input'
+import { addTag, initialFormValues, normalizeDomainTags, toDomainInput } from '../domain-form'
 
 describe('tag input helpers', () => {
   it('normalizes ASCII case, trims, deduplicates, and preserves CJK', () => {

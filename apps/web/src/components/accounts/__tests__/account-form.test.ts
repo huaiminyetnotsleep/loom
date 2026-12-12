@@ -1,26 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import type { AccountRow } from '@/api'
-import {
-  addTag,
-  confirmPendingTag,
-  initialFormValues,
-  toAccountInput,
-  validateAccountForm,
-} from '../account-form'
+import { confirmPendingTag } from '@/components/shared/tag-input'
+import { addTag, initialFormValues, toAccountInput, validateAccountForm } from '../account-form'
 import type { AccountFormValues } from '../account-form'
+import { makeAccount } from './account-fixture'
 
-const account: AccountRow = {
+const account = makeAccount({
   id: 3,
-  name: 'GitHub 工作号',
-  identifier: '007-Dev@example.com',
   email: 'dev@example.com',
   tags: ['work', '代码托管'],
   password_location: '1Password / 工作保险库',
   notes: '第一行备注\n第二行备注',
   is_active: false,
-  created_at: '2026-12-01T00:00:00.000Z',
-  updated_at: '2026-12-01T00:00:00.000Z',
-}
+})
 
 const validValues: AccountFormValues = {
   name: '',
@@ -264,11 +256,14 @@ describe('addTag', () => {
 describe('confirmPendingTag', () => {
   it('returns the values untouched when the input holds no pending tag', () => {
     const values = { ...validValues, tagInput: '   ' }
-    expect(confirmPendingTag(values)).toEqual({ values, error: null })
+    expect(confirmPendingTag(values, addTag)).toEqual({ values, error: null })
   })
 
   it('merges the pending tag and clears the input', () => {
-    const result = confirmPendingTag({ ...validValues, tags: ['work'], tagInput: ' 新标签 ' })
+    const result = confirmPendingTag(
+      { ...validValues, tags: ['work'], tagInput: ' 新标签 ' },
+      addTag,
+    )
 
     expect(result.values.tags).toEqual(['work', '新标签'])
     expect(result.values.tagInput).toBe('')
@@ -276,7 +271,7 @@ describe('confirmPendingTag', () => {
   })
 
   it('keeps the input and reports the error when the pending tag is invalid', () => {
-    const result = confirmPendingTag({ ...validValues, tagInput: '标'.repeat(21) })
+    const result = confirmPendingTag({ ...validValues, tagInput: '标'.repeat(21) }, addTag)
 
     expect(result.values.tagInput).toBe('标'.repeat(21))
     expect(result.values.tags).toEqual([])

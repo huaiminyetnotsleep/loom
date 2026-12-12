@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AccountRow } from '@/api'
 import AccountsPage from '../AccountsPage'
+import { makeAccount } from '@/components/accounts/__tests__/account-fixture'
 
 const mocks = vi.hoisted(() => ({
   query: {
@@ -47,18 +48,7 @@ vi.mock('@/components/accounts/AccountToolbar', () => ({
   },
 }))
 
-const account: AccountRow = {
-  id: 1,
-  name: 'GitHub 工作号',
-  identifier: '007-Dev@example.com',
-  email: null,
-  tags: [],
-  password_location: null,
-  notes: null,
-  is_active: true,
-  created_at: '2026-12-01T00:00:00.000Z',
-  updated_at: '2026-12-01T00:00:00.000Z',
-}
+const account = makeAccount()
 
 const oldData = {
   accounts: [account],

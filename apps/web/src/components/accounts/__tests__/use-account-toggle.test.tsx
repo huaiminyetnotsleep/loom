@@ -4,6 +4,7 @@ import { accountsQueryKey } from '@/api'
 import type { AccountRow } from '@/api'
 import { ApiError } from '@/api/client'
 import { useAccountToggle, shouldRestoreToggleFocus } from '../use-account-toggle'
+import { makeAccount } from './account-fixture'
 
 interface ToggleVariables {
   account: AccountRow
@@ -42,18 +43,7 @@ vi.mock('@/api', async (importOriginal) => ({
 }))
 vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }))
 
-const account: AccountRow = {
-  id: 1,
-  name: 'GitHub 工作号',
-  identifier: '007-Dev@example.com',
-  email: null,
-  tags: [],
-  password_location: null,
-  notes: null,
-  is_active: true,
-  created_at: '2026-12-01T00:00:00.000Z',
-  updated_at: '2026-12-01T00:00:00.000Z',
-}
+const account = makeAccount()
 
 let captured:
   { togglingIds: ReadonlySet<number>; toggleActive: (account: AccountRow) => void } | undefined

@@ -24,6 +24,7 @@ import {
 } from '@/components/domains/domain-selection'
 import { useDomainList } from '@/components/domains/use-domain-list'
 import { Pagination } from '@/components/shared/Pagination'
+import { listPageLoading } from '@/components/shared/use-list-query'
 import { focusFirstVisible } from '@/lib/focus'
 import { useGlobalLoading } from '@/stores/loading'
 import { Button } from '@/components/ui/button'
@@ -48,8 +49,7 @@ export default function DomainsPage() {
   const pageSize = query.data?.pageSize ?? DOMAINS_DEFAULT_PAGE_SIZE
   const filtered = hasActiveFilters(state)
   // 页码超出总页数时先保持加载态，等待回落到最后一页，避免闪出错误的空状态。
-  const correctingPage = domains.length === 0 && total > 0
-  const loading = !query.isError && (query.isPending || correctingPage)
+  const loading = listPageLoading(query, domains, total)
   useGlobalLoading(loading)
 
   // 表单为谁打开：null + 关闭 = 没打开；null + 打开 = 新建；某个域名 = 编辑。

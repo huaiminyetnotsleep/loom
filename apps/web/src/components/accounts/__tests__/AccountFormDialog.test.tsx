@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { accountTagsQueryKey, accountsQueryKey } from '@/api'
 import type { AccountRow } from '@/api'
 import { AccountFormDialog } from '../AccountFormDialog'
+import { makeAccount } from './account-fixture'
 
 const mocks = vi.hoisted(() => ({
   invalidate: vi.fn().mockResolvedValue(undefined),
@@ -53,18 +54,13 @@ vi.mock('@/components/ui/dialog', () => {
   }
 })
 
-const account: AccountRow = {
+const account = makeAccount({
   id: 5,
-  name: 'GitHub 工作号',
-  identifier: '007-Dev@example.com',
   email: 'dev@example.com',
   tags: ['work'],
   password_location: '1Password / 工作保险库',
   notes: '每天逛逛',
-  is_active: true,
-  created_at: '2026-12-01T00:00:00.000Z',
-  updated_at: '2026-12-01T00:00:00.000Z',
-}
+})
 
 beforeEach(() => {
   mocks.invalidate.mockClear()

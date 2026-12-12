@@ -20,11 +20,6 @@ export function shouldRestoreMenuFocus(activeElement: Element | null): boolean {
   return activeElement.closest('[role="menu"]') !== null
 }
 
-/** 触发器所属视图隐藏时菜单必须收起，否则 Radix 会拿着隐藏的锚点把菜单放到左上角。 */
-export function shouldCloseMenuOnLayoutChange(open: boolean, viewVisible: boolean): boolean {
-  return open && !viewVisible
-}
-
 export interface AccountRowMenuProps {
   account: AccountRow
   /** 完整的无障碍名称，如「GitHub 工作号」或登录账号。 */
@@ -61,7 +56,7 @@ export function AccountRowMenu({
   // 跨断点后卡片/表格会被 display:none，触发器不再有布局框；同步收起菜单，
   // 反向切回时也不会因为残留的 open 状态自动重新弹出。
   useEffect(() => {
-    if (shouldCloseMenuOnLayoutChange(open, viewVisible)) setOpen(false)
+    if (open && !viewVisible) setOpen(false)
   }, [open, viewVisible])
 
   return (

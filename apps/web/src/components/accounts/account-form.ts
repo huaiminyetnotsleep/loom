@@ -8,9 +8,6 @@ import {
   normalizeAccountTags,
 } from '@loom/contracts/accounts'
 import type { AccountRow, CreateAccountInput } from '@/api'
-import { splitTagInput } from '@/components/shared/tag-input'
-
-export { splitTagInput }
 
 /** 表单字段；标签输入框里的未确认文本单独存放在 tagInput。 */
 export interface AccountFormValues {
@@ -116,16 +113,4 @@ export function toAccountInput(values: AccountFormValues): CreateAccountInput {
 /** 把一个新标签并入已选列表；规范化沿用账号契约（去空格、折叠英文大小写、去重、上限）。 */
 export function addTag(values: string[], value: string): { tags: string[]; error: string | null } {
   return normalizeAccountTags([...values, value])
-}
-
-/** 提交前把输入框里未确认的标签并入已选列表；出错时保留输入并返回错误文案。 */
-export function confirmPendingTag(values: AccountFormValues): {
-  values: AccountFormValues
-  error: string | null
-} {
-  const pending = values.tagInput.trim()
-  if (!pending) return { values, error: null }
-  const result = addTag(values.tags, pending)
-  if (result.error) return { values, error: result.error }
-  return { values: { ...values, tags: result.tags, tagInput: '' }, error: null }
 }

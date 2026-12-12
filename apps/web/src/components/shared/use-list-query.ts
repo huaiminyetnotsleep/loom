@@ -54,3 +54,15 @@ export function useListQuery<
 
   return { searchInput, setSearchInput, query }
 }
+
+/**
+ * 列表是否处于加载态：页码超出总页数时（结果为空但总数大于零）先保持加载态，
+ * 等待 clampPage 回落到最后一页，避免闪出错误的空状态。
+ */
+export function listPageLoading(
+  query: { isPending: boolean; isError: boolean },
+  rows: readonly unknown[],
+  total: number,
+): boolean {
+  return !query.isError && (query.isPending || (rows.length === 0 && total > 0))
+}

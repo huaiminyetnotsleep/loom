@@ -12,6 +12,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { ListSearchInput } from '@/components/shared/ListSearchInput'
+import { ListStatusSelect } from '@/components/shared/ListStatusSelect'
+import { ListQueryErrorRow } from '@/components/shared/ListQueryErrorRow'
 import type { DomainStatusFilter } from './domain-list-query'
 
 const STATUS_OPTIONS: { value: DomainStatusFilter; label: string }[] = [
@@ -79,27 +81,7 @@ export function DomainToolbar({
         onChange={onSearchChange}
       />
 
-      <Select
-        value={status}
-        onValueChange={(value) => {
-          const option = STATUS_OPTIONS.find((item) => item.value === value)
-          if (option) onStatusChange(option.value)
-        }}
-      >
-        <SelectTrigger
-          className="h-9 w-[calc(50%-0.25rem)] min-w-0 sm:h-8 sm:w-36 [&>span]:min-w-0 [&>span]:truncate"
-          aria-label="状态筛选"
-        >
-          <SelectValue placeholder="全部状态" />
-        </SelectTrigger>
-        <SelectContent>
-          {STATUS_OPTIONS.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <ListStatusSelect options={STATUS_OPTIONS} value={status} onChange={onStatusChange} />
 
       <Select
         value={tag === null ? 'all' : `tag:${tag}`}
@@ -121,18 +103,7 @@ export function DomainToolbar({
         </SelectContent>
       </Select>
       {tagsQuery.isError && (
-        <span className="flex w-full items-center gap-2 text-xs text-destructive" role="alert">
-          标签列表加载失败。
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            className="h-auto p-0"
-            onClick={() => void tagsQuery.refetch()}
-          >
-            重试
-          </Button>
-        </span>
+        <ListQueryErrorRow message="标签列表加载失败。" onRetry={() => void tagsQuery.refetch()} />
       )}
 
       <div className="flex w-full items-center gap-2 sm:contents">

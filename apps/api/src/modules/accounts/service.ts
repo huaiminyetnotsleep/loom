@@ -8,13 +8,17 @@ import {
 } from '@loom/contracts/accounts'
 import { accounts } from '@loom/database/accounts'
 import type { Database } from '@loom/database/domains'
-import { parseId, zodIssues, type ServiceResult } from '../shared/service-result.js'
+import { zodIssues, type ServiceResult } from '../shared/service-result.js'
 
 export type AccountServiceError = 'invalid_input' | 'invalid_id' | 'not_found'
 type AccountResult<T> = ServiceResult<T, AccountServiceError>
 
-const parseAccountId = (raw: string) =>
-  /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) ? parseId(raw) : null
+/** 账号 id 比共享 parseId 更严：仅接受十进制数字串，且必须落在安全整数范围内。 */
+const parseAccountId = (raw: string): number | null => {
+  if (!/^\d+$/.test(raw)) return null
+  const id = Number(raw)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
 
 export function createAccountService(db: Database, now: () => Date = () => new Date()) {
   const repo = accounts(db)

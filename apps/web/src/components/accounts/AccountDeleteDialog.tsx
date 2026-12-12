@@ -4,6 +4,7 @@ import type { AccountRow } from '@/api'
 import { accountsQueryKey, removeAccount, accountTagsQueryKey } from '@/api'
 import { ApiError } from '@/api/client'
 import { describeAccountError } from './account-errors'
+import { accountDisplayLabel } from './account-label'
 import { notifyAccountDeleted } from './account-toast'
 import {
   AlertDialog,
@@ -21,7 +22,7 @@ import {
  * 名称缺失或与登录账号一致时只写登录账号一次。
  */
 export function accountDeleteSummary(account: AccountRow): string {
-  const name = account.name && account.name !== account.identifier ? account.name : null
+  const name = accountDisplayLabel(account)
   return name ? `「${name}」（登录账号 ${account.identifier}）` : `「${account.identifier}」`
 }
 

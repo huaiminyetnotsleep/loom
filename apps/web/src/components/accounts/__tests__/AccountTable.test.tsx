@@ -2,20 +2,16 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type { AccountRow } from '@/api'
-import { AccountTable, accountDisplayLabel } from '../AccountTable'
+import { accountDisplayLabel } from '../account-label'
+import { AccountTable } from '../AccountTable'
+import { makeAccount } from './account-fixture'
 
-const account: AccountRow = {
-  id: 1,
-  name: 'GitHub 工作号',
-  identifier: '007-Dev@example.com',
+const account = makeAccount({
   email: 'dev@example.com',
   tags: ['work', '代码托管'],
   password_location: '1Password / 工作保险库',
   notes: '第一行备注\n第二行备注，内容足够长时会截断为两行。',
-  is_active: true,
-  created_at: '2026-12-01T00:00:00.000Z',
-  updated_at: '2026-12-01T00:00:00.000Z',
-}
+})
 
 const mocks = vi.hoisted(() => ({
   copies: [] as { value: string; field: string; label: string }[],

@@ -13,6 +13,7 @@ import {
 } from '@/components/accounts/account-list-query'
 import { useAccountList } from '@/components/accounts/use-account-list'
 import { Pagination } from '@/components/shared/Pagination'
+import { listPageLoading } from '@/components/shared/use-list-query'
 import { focusFirstVisible } from '@/lib/focus'
 import { useMediaQuery } from '@/lib/use-media-query'
 import { useGlobalLoading } from '@/stores/loading'
@@ -40,9 +41,7 @@ export default function AccountsPage() {
   const total = query.data?.total ?? 0
   const pageSize = query.data?.pageSize ?? ACCOUNTS_DEFAULT_PAGE_SIZE
   const filtered = hasActiveFilters(state)
-  // 页码超出总页数时先保持加载态，等待回落到最后一页，避免闪出错误的空状态。
-  const correctingPage = accounts.length === 0 && total > 0
-  const loading = !query.isError && (query.isPending || correctingPage)
+  const loading = listPageLoading(query, accounts, total)
   useGlobalLoading(loading)
 
   // 表单为谁打开：null + 关闭 = 没打开；null + 打开 = 新建（可带模板）；某个账号 = 编辑。

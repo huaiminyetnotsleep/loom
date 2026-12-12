@@ -1,9 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { accountsQueryKey, accountTagsQueryKey } from '@/api'
-import type { AccountRow } from '@/api'
 import { ApiError } from '@/api/client'
 import { AccountDeleteDialog, accountDeleteSummary } from '../AccountDeleteDialog'
+import { makeAccount } from './account-fixture'
 
 const mocks = vi.hoisted(() => ({
   invalidate: vi.fn().mockResolvedValue(undefined),
@@ -54,18 +54,7 @@ vi.mock('@/components/ui/alert-dialog', () => {
   }
 })
 
-const account: AccountRow = {
-  id: 1,
-  name: 'GitHub 工作号',
-  identifier: '007-Dev@example.com',
-  email: null,
-  tags: [],
-  password_location: null,
-  notes: null,
-  is_active: true,
-  created_at: '2026-12-01T00:00:00.000Z',
-  updated_at: '2026-12-01T00:00:00.000Z',
-}
+const account = makeAccount()
 
 beforeEach(() => {
   mocks.invalidate.mockClear()

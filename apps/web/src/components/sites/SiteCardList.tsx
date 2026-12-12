@@ -4,6 +4,7 @@ import type { SiteRow } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { NotesDialog } from '@/components/shared/NotesDialog'
+import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
 import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 import { SiteActiveSwitch } from './SiteActiveSwitch'
 import { SiteEmptyState } from './SiteEmptyState'
@@ -82,16 +83,12 @@ function SiteCard({
         </div>
 
         {site.notes && (
-          <button
-            type="button"
-            aria-label={`查看 ${site.name} 的完整备注`}
-            onClick={(event) => onOpenNotes(event, site)}
-            className="-mx-1.5 mt-2 block w-[calc(100%+0.75rem)] cursor-pointer rounded-md px-1.5 py-1 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <span className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">
-              {site.notes}
-            </span>
-          </button>
+          <NotesPreviewButton
+            label={site.name}
+            notes={site.notes}
+            onOpen={(event) => onOpenNotes(event, site)}
+            className="mt-2 w-[calc(100%+0.75rem)]"
+          />
         )}
       </div>
 

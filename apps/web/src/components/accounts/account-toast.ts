@@ -1,30 +1,27 @@
 import { notifyError, notifySuccess } from '@/components/shared/app-toast'
-import { accountDisplayLabel } from './account-label'
+import { accountRowLabel } from './account-label'
 import type { AccountRow } from '@/api'
-
-/** 提示文案里的名字：有名称且不同于登录账号时用名称，否则用登录账号（与列表展示一致）。 */
-function toastLabel(account: AccountRow): string {
-  return accountDisplayLabel(account) ?? account.identifier
-}
 
 /** 新建账号成功。 */
 export function notifyAccountCreated(account: AccountRow): void {
-  notifySuccess(`已新建账号「${toastLabel(account)}」`)
+  notifySuccess(`已新建账号「${accountRowLabel(account)}」`)
 }
 
 /** 保存账号修改成功。 */
 export function notifyAccountUpdated(account: AccountRow): void {
-  notifySuccess(`已保存「${toastLabel(account)}」的修改`)
+  notifySuccess(`已保存「${accountRowLabel(account)}」的修改`)
 }
 
 /** 删除账号成功。 */
 export function notifyAccountDeleted(account: AccountRow): void {
-  notifySuccess(`已删除账号「${toastLabel(account)}」`)
+  notifySuccess(`已删除账号「${accountRowLabel(account)}」`)
 }
 
 /** 启用开关切换成功。 */
 export function notifyAccountToggled(account: AccountRow, active: boolean): void {
-  notifySuccess(active ? `已启用「${toastLabel(account)}」` : `已停用「${toastLabel(account)}」`)
+  notifySuccess(
+    active ? `已启用「${accountRowLabel(account)}」` : `已停用「${accountRowLabel(account)}」`,
+  )
 }
 
 /** 启用开关切换失败；表单之类的框内错误不走 toast。 */
@@ -34,7 +31,7 @@ export function notifyAccountToggleFailed(
   reason: string,
 ): void {
   notifyError(
-    active ? `启用「${toastLabel(account)}」失败` : `停用「${toastLabel(account)}」失败`,
+    active ? `启用「${accountRowLabel(account)}」失败` : `停用「${accountRowLabel(account)}」失败`,
     reason,
   )
 }

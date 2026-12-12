@@ -1,25 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import type { AccountRow } from '@/api'
-import {
-  AccountRowMenu,
-  shouldCloseMenuOnLayoutChange,
-  shouldRestoreMenuFocus,
-} from '../AccountRowMenu'
+import { AccountRowMenu, shouldRestoreMenuFocus } from '../AccountRowMenu'
+import { makeAccount } from './account-fixture'
 
-const account: AccountRow = {
-  id: 1,
-  name: 'GitHub 工作号',
-  identifier: '007-Dev@example.com',
-  email: null,
-  tags: [],
-  password_location: null,
-  notes: null,
-  is_active: true,
-  created_at: '2026-12-01T00:00:00.000Z',
-  updated_at: '2026-12-01T00:00:00.000Z',
-}
+const account = makeAccount()
 
 const mocks = vi.hoisted(() => ({
   root: undefined as { open?: boolean; onOpenChange?: (open: boolean) => void } | undefined,
@@ -90,12 +75,6 @@ beforeEach(() => {
 })
 
 describe('AccountRowMenu breakpoint behavior', () => {
-  it('closes whenever the trigger view becomes hidden', () => {
-    expect(shouldCloseMenuOnLayoutChange(true, false)).toBe(true)
-    expect(shouldCloseMenuOnLayoutChange(false, false)).toBe(false)
-    expect(shouldCloseMenuOnLayoutChange(true, true)).toBe(false)
-  })
-
   it('keeps the menu controlled so a hidden view can force it closed', () => {
     renderMenu({ viewVisible: false })
 

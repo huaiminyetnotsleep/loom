@@ -1,20 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import type { AccountRow } from '@/api'
 import { AccountActiveSwitch } from '../AccountActiveSwitch'
+import { makeAccount } from './account-fixture'
 
-const account: AccountRow = {
-  id: 1,
-  name: 'GitHub 工作号',
-  identifier: '007-Dev@example.com',
-  email: null,
-  tags: [],
-  password_location: null,
-  notes: null,
-  is_active: true,
-  created_at: '2026-12-01T00:00:00.000Z',
-  updated_at: '2026-12-01T00:00:00.000Z',
-}
+const account = makeAccount()
 
 describe('AccountActiveSwitch', () => {
   it('renders checked for an active account with a state-neutral label', () => {

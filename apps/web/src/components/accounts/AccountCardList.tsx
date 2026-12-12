@@ -5,12 +5,13 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { NotesDialog } from '@/components/shared/NotesDialog'
+import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
 import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 import { AccountActiveSwitch } from './AccountActiveSwitch'
 import { AccountCopyButton } from './AccountCopyButton'
 import { AccountEmptyState } from './AccountEmptyState'
 import { AccountRowMenu } from './AccountRowMenu'
-import { accountDisplayLabel } from './account-label'
+import { accountDisplayLabel, accountRowLabel } from './account-label'
 
 export interface AccountCardListProps {
   accounts: AccountRow[]
@@ -57,7 +58,7 @@ function AccountCard({
   fallbackFocusRef,
 }: AccountCardProps) {
   const displayName = accountDisplayLabel(account)
-  const rowLabel = displayName ?? account.identifier
+  const rowLabel = accountRowLabel(account)
 
   return (
     // data-account-row 与表格行一致：启停后按筛选消失时，焦点兜底逻辑靠它判断当前行。
@@ -156,16 +157,12 @@ function AccountCard({
         )}
 
         {account.notes && (
-          <button
-            type="button"
-            aria-label={`查看 ${rowLabel} 的完整备注`}
-            onClick={(event) => onOpenNotes(event, account)}
-            className="-mx-1.5 mt-2 block w-[calc(100%+0.75rem)] cursor-pointer rounded-md px-1.5 py-1 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <span className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">
-              {account.notes}
-            </span>
-          </button>
+          <NotesPreviewButton
+            label={rowLabel}
+            notes={account.notes}
+            onOpen={(event) => onOpenNotes(event, account)}
+            className="mt-2 w-[calc(100%+0.75rem)]"
+          />
         )}
       </div>
 
@@ -248,7 +245,7 @@ export function AccountCardList({
         onOpenChange={(next) => {
           if (!next) closeNotes()
         }}
-        title={`备注 · ${notesAccount ? (accountDisplayLabel(notesAccount) ?? notesAccount.identifier) : ''}`}
+        title={`备注 · ${notesAccount ? accountRowLabel(notesAccount) : ''}`}
         description="查看该账号的完整备注"
         content={notesAccount?.notes ?? null}
         onCloseAutoFocus={restoreNotesFocus}

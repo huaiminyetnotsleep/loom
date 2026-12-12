@@ -22,15 +22,11 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { confirmPendingTag } from '@/components/shared/tag-input'
 import { AccountTagInput } from './AccountTagInput'
 import { describeAccountError } from './account-errors'
 import { notifyAccountCreated, notifyAccountUpdated } from './account-toast'
-import {
-  confirmPendingTag,
-  initialFormValues,
-  toAccountInput,
-  validateAccountForm,
-} from './account-form'
+import { addTag, initialFormValues, toAccountInput, validateAccountForm } from './account-form'
 import type { AccountFormField, AccountFormErrors, AccountFormValues } from './account-form'
 
 /** 字段顺序；提交校验失败时按此顺序聚焦第一个出错的输入框。 */
@@ -132,7 +128,7 @@ export function AccountFormDialog({
     if (submittingRef.current) return
 
     // 先并入输入框里未确认的标签；出错时聚焦标签输入框并保留输入。
-    const pending = confirmPendingTag(values)
+    const pending = confirmPendingTag(values, addTag)
     if (pending.error) {
       setValues(pending.values)
       setTagMessage(pending.error)
