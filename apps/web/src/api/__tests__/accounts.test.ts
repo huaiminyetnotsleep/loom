@@ -5,8 +5,10 @@ import {
   accountTagsQueryKey,
   accountsQueryKey,
   buildAccountListSearchParams,
+  createAccount,
   listAccountTags,
   listAccounts,
+  updateAccount,
 } from '../accounts'
 
 const mocks = vi.hoisted(() => ({ request: vi.fn() }))
@@ -94,5 +96,47 @@ describe('query keys', () => {
     expect(accountTagsQueryKey).toEqual(['account-tags'])
     expect(accountTagsQueryKey).not.toEqual(tagsQueryKey)
     expect(accountTagsQueryKey[0]).not.toBe(accountsQueryKey[0])
+  })
+})
+
+describe('createAccount', () => {
+  it('posts the normalized input as JSON to the collection', async () => {
+    mocks.request.mockResolvedValue({ id: 1 })
+    const input = {
+      name: 'GitHub 工作号',
+      identifier: '007-Dev@example.com',
+      email: null,
+      tags: ['work'],
+      password_location: null,
+      notes: null,
+      is_active: true,
+    }
+
+    await expect(createAccount(input)).resolves.toEqual({ id: 1 })
+    expect(mocks.request).toHaveBeenCalledWith('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  })
+})
+
+describe('updateAccount', () => {
+  it('patches the record with explicit nulls for cleared fields', async () => {
+    mocks.request.mockResolvedValue({ id: 7 })
+    const patch = {
+      name: null,
+      identifier: 'ops@example.com',
+      email: null,
+      tags: [],
+      password_location: '1Password / 个人',
+      notes: null,
+      is_active: false,
+    }
+
+    await expect(updateAccount(7, patch)).resolves.toEqual({ id: 7 })
+    expect(mocks.request).toHaveBeenCalledWith('/api/accounts/7', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    })
   })
 })

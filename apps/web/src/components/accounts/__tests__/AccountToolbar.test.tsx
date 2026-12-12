@@ -37,6 +37,7 @@ function renderToolbar(searchInput = '', tag: string | null = null) {
         onTagChange={vi.fn()}
         active="all"
         onActiveChange={vi.fn()}
+        onCreate={vi.fn()}
       />
     </QueryClientProvider>,
   )
@@ -63,10 +64,10 @@ describe('AccountToolbar controls', () => {
     expect(filled).toContain('aria-label="清除搜索"')
   })
 
-  it('renders no create entry while the list is read-only', () => {
+  it('renders the create entry in the toolbar', () => {
     const markup = renderToolbar()
 
-    expect(markup).not.toContain('新建')
+    expect(markup).toContain('新建账号')
     expect(markup).not.toContain('>添加')
   })
 })

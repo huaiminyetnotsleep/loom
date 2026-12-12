@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { accountTagsQueryKey, listAccountTags } from '@/api'
+import type { Ref } from 'react'
+import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -30,9 +32,12 @@ export interface AccountToolbarProps {
   onTagChange: (tag: string | null) => void
   active: AccountActiveFilter
   onActiveChange: (active: AccountActiveFilter) => void
+  onCreate: () => void
+  /** 新建按钮的 ref；对话框关闭后恢复焦点的兜底目标。 */
+  createButtonRef?: Ref<HTMLButtonElement>
 }
 
-/** 账号页工具栏：搜索、标签筛选与启用筛选；新建等操作入口属于后续任务。 */
+/** 账号页工具栏：搜索、标签筛选、启用筛选与新建入口。 */
 export function AccountToolbar({
   searchInput,
   onSearchChange,
@@ -40,6 +45,8 @@ export function AccountToolbar({
   onTagChange,
   active,
   onActiveChange,
+  onCreate,
+  createButtonRef,
 }: AccountToolbarProps) {
   const tagsQuery = useQuery({ queryKey: accountTagsQueryKey, queryFn: listAccountTags })
 
@@ -108,6 +115,14 @@ export function AccountToolbar({
           ))}
         </SelectContent>
       </Select>
+      <Button
+        ref={createButtonRef}
+        className="h-9 shrink-0 touch-manipulation px-3.5 sm:ml-auto sm:h-8 sm:px-2.5"
+        onClick={onCreate}
+      >
+        <Plus aria-hidden="true" />
+        新建账号
+      </Button>
       {tagsQuery.isError && (
         <span className="flex w-full items-center gap-2 text-xs text-destructive" role="alert">
           标签列表加载失败。

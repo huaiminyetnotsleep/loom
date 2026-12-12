@@ -1,8 +1,15 @@
 import { request } from './client'
 import { buildSearchParams } from './query'
-import type { AccountDto, AccountListDto, AccountTagsDto } from '@loom/contracts/accounts'
+import type {
+  AccountDto,
+  AccountInput,
+  AccountListDto,
+  AccountPatch,
+  AccountTagsDto,
+} from '@loom/contracts/accounts'
 
 export type AccountRow = AccountDto
+export type CreateAccountInput = AccountInput
 
 /** 列表查询参数；未提供或为空的字段不会写入 URL。 */
 export interface AccountListParams {
@@ -45,3 +52,11 @@ export const listAccounts = (params: AccountListParams = {}) => {
   const search = buildAccountListSearchParams(params).toString()
   return request<AccountListDto>(search ? `/api/accounts?${search}` : '/api/accounts')
 }
+
+/** 新建账号；返回服务端保存后的完整记录。 */
+export const createAccount = (input: AccountInput) =>
+  request<AccountRow>('/api/accounts', { method: 'POST', body: JSON.stringify(input) })
+
+/** 更新账号；提交表单的全部可编辑字段，可空字段传 null 表示清空。 */
+export const updateAccount = (id: number, patch: AccountPatch) =>
+  request<AccountRow>(`/api/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(patch) })

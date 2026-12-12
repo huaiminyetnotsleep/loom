@@ -1,0 +1,114 @@
+import {
+  ACCOUNT_EMAIL_MAX_LENGTH,
+  ACCOUNT_IDENTIFIER_MAX_LENGTH,
+  ACCOUNT_NAME_MAX_LENGTH,
+  ACCOUNT_NOTES_MAX_LENGTH,
+  ACCOUNT_PASSWORD_LOCATION_MAX_LENGTH,
+  isAccountEmail,
+  normalizeAccountTags,
+} from '@loom/contracts/accounts'
+import type { AccountRow, CreateAccountInput } from '@/api'
+import { splitTagInput } from '@/components/shared/tag-input'
+
+export { splitTagInput }
+
+/** 表单字段；标签输入框里的未确认文本单独存放在 tagInput。 */
+export interface AccountFormValues {
+  name: string
+  identifier: string
+  email: string
+  tags: string[]
+  tagInput: string
+  passwordLocation: string
+  notes: string
+  isActive: boolean
+}
+
+/** 参与提交校验的文本字段；标签错误就近显示在标签输入框下方，不进这份错误表。 */
+export type AccountFormField = 'name' | 'identifier' | 'email' | 'passwordLocation' | 'notes'
+
+/** 校验错误：字段名到错误文案；空对象表示全部通过。文案与后端契约保持一致。 */
+export type AccountFormErrors = Partial<Record<AccountFormField, string>>
+
+/**
+ * 表单初始值：编辑按当前记录完整回填（null 显示为空字符串，启用状态原样保留）；
+ * 新建全空且默认启用。每次打开都从目标记录重建，避免上次弹窗的残留串到别的账号。
+ */
+export function initialFormValues(account?: AccountRow | null): AccountFormValues {
+  return {
+    name: account?.name ?? '',
+    identifier: account?.identifier ?? '',
+    email: account?.email ?? '',
+    tags: account?.tags ?? [],
+    tagInput: '',
+    passwordLocation: account?.password_location ?? '',
+    notes: account?.notes ?? '',
+    isActive: account?.is_active ?? true,
+  }
+}
+
+/** 表单校验：长度与格式规则与后端契约一致；登录账号去空格后必填，其余可留空。 */
+export function validateAccountForm(values: AccountFormValues): AccountFormErrors {
+  const errors: AccountFormErrors = {}
+
+  const name = values.name.trim()
+  if (name.length > ACCOUNT_NAME_MAX_LENGTH)
+    errors.name = `名称最多 ${ACCOUNT_NAME_MAX_LENGTH} 个字符`
+
+  const identifier = values.identifier.trim()
+  if (identifier.length === 0) errors.identifier = '登录账号不能为空'
+  else if (identifier.length > ACCOUNT_IDENTIFIER_MAX_LENGTH)
+    errors.identifier = `登录账号最多 ${ACCOUNT_IDENTIFIER_MAX_LENGTH} 个字符`
+
+  const email = values.email.trim()
+  if (email.length > 0) {
+    if (email.length > ACCOUNT_EMAIL_MAX_LENGTH)
+      errors.email = `邮箱最多 ${ACCOUNT_EMAIL_MAX_LENGTH} 个字符`
+    else if (!isAccountEmail(email)) errors.email = '邮箱格式无效'
+  }
+
+  if (values.passwordLocation.trim().length > ACCOUNT_PASSWORD_LOCATION_MAX_LENGTH)
+    errors.passwordLocation = `密码位置最多 ${ACCOUNT_PASSWORD_LOCATION_MAX_LENGTH} 个字符`
+
+  if (values.notes.length > ACCOUNT_NOTES_MAX_LENGTH)
+    errors.notes = `备注最多 ${ACCOUNT_NOTES_MAX_LENGTH} 个字符`
+
+  return errors
+}
+
+/**
+ * 表单值转请求体：登录账号只去首尾空格，保留大小写与前导零；
+ * 其余文本去空格、为空时传 null 表示清空；标签已规范化，原样提交。
+ */
+export function toAccountInput(values: AccountFormValues): CreateAccountInput {
+  const nullable = (value: string) => {
+    const result = value.trim()
+    return result.length > 0 ? result : null
+  }
+  return {
+    name: nullable(values.name),
+    identifier: values.identifier.trim(),
+    email: nullable(values.email),
+    tags: values.tags,
+    password_location: nullable(values.passwordLocation),
+    notes: nullable(values.notes),
+    is_active: values.isActive,
+  }
+}
+
+/** 把一个新标签并入已选列表；规范化沿用账号契约（去空格、折叠英文大小写、去重、上限）。 */
+export function addTag(values: string[], value: string): { tags: string[]; error: string | null } {
+  return normalizeAccountTags([...values, value])
+}
+
+/** 提交前把输入框里未确认的标签并入已选列表；出错时保留输入并返回错误文案。 */
+export function confirmPendingTag(values: AccountFormValues): {
+  values: AccountFormValues
+  error: string | null
+} {
+  const pending = values.tagInput.trim()
+  if (!pending) return { values, error: null }
+  const result = addTag(values.tags, pending)
+  if (result.error) return { values, error: result.error }
+  return { values: { ...values, tags: result.tags, tagInput: '' }, error: null }
+}

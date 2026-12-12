@@ -20,7 +20,7 @@ function renderTable(
   overrides: Partial<Parameters<typeof AccountTable>[0]> = {},
   row = account,
 ): string {
-  return renderToStaticMarkup(<AccountTable accounts={[row]} {...overrides} />)
+  return renderToStaticMarkup(<AccountTable accounts={[row]} onEdit={vi.fn()} {...overrides} />)
 }
 
 describe('accountDisplayLabel', () => {
@@ -32,26 +32,31 @@ describe('accountDisplayLabel', () => {
 })
 
 describe('AccountTable columns', () => {
-  it('renders the six read-only columns in order', () => {
+  it('renders the seven columns in order, with actions last', () => {
     const markup = renderTable()
 
-    const headerOrder = ['账号', '绑定邮箱', '标签', '密码库位置', '备注', '状态'].map((label) =>
-      markup.indexOf(`${label}</th>`),
+    const headerOrder = ['账号', '绑定邮箱', '标签', '密码库位置', '备注', '状态', '操作'].map(
+      (label) => markup.indexOf(`${label}</th>`),
     )
     expect(headerOrder.every((idx) => idx >= 0)).toBe(true)
     expect([...headerOrder].sort((a, b) => a - b)).toEqual(headerOrder)
-    expect(markup).not.toContain('操作</th>')
   })
 
-  it('keeps the list read-only: no row actions, no switch and no create button', () => {
+  it('offers row editing but keeps delete, toggling and create out of the table', () => {
     const markup = renderTable()
 
-    expect(markup).not.toContain('aria-label="编辑')
+    expect(markup).toContain('aria-label="编辑 GitHub 工作号"')
     expect(markup).not.toContain('aria-label="删除')
     expect(markup).not.toContain('data-state="checked"')
     expect(markup).not.toContain('data-state="unchecked"')
     expect(markup).not.toContain('新建')
     expect(markup).not.toContain('switch')
+  })
+
+  it('labels the edit action with the identifier when there is no display name', () => {
+    const markup = renderTable({}, { ...account, name: null })
+
+    expect(markup).toContain('aria-label="编辑 007-Dev@example.com"')
   })
 })
 
@@ -180,7 +185,9 @@ describe('AccountTable empty states', () => {
 describe('AccountTable rows', () => {
   it('renders one row per account', () => {
     const other: AccountRow = { ...account, id: 2, identifier: 'ops@example.com', name: null }
-    const markup = renderToStaticMarkup(<AccountTable accounts={[account, other]} />)
+    const markup = renderToStaticMarkup(
+      <AccountTable accounts={[account, other]} onEdit={vi.fn()} />,
+    )
 
     expect(markup).toContain('007-Dev@example.com')
     expect(markup).toContain('ops@example.com')

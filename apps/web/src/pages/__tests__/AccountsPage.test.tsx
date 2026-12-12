@@ -98,12 +98,12 @@ describe('AccountsPage list states', () => {
     expect(markup).toContain('每页 50 条')
   })
 
-  it('renders no create entry and no row actions on the read-only page', () => {
+  it('renders row edit actions while the create entry lives in the toolbar', () => {
     const markup = renderPage()
 
-    expect(markup).not.toContain('新建')
-    expect(markup).not.toContain('aria-label="编辑')
+    expect(markup).toContain('aria-label="编辑 GitHub 工作号"')
     expect(markup).not.toContain('aria-label="删除')
+    expect(markup).not.toContain('data-state="checked"')
   })
 
   it('hides the pagination when the filtered list has no rows', () => {

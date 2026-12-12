@@ -1,7 +1,10 @@
 import { normalizeDomainTags } from '@loom/contracts/domains'
 import type { CreateDomainInput, DomainRow } from '@/api'
+import { splitTagInput } from '@/components/shared/tag-input'
 
 export { normalizeDomainTags } from '@loom/contracts/domains'
+// 解析规则与账号标签共用；为既有调用方保留原出口。
+export { splitTagInput }
 
 /** 表单字段；域名与日期为输入框原始值。 */
 export interface DomainFormValues {
@@ -11,14 +14,6 @@ export interface DomainFormValues {
   tags: string[]
   tagInput: string
   notes: string
-}
-
-export function splitTagInput(value: string): { confirmed: string[]; remainder: string } {
-  const parts = value.split(/[,，]/)
-  return {
-    confirmed: parts.slice(0, -1).filter((part) => part.trim()),
-    remainder: parts.at(-1) ?? '',
-  }
 }
 
 export function addTag(values: string[], value: string): { tags: string[]; error: string | null } {

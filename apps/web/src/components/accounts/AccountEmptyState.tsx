@@ -17,7 +17,7 @@ export function AccountEmptyState({ filtered, onClearFilters, className }: Accou
       className={className}
       emptyIcon={KeyRound}
       emptyTitle="还没有账号"
-      emptyDescription="添加账号后会显示在这里"
+      emptyDescription="点击「新建账号」添加第一个账号"
       filteredIcon={SearchX}
       filteredTitle="没有符合条件的账号"
       filteredDescription="换个关键词、标签或状态再试试"

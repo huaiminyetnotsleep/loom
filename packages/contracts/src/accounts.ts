@@ -41,6 +41,9 @@ const emailSchema = z.email({ error: '邮箱格式无效', abort: true }).refine
   )
 }, '邮箱格式无效')
 
+/** 前后端共用的邮箱格式校验：供服务端 schema 与前端表单套用同一规则。 */
+export const isAccountEmail = (value: string) => emailSchema.safeParse(value).success
+
 // 外部账号与管理员凭据无关；只允许记录密码库中的位置，不接受密码字段。
 const accountFields = z.strictObject({
   name: optionalText('名称', ACCOUNT_NAME_MAX_LENGTH),
