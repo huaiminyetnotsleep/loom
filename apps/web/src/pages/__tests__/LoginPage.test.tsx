@@ -4,12 +4,16 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LoginPage from '../LoginPage'
 import { ThemeProvider } from '@/components/theme/ThemeProvider'
+import { saveRememberedPassword } from '@/lib/remembered-password'
 
 const mocks = vi.hoisted(() => ({
   auth: {
     initialized: false,
     isSetup: false,
+    authStateUnavailable: false,
     isAuthenticated: false,
+    login: vi.fn(),
+    setup: vi.fn(),
   },
 }))
 
@@ -23,12 +27,34 @@ vi.mock('@/stores/auth', () => ({
 /** 与 stores/auth.ts 的初始状态保持一致，测试后整体还原。 */
 const initialAuth = { ...mocks.auth }
 
+function createStorage(): Storage {
+  const items = new Map<string, string>()
+  return {
+    get length() {
+      return items.size
+    },
+    clear: () => items.clear(),
+    getItem: (key) => items.get(key) ?? null,
+    key: (index) => [...items.keys()][index] ?? null,
+    removeItem: (key) => {
+      items.delete(key)
+    },
+    setItem: (key, value) => {
+      items.set(key, String(value))
+    },
+  }
+}
+
 beforeEach(() => {
+  vi.stubGlobal('window', { localStorage: createStorage(), location: { host: 'loom.test' } })
   mocks.auth.initialized = true
+  mocks.auth.login.mockClear()
+  mocks.auth.setup.mockClear()
 })
 
 afterEach(() => {
   Object.assign(mocks.auth, initialAuth)
+  vi.unstubAllGlobals()
 })
 
 function renderPage() {
@@ -82,5 +108,49 @@ describe('LoginPage', () => {
     expect(markup).toContain('id="password"')
     expect(markup).toContain('id="confirm"')
     expect(markup).toContain('设置密码并进入')
+  })
+
+  it('有保存的密码时，自动登录完成前不渲染登录表单', () => {
+    mocks.auth.isSetup = true
+    mocks.auth.isAuthenticated = false
+    saveRememberedPassword('saved-pass')
+
+    // 自动登录由 effect 驱动（SSR 不执行），这里验证的是加载门控：
+    // 尝试期间整页交给全局遮罩，表单不会闪现。
+    expect(renderPage()).toBe('')
+  })
+
+  it('认证状态不可用且有保存密码时，自动登录完成前不渲染表单', () => {
+    mocks.auth.isSetup = false
+    mocks.auth.authStateUnavailable = true
+    mocks.auth.isAuthenticated = false
+    saveRememberedPassword('saved-pass')
+
+    // 即使无法确认系统是否已初始化，也应先尝试自动登录而不是闪现 setup 表单。
+    expect(renderPage()).toBe('')
+  })
+
+  it('认证状态不可用且已认证时，按登录表单渲染而不是 setup 表单', () => {
+    mocks.auth.isSetup = false
+    mocks.auth.authStateUnavailable = true
+    mocks.auth.isAuthenticated = true
+    saveRememberedPassword('saved-pass')
+
+    const markup = renderPage()
+
+    expect(markup).toContain('登录 Loom')
+    expect(markup).not.toContain('id="setup-token"')
+    expect(markup).not.toContain('id="confirm"')
+    expect(markup).not.toContain('设置密码并进入')
+  })
+
+  it('没有保存的密码时直接渲染表单，不进入自动登录加载态', () => {
+    mocks.auth.isSetup = true
+    mocks.auth.isAuthenticated = false
+
+    const markup = renderPage()
+
+    expect(markup).toContain('登录 Loom')
+    expect(markup).not.toContain('密码会保存在此浏览器的本地存储中')
   })
 })

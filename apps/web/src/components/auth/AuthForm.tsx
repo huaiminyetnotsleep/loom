@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
+import { readRememberedPassword } from '@/lib/remembered-password'
+import { Checkbox } from '@/components/ui/checkbox'
 import { useAuthStore } from '@/stores/auth'
 import { API_ERROR_TEXT, describeApiError } from '@/lib/api-errors'
 import { Button } from '@/components/ui/button'
@@ -21,22 +23,29 @@ export function AuthForm({
   mode,
   onAuthSuccess,
   locked = false,
+  initialMessage,
 }: {
   mode: 'setup' | 'login'
   onAuthSuccess: () => void
   /** 登录成功庆典进行中：保持禁用，避免重挂载后的新实例重新可提交。 */
   locked?: boolean
+  initialMessage?: string
 }) {
   const login = useAuthStore((state) => state.login)
   const setup = useAuthStore((state) => state.setup)
   // 密码类输入框保持非受控：浏览器自动填充不触发 onChange，受控 value 会在
   // 后续重渲染（如点「显示密码」）时把已填充的内容清空。提交值只从 FormData 读取。
   const [revealed, setRevealed] = useState<Record<RevealedField, boolean>>(HIDDEN)
-  const [message, setMessage] = useState<string | null>(null)
+  // 只在挂载时读一次：登录模式回填上次勾选「记住密码」保存的值，初始化模式不回填。
+  const [savedPassword] = useState(() => (mode === 'login' ? readRememberedPassword() : null))
+  const [remember, setRemember] = useState(savedPassword !== null)
+  const [message, setMessage] = useState<string | null>(initialMessage ?? null)
 
   const mutation = useMutation({
     mutationFn: async (values: AuthFormValues) =>
-      mode === 'login' ? login(values.password) : setup(values.setupToken, values.password),
+      mode === 'login'
+        ? login(values.password, remember)
+        : setup(values.setupToken, values.password, remember),
     onSuccess: () => onAuthSuccess(),
     onError: (error: unknown) => {
       setMessage(describeApiError(error, API_ERROR_TEXT, '操作失败'))
@@ -116,6 +125,7 @@ export function AuthForm({
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               required
               autoFocus
+              defaultValue={savedPassword ?? undefined}
               revealed={revealed.password}
               onRevealedChange={setRevealedField('password')}
               label="密码"
@@ -135,6 +145,21 @@ export function AuthForm({
               />
             </div>
           )}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="remember-password"
+                checked={remember}
+                onCheckedChange={(checked) => setRemember(checked === true)}
+              />
+              <Label htmlFor="remember-password">记住密码</Label>
+            </div>
+            {remember && (
+              <p className="text-xs text-muted-foreground">
+                密码会保存在此浏览器的本地存储中，请只在可信设备上使用。
+              </p>
+            )}
+          </div>
           {message && <p className="text-sm text-destructive">{message}</p>}
           <Button type="submit" className="w-full" disabled={busy}>
             {entering || locked ? '进入中…' : mutation.isPending ? '提交中…' : actionLabel}
