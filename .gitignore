@@ -18,6 +18,9 @@ coverage/
 # Local browser preview configuration
 .claude/launch.json
 
+# Local Claude Code agents
+.claude/agents/
+
 # Cloudflare local state
 .wrangler/
 
