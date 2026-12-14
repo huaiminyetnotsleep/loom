@@ -7,6 +7,7 @@ import {
   isAccountEmail,
   normalizeAccountTags,
 } from '@loom/contracts/accounts'
+import type { AccountPatch } from '@loom/contracts/accounts'
 import type { AccountRow, CreateAccountInput } from '@/api'
 
 /** 表单字段；标签输入框里的未确认文本单独存放在 tagInput。 */
@@ -90,24 +91,67 @@ export function validateAccountForm(values: AccountFormValues): AccountFormError
   return errors
 }
 
+/** 可空文本字段：去首尾空格，为空时传 null 表示清空。 */
+const nullableText = (value: string) => {
+  const result = value.trim()
+  return result.length > 0 ? result : null
+}
+
 /**
  * 表单值转请求体：登录账号只去首尾空格，保留大小写与前导零；
- * 其余文本去空格、为空时传 null 表示清空；标签已规范化，原样提交。
+ * 其余文本去空格、为空时传 null 表示清空；备注与后端一致保留原文；
+ * 标签已规范化，原样提交。
  */
 export function toAccountInput(values: AccountFormValues): CreateAccountInput {
-  const nullable = (value: string) => {
-    const result = value.trim()
-    return result.length > 0 ? result : null
-  }
   return {
-    name: nullable(values.name),
+    name: nullableText(values.name),
     identifier: values.identifier.trim(),
-    email: nullable(values.email),
+    email: nullableText(values.email),
     tags: values.tags,
-    password_location: nullable(values.passwordLocation),
-    notes: nullable(values.notes),
+    password_location: nullableText(values.passwordLocation),
+    notes: values.notes.length > 0 ? values.notes : null,
     is_active: values.isActive,
   }
+}
+
+/**
+ * 编辑模式的增量 PATCH：只包含相比打开时真正变化的字段，全部未变时返回 null
+ * （不发请求直接关闭，也避免空对象触发后端「至少提供一个字段」的 400）。
+ * 备注按原文比较（含首尾空格与换行），未改 is_active 不发送该字段。
+ */
+export function diffAccountPatch(
+  original: AccountRow,
+  next: AccountFormValues,
+): AccountPatch | null {
+  const patch: AccountPatch = {}
+
+  const name = nullableText(next.name)
+  if (name !== (original.name ?? null)) patch.name = name
+
+  const identifier = next.identifier.trim()
+  if (identifier !== original.identifier) patch.identifier = identifier
+
+  const email = nullableText(next.email)
+  if (email !== (original.email ?? null)) patch.email = email
+
+  if (
+    next.tags.length !== original.tags.length ||
+    next.tags.some((tag, index) => tag !== original.tags[index])
+  ) {
+    patch.tags = next.tags
+  }
+
+  const passwordLocation = nullableText(next.passwordLocation)
+  if (passwordLocation !== (original.password_location ?? null)) {
+    patch.password_location = passwordLocation
+  }
+
+  const notes = next.notes.length > 0 ? next.notes : null
+  if (notes !== (original.notes ?? null)) patch.notes = notes
+
+  if (next.isActive !== original.is_active) patch.is_active = next.isActive
+
+  return Object.keys(patch).length > 0 ? patch : null
 }
 
 /** 把一个新标签并入已选列表；规范化沿用账号契约（去空格、折叠英文大小写、去重、上限）。 */

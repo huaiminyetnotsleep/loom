@@ -3,11 +3,19 @@ import { queryClient } from '../../lib/query-client'
 import { useAuthStore } from '../auth'
 import { request, setUnauthorizedHandler } from '../../api/client'
 
+const mocks = vi.hoisted(() => ({
+  dismissToasts: vi.fn(),
+}))
+
+// app-toast 只封装 sonner；这里替身掉 dismiss，验证登出/过期会清残留提示。
+vi.mock('@/components/shared/app-toast', () => ({ dismiss: mocks.dismissToasts }))
+
 beforeEach(() => {
   queryClient.clear()
   useAuthStore.setState({ initialized: true, isSetup: true, isAuthenticated: true })
   setUnauthorizedHandler(() => useAuthStore.getState().expire())
   vi.restoreAllMocks()
+  mocks.dismissToasts.mockClear()
 })
 
 describe('session state', () => {
@@ -47,5 +55,15 @@ describe('session state', () => {
     await useAuthStore.getState().refresh()
     expect(useAuthStore.getState().initialized).toBe(true)
     expect(useAuthStore.getState().isAuthenticated).toBe(false)
+  })
+
+  it('dismisses lingering toasts on logout and on session expiry', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"ok":true}', { status: 200 })))
+    await useAuthStore.getState().logout()
+    expect(mocks.dismissToasts).toHaveBeenCalledTimes(1)
+
+    mocks.dismissToasts.mockClear()
+    useAuthStore.getState().expire()
+    expect(mocks.dismissToasts).toHaveBeenCalledTimes(1)
   })
 })

@@ -110,6 +110,26 @@ describe('AccountDeleteDialog', () => {
     expect(markup).not.toContain('删除账号')
   })
 
+  it('scrolls within a height cap and wraps a 254-character identifier without overflow', () => {
+    const longIdentifier = `${'a'.repeat(250)}@example.com`
+    const markup = renderToStaticMarkup(
+      <AccountDeleteDialog
+        open
+        onOpenChange={vi.fn()}
+        account={makeAccount({ name: null, identifier: longIdentifier })}
+      />,
+    )
+
+    // 限高滚动 + 断词：320px 窄屏下长账号撑不破容器，按钮行始终可达。
+    const contentClassName = mocks.dialogProps.content?.className as string | undefined
+    const descriptionClassName = mocks.dialogProps.description?.className as string | undefined
+    expect(contentClassName).toContain('max-h-[calc(100dvh-2rem)]')
+    expect(contentClassName).toContain('overflow-y-auto')
+    expect(descriptionClassName).toContain('min-w-0 wrap-anywhere')
+    // 确认文案里带完整的超长登录账号。
+    expect(markup).toContain(longIdentifier)
+  })
+
   it('removes the record and refreshes the list and account tag candidates', async () => {
     mocks.invalidate.mockClear()
     mocks.remove.mockClear()
@@ -138,6 +158,17 @@ describe('AccountDeleteDialog', () => {
 
     mocks.mutation.onError?.(new ApiError(400, 'invalid_id'))
     expect(mocks.invalidate).not.toHaveBeenCalled()
+  })
+
+  it('skips the failure message on 401 and leaves handling to session expiry', () => {
+    const onOpenChange = vi.fn()
+    renderToStaticMarkup(<AccountDeleteDialog open onOpenChange={onOpenChange} account={account} />)
+
+    // 会话过期由全局处理接管：不动缓存、不关弹窗，框内也不再叠加业务失败提示。
+    mocks.mutation.onError?.(new ApiError(401, 'unauthorized'))
+
+    expect(mocks.invalidate).not.toHaveBeenCalled()
+    expect(onOpenChange).not.toHaveBeenCalled()
   })
 })
 

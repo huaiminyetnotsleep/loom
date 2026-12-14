@@ -237,7 +237,7 @@ describe('AccountTable status column', () => {
     expect(markup).not.toContain('data-state="checked"')
   })
 
-  it('marks only the pending row as unavailable', () => {
+  it('blocks editing only on the row whose toggle is pending', () => {
     const other: AccountRow = { ...account, id: 2, identifier: 'ops@example.com', name: null }
     const markup = renderToStaticMarkup(
       <AccountTable
@@ -250,8 +250,16 @@ describe('AccountTable status column', () => {
       />,
     )
 
-    expect(markup).toContain('aria-disabled="true"')
-    expect(markup.match(/aria-disabled="true"/g)).toHaveLength(1)
+    // 正在启停的行：开关与编辑按钮都不可用；其他行的编辑不受影响。
+    expect(/aria-disabled="true"[^>]*aria-label="编辑 ops@example\.com"/.test(markup)).toBe(true)
+    expect(/aria-disabled="true"[^>]*aria-label="编辑 GitHub 工作号"/.test(markup)).toBe(false)
+    expect(markup.match(/aria-disabled="true"/g)).toHaveLength(2)
+  })
+
+  it('keeps every edit button available when nothing is toggling', () => {
+    const markup = renderTable()
+
+    expect(markup).not.toContain('aria-disabled="true"')
   })
 })
 

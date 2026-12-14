@@ -16,3 +16,8 @@ export function notifySuccess(message: string): void {
 export function notifyError(message: string, description: string): void {
   toast.error(message, { duration: ERROR_TOAST_DURATION, description })
 }
+
+/** 立即关闭当前展示的 toast；登出或会话过期时清掉残留提示。 */
+export function dismiss(): void {
+  toast.dismiss()
+}

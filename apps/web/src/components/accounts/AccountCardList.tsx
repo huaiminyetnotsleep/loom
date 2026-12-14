@@ -1,6 +1,7 @@
 import type { MouseEvent, RefObject } from 'react'
 import { KeyRound, Pencil } from 'lucide-react'
 import type { AccountRow } from '@/api'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -170,9 +171,16 @@ function AccountCard({
         <Button
           type="button"
           variant="ghost"
-          className="min-h-10 touch-manipulation gap-1.5 px-3 text-xs font-medium text-foreground/85 hover:text-foreground active:scale-[0.98]"
+          className={cn(
+            'min-h-10 touch-manipulation gap-1.5 px-3 text-xs font-medium text-foreground/85 hover:text-foreground active:scale-[0.98]',
+            toggling && 'opacity-50',
+          )}
+          aria-disabled={toggling || undefined}
           aria-label={`编辑 ${rowLabel}`}
-          onClick={() => onEdit(account)}
+          onClick={() => {
+            // 该卡片启停进行中不接受编辑，保持可聚焦、不加原生 disabled。
+            if (!toggling) onEdit(account)
+          }}
         >
           <Pencil aria-hidden="true" className="size-3.5" />
           <span>编辑</span>

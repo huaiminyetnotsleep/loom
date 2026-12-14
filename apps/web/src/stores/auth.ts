@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { authState, login as loginRequest, logout as logoutRequest, setupAuth } from '@/api/auth'
+import { dismiss as dismissToasts } from '@/components/shared/app-toast'
 import { queryClient } from '@/lib/query-client'
 
 interface AuthStore {
@@ -41,11 +42,14 @@ export const useAuthStore = create<AuthStore>((set) => ({
   logout: async () => {
     await logoutRequest()
     set({ isAuthenticated: false })
+    // 登出后上一会话的残留提示不再有意义，先清掉再清缓存。
+    dismissToasts()
     queryClient.clear()
   },
 
   expire: () => {
     set({ initialized: true, isAuthenticated: false })
+    dismissToasts()
     queryClient.clear()
   },
 }))

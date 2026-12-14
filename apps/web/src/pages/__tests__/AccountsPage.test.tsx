@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
     refetch: vi.fn(),
   },
   toolbar: undefined as Record<string, unknown> | undefined,
+  mediaQuery: undefined as string | undefined,
   list: {
     setSearchInput: vi.fn(),
     setTag: vi.fn(),
@@ -45,6 +46,13 @@ vi.mock('@/components/accounts/AccountToolbar', () => ({
   AccountToolbar: (props: Record<string, unknown>) => {
     mocks.toolbar = props
     return null
+  },
+}))
+// 替身记录页面订阅的断点，并按服务端语义返回不匹配。
+vi.mock('@/lib/use-media-query', () => ({
+  useMediaQuery: (query: string) => {
+    mocks.mediaQuery = query
+    return false
   },
 }))
 
@@ -127,7 +135,15 @@ describe('AccountsPage responsive wiring', () => {
     mocks.query.isError = false
     mocks.query.isPending = false
     mocks.toolbar = undefined
+    mocks.mediaQuery = undefined
     vi.clearAllMocks()
+  })
+
+  it('watches the 64rem breakpoint that matches the lg utility', () => {
+    renderPage()
+
+    // 断点监听与 Tailwind 的 lg 用同一个单位，两侧视图切换不会出现半格宽的错位区间。
+    expect(mocks.mediaQuery).toBe('(min-width: 64rem)')
   })
 
   it('mounts the card list below lg and the desktop table at lg and above', () => {

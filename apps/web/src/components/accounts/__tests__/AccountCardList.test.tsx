@@ -273,6 +273,19 @@ describe('AccountCardList actions', () => {
     expect(handlers.onEdit).toHaveBeenCalledWith(account)
   })
 
+  it('blocks editing on a toggling card while other cards stay operable', () => {
+    const other: AccountRow = { ...account, id: 2, identifier: 'ops@example.com', name: null }
+    const markup = renderList({ accounts: [account, other], togglingIds: new Set([1]) })
+
+    // 正在启停的卡片：编辑按钮带 aria-disabled 且点击被拦截；其他卡片照常打开编辑。
+    expect(/aria-disabled="true"[^>]*aria-label="编辑 GitHub 工作号"/.test(markup)).toBe(true)
+    mocks.buttons['编辑 GitHub 工作号']?.()
+    expect(handlers.onEdit).not.toHaveBeenCalled()
+
+    mocks.buttons['编辑 ops@example.com']?.()
+    expect(handlers.onEdit).toHaveBeenCalledWith(other)
+  })
+
   it('opens create-from and delete only after the menu closes, passing the account', () => {
     renderList()
 

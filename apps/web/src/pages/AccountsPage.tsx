@@ -19,8 +19,8 @@ import { useMediaQuery } from '@/lib/use-media-query'
 import { useGlobalLoading } from '@/stores/loading'
 import { Button } from '@/components/ui/button'
 
-/** 与 Tailwind 的 lg 断点一致：1024px 以下用卡片列表，1024px 及以上用表格。 */
-const DESKTOP_LAYOUT_QUERY = '(min-width: 1024px)'
+/** 与 Tailwind 的 lg 断点一致（64rem = 1024px）：以下用卡片列表，及以上用表格。 */
+const DESKTOP_LAYOUT_QUERY = '(min-width: 64rem)'
 
 export default function AccountsPage() {
   const {
@@ -67,7 +67,15 @@ export default function AccountsPage() {
     setFormOpen(true)
   }
 
+  // 启停开关：请求由页面统一发出，进行中同一行忽略重复触发。
+  const { togglingIds, toggleActive } = useAccountToggle({
+    fallbackFocusRef: createButtonRef,
+    activeFilter: state.active,
+  })
+
   const openEdit = (account: AccountRow) => {
+    // 该行启停进行中不接受打开编辑，与表格/卡片上编辑按钮的拦截保持一致。
+    if (togglingIds.has(account.id)) return
     captureOpener()
     setFormAccount(account)
     setFormOpen(true)
@@ -91,12 +99,6 @@ export default function AccountsPage() {
     // 跨断点后原操作按钮可能隐藏，退回新建按钮。
     focusFirstVisible(openerRef.current, createButtonRef.current)
   }
-
-  // 启停开关：请求由页面统一发出，进行中同一行忽略重复触发。
-  const { togglingIds, toggleActive } = useAccountToggle({
-    fallbackFocusRef: createButtonRef,
-    activeFilter: state.active,
-  })
 
   // 窄屏工具栏的「清除筛选」只清标签与状态，保留用户正在输入的搜索词。
   const clearFacetFilters = () => {
@@ -132,7 +134,7 @@ export default function AccountsPage() {
         <div className="min-h-64" aria-busy="true" />
       ) : (
         <div className="animate-in fade-in-0 duration-200">
-          {/* 窄于 1024px 用卡片列表，1024px 及以上用表格；两套视图共用同一组筛选、分页与操作回调。 */}
+          {/* 窄于 lg（64rem）用卡片列表，lg 及以上用表格；两套视图共用同一组筛选、分页与操作回调。 */}
           <div className="lg:hidden">
             <AccountCardList
               accounts={accounts}

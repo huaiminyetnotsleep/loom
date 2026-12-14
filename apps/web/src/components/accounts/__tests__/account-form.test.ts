@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { AccountRow } from '@/api'
 import { confirmPendingTag } from '@/components/shared/tag-input'
-import { addTag, initialFormValues, toAccountInput, validateAccountForm } from '../account-form'
+import {
+  addTag,
+  diffAccountPatch,
+  initialFormValues,
+  toAccountInput,
+  validateAccountForm,
+} from '../account-form'
 import type { AccountFormValues } from '../account-form'
 import { makeAccount } from './account-fixture'
 
@@ -204,7 +210,7 @@ describe('toAccountInput', () => {
     expect(input.identifier).toBe('007Dev@Example.com')
   })
 
-  it('converts empty optionals to null and trims filled ones', () => {
+  it('converts empty optionals to null and trims filled ones, keeping notes as typed', () => {
     const input = toAccountInput({
       ...validValues,
       name: '  GitHub  ',
@@ -219,9 +225,16 @@ describe('toAccountInput', () => {
       email: 'dev@example.com',
       tags: [],
       password_location: null,
-      notes: '第一行\n第二行',
+      notes: '  第一行\n第二行  ',
       is_active: true,
     })
+  })
+
+  it('keeps notes whitespace and newlines, clearing only the empty string', () => {
+    // 与后端契约一致：备注不做 trim，长度按原文校验；仅空字符串转 null 表示清空。
+    expect(toAccountInput({ ...validValues, notes: '' }).notes).toBeNull()
+    expect(toAccountInput({ ...validValues, notes: '   ' }).notes).toBe('   ')
+    expect(toAccountInput({ ...validValues, notes: '\n留白\n' }).notes).toBe('\n留白\n')
   })
 
   it('passes the already normalized tags and the switch state through', () => {
@@ -229,6 +242,47 @@ describe('toAccountInput', () => {
 
     expect(input.tags).toEqual(['work', '代码'])
     expect(input.is_active).toBe(false)
+  })
+})
+
+describe('diffAccountPatch', () => {
+  it('returns null when nothing changed, including the untouched switch', () => {
+    expect(diffAccountPatch(account, initialFormValues(account))).toBeNull()
+  })
+
+  it('sends only the fields that actually changed', () => {
+    const next: AccountFormValues = {
+      ...initialFormValues(account),
+      name: '  新名字  ',
+      email: 'ops@example.com',
+      tags: ['work'],
+      passwordLocation: 'Bitwarden',
+    }
+
+    expect(diffAccountPatch(account, next)).toEqual({
+      name: '新名字',
+      email: 'ops@example.com',
+      tags: ['work'],
+      password_location: 'Bitwarden',
+    })
+  })
+
+  it('sends is_active only when the switch changed', () => {
+    const unchanged = diffAccountPatch(account, initialFormValues(account))
+    expect(unchanged ?? {}).not.toHaveProperty('is_active')
+
+    const toggled = diffAccountPatch(account, { ...initialFormValues(account), isActive: true })
+    expect(toggled).toEqual({ is_active: true })
+  })
+
+  it('compares notes by raw value, whitespace and newlines included', () => {
+    const withPaddedNotes = { ...initialFormValues(account), notes: ' 第一行备注\n第二行备注 ' }
+    expect(diffAccountPatch(account, withPaddedNotes)).toEqual({
+      notes: ' 第一行备注\n第二行备注 ',
+    })
+
+    const sameNotes = { ...initialFormValues(account), notes: '第一行备注\n第二行备注' }
+    expect(diffAccountPatch(account, sameNotes)).toBeNull()
   })
 })
 

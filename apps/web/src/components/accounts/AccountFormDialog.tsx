@@ -7,8 +7,10 @@ import {
   listAccountTags,
   updateAccount,
 } from '@/api'
-import type { AccountRow } from '@/api'
+import type { AccountRow, CreateAccountInput } from '@/api'
 import { ACCOUNT_NOTES_MAX_LENGTH } from '@loom/contracts/accounts'
+import type { AccountPatch } from '@loom/contracts/accounts'
+import { ApiError } from '@/api/client'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -26,11 +28,25 @@ import { confirmPendingTag } from '@/components/shared/tag-input'
 import { AccountTagInput } from './AccountTagInput'
 import { describeAccountError } from './account-errors'
 import { notifyAccountCreated, notifyAccountUpdated } from './account-toast'
-import { addTag, initialFormValues, toAccountInput, validateAccountForm } from './account-form'
+import {
+  addTag,
+  diffAccountPatch,
+  initialFormValues,
+  toAccountInput,
+  validateAccountForm,
+} from './account-form'
 import type { AccountFormField, AccountFormErrors, AccountFormValues } from './account-form'
 
 /** 字段顺序；提交校验失败时按此顺序聚焦第一个出错的输入框。 */
 const FIELD_ORDER: AccountFormField[] = ['name', 'identifier', 'email', 'passwordLocation', 'notes']
+
+/**
+ * 单次提交冻结的目标与载荷：回调只读 variables，不读组件闭包，
+ * 迟到的响应不会落到别的账号或下一次打开的表单上。
+ */
+type AccountFormSubmit =
+  | { mode: 'create'; input: CreateAccountInput; round: number }
+  | { mode: 'edit'; accountId: number; input: AccountPatch; round: number }
 
 export interface AccountFormDialogProps {
   open: boolean
@@ -81,10 +97,16 @@ export function AccountFormDialog({
 
   // 提交进行中的重复触发用 ref 同步拦截：state 更新前的第二次触发拦不住。
   const submittingRef = useRef(false)
+  // 打开轮次：每次打开递增；roundClosedRef 记录已结束的轮次号（成功/取消/零改动关闭时写入），
+  // 提交失败不标记，允许原地重试。上一轮的迟到响应凭轮次号被丢弃。
+  const roundRef = useRef(0)
+  const roundClosedRef = useRef(0)
 
   // 每次打开时按目标账号重置：编辑完整回填，新建可带模板（“以此新建”）或清空并默认启用；同时清掉上次的校验与请求错误。
   useEffect(() => {
     if (!open) return
+    roundRef.current += 1
+    roundClosedRef.current = 0
     setValues(initialFormValues(account, template))
     setErrors({})
     setMessage(null)
@@ -96,26 +118,50 @@ export function AccountFormDialog({
     return () => cancelAnimationFrame(frame)
   }, [open, account, template])
 
+  // 程序化关闭当前轮次（保存成功或零改动）：先标记本轮已结束再通知外部。
+  const closeRound = () => {
+    roundClosedRef.current = roundRef.current
+    onOpenChange(false)
+  }
+
+  // 用户关闭的统一入口（右上角 × / Esc / 遮罩 / 取消都经 Dialog 根级走到这里）：
+  // 提交中一律拦截，其余情况结束当前轮次，防止关闭动画期间再次提交。
+  const handleOpenChange = (next: boolean) => {
+    if (!next) {
+      if (submittingRef.current) return
+      roundClosedRef.current = roundRef.current
+    }
+    onOpenChange(next)
+  }
+
   const mutation = useMutation({
-    mutationFn: async (current: AccountFormValues) => {
-      const input = toAccountInput(current)
-      const row = account ? await updateAccount(account.id, input) : await createAccount(input)
-      // 列表与账号标签候选刷新完成后再关闭对话框，避免焦点还给一行即将变更的旧行。
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: accountsQueryKey }),
-        queryClient.invalidateQueries({ queryKey: accountTagsQueryKey }),
-      ])
-      return row
-    },
-    onSuccess: (row) => {
-      if (editing) {
+    // 断网时立即以请求失败收场，在表单内报错；不挂起等待重连后静默提交。
+    networkMode: 'always',
+    mutationFn: async (variables: AccountFormSubmit) =>
+      variables.mode === 'edit'
+        ? updateAccount(variables.accountId, variables.input)
+        : createAccount(variables.input),
+    onSuccess: (row, variables) => {
+      // 写成功即并行刷新列表与标签候选；不等刷新完成再关窗，刷新断网也不会把弹窗锁在提交态。
+      void queryClient.invalidateQueries({ queryKey: accountsQueryKey })
+      void queryClient.invalidateQueries({ queryKey: accountTagsQueryKey })
+      if (variables.round !== roundRef.current) return
+      if (variables.mode === 'edit') {
         notifyAccountUpdated(row)
       } else {
         notifyAccountCreated(row)
       }
-      onOpenChange(false)
+      closeRound()
     },
-    onError: (error: unknown) => {
+    onError: (error: unknown, variables) => {
+      if (variables.round !== roundRef.current) return
+      // 404 说明目标账号已被删除：刷新列表与标签候选；草稿保留、弹窗不关，可直接修改后重试。
+      if (error instanceof ApiError && error.status === 404) {
+        void queryClient.invalidateQueries({ queryKey: accountsQueryKey })
+        void queryClient.invalidateQueries({ queryKey: accountTagsQueryKey })
+      }
+      // 401 由全局会话过期处理接管，不再叠加表单内的业务失败提示。
+      if (error instanceof ApiError && error.status === 401) return
       setMessage(describeAccountError(error, '保存失败'))
     },
     onSettled: () => {
@@ -125,7 +171,14 @@ export function AccountFormDialog({
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
-    if (submittingRef.current) return
+    if (
+      !open ||
+      roundClosedRef.current === roundRef.current ||
+      submittingRef.current ||
+      mutation.isPending
+    ) {
+      return
+    }
 
     // 先并入输入框里未确认的标签；出错时聚焦标签输入框并保留输入。
     const pending = confirmPendingTag(values, addTag)
@@ -148,29 +201,36 @@ export function AccountFormDialog({
 
     setMessage(null)
     setValues(next)
+
+    if (account) {
+      // 编辑只发真正变化的字段；全部未变时不发空 PATCH（后端会 400），直接关闭。
+      const patch = diffAccountPatch(account, next)
+      if (patch === null) {
+        closeRound()
+        return
+      }
+      submittingRef.current = true
+      mutation.mutate({
+        mode: 'edit',
+        accountId: account.id,
+        input: patch,
+        round: roundRef.current,
+      })
+      return
+    }
     submittingRef.current = true
-    mutation.mutate(next)
+    mutation.mutate({ mode: 'create', input: toAccountInput(next), round: roundRef.current })
   }
 
   const clearError = (field: AccountFormField) => {
     setErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev))
   }
 
-  // 保存中不允许 Esc 或点遮罩关闭：迟到的响应会落到下一次打开的表单上。
-  const blockDismiss = {
-    onEscapeKeyDown: (event: KeyboardEvent) => {
-      if (submittingRef.current) event.preventDefault()
-    },
-    onInteractOutside: (event: Event) => {
-      if (submittingRef.current) event.preventDefault()
-    },
-  }
-
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         onCloseAutoFocus={onCloseAutoFocus}
-        {...blockDismiss}
+        closeDisabled={mutation.isPending || undefined}
         className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg md:max-w-xl"
       >
         <div className="shrink-0 border-b border-border/70 px-5 py-4">
@@ -344,9 +404,7 @@ export function AccountFormDialog({
                 'h-10 w-full touch-manipulation sm:h-8 sm:w-auto',
                 mutation.isPending && 'opacity-50',
               )}
-              onClick={() => {
-                if (!submittingRef.current) onOpenChange(false)
-              }}
+              onClick={() => handleOpenChange(false)}
             >
               取消
             </Button>

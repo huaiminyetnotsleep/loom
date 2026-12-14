@@ -71,9 +71,11 @@ export function AccountDeleteDialog({
       onOpenChange(false)
     },
     onError: (error: unknown) => {
-      setMessage(describeAccountError(error, '删除失败'))
       // 失败后允许重试；成功时保持锁定直到对话框重新打开，避免关闭动画期间再次触发。
       pendingRef.current = false
+      // 401 由全局会话过期处理接管：跳过删除失败提示，也不写入框内错误。
+      if (error instanceof ApiError && error.status === 401) return
+      setMessage(describeAccountError(error, '删除失败'))
       // 404 说明这行已经不存在了：列表与标签候选都要刷新，外部删除带走唯一标签时它才会消失。
       if (error instanceof ApiError && error.status === 404) {
         void Promise.all([
@@ -94,10 +96,12 @@ export function AccountDeleteDialog({
           onEscapeKeyDown={(event) => {
             if (pendingRef.current || pending) event.preventDefault()
           }}
+          // 限高滚动：超长登录账号在窄屏也不会把按钮行顶出屏幕。
+          className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
         >
           <AlertDialogHeader>
             <AlertDialogTitle>删除账号</AlertDialogTitle>
-            <AlertDialogDescription>
+            <AlertDialogDescription className="min-w-0 wrap-anywhere">
               确定删除 {accountDeleteSummary(target)} 吗？删除后无法恢复；只删除 Loom
               里的这条记录，不会影响网站上的真实账号。
             </AlertDialogDescription>

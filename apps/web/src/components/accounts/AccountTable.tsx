@@ -1,6 +1,7 @@
 import type { RefObject } from 'react'
 import { Pencil } from 'lucide-react'
 import type { AccountRow } from '@/api'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
   Table,
@@ -65,6 +66,7 @@ function AccountTableRow({
 }) {
   const displayName = accountDisplayLabel(account)
   const rowLabel = accountRowLabel(account)
+  const toggling = togglingIds.has(account.id)
 
   return (
     <TableRow key={account.id} data-account-row={account.id}>
@@ -161,9 +163,16 @@ function AccountTableRow({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className="text-muted-foreground hover:text-foreground"
+                className={cn(
+                  'text-muted-foreground hover:text-foreground',
+                  toggling && 'opacity-50',
+                )}
+                aria-disabled={toggling || undefined}
                 aria-label={`编辑 ${rowLabel}`}
-                onClick={() => onEdit(account)}
+                onClick={() => {
+                  // 该行启停进行中不接受编辑，保持可聚焦、不加原生 disabled。
+                  if (!toggling) onEdit(account)
+                }}
               >
                 <Pencil aria-hidden="true" />
               </Button>

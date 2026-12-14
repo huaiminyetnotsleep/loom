@@ -41,9 +41,12 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  closeDisabled = false,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  /** 仅视觉提示：右上角 × 显示为不可用；真正的拦截由各弹窗在根级 onOpenChange 负责。 */
+  closeDisabled?: boolean
 }) {
   return (
     <DialogPortal>
@@ -59,7 +62,12 @@ function DialogContent({
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
-            <Button variant="ghost" className="absolute top-2 right-2" size="icon-sm">
+            <Button
+              variant="ghost"
+              className={cn('absolute top-2 right-2', closeDisabled && 'opacity-50')}
+              size="icon-sm"
+              aria-disabled={closeDisabled || undefined}
+            >
               <XIcon />
               <span className="sr-only">关闭</span>
             </Button>

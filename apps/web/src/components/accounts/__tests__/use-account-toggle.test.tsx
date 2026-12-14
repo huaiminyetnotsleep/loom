@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { accountsQueryKey } from '@/api'
+import { accountTagsQueryKey, accountsQueryKey } from '@/api'
 import type { AccountRow } from '@/api'
 import { ApiError } from '@/api/client'
 import { useAccountToggle, shouldRestoreToggleFocus } from '../use-account-toggle'
@@ -151,6 +151,44 @@ describe('useAccountToggle', () => {
       description: '操作失败（request_failed）',
       duration: 6000,
     })
+  })
+
+  it('refreshes list and tag caches and moves focus out of the vanished row on 404', async () => {
+    stubFocusedRow(account.id)
+    renderHook()
+
+    mocks.mutation.onError?.(new ApiError(404, 'not_found'), { account, active: false })
+
+    // 账号已被删除：列表与标签候选都要刷新，焦点先移到稳定控件再等行消失。
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountsQueryKey })
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountTagsQueryKey })
+    expect(focusSpy).toHaveBeenCalledTimes(1)
+    expect(mocks.toastError).toHaveBeenCalledWith('停用「GitHub 工作号」失败', {
+      description: '该账号不存在或已被删除',
+      duration: 6000,
+    })
+  })
+
+  it('leaves focus alone on 404 when the row no longer holds it', async () => {
+    stubFocusedRow(null)
+    renderHook()
+
+    mocks.mutation.onError?.(new ApiError(404, 'not_found'), { account, active: false })
+
+    expect(mocks.invalidate).toHaveBeenCalledTimes(2)
+    expect(focusSpy).not.toHaveBeenCalled()
+  })
+
+  it('skips the failure toast and leaves caches alone on 401', async () => {
+    stubFocusedRow(account.id)
+    renderHook()
+
+    // 会话过期由全局处理接管：不弹启停失败的 toast，也不动缓存或焦点。
+    mocks.mutation.onError?.(new ApiError(401, 'unauthorized'), { account, active: false })
+
+    expect(mocks.toastError).not.toHaveBeenCalled()
+    expect(mocks.invalidate).not.toHaveBeenCalled()
+    expect(focusSpy).not.toHaveBeenCalled()
   })
 
   it('moves focus to the fallback control when the focused row vanishes under the active filter', async () => {
