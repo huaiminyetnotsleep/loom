@@ -57,6 +57,16 @@ flowchart TD
 
 登录成功后会清理已过期会话，再创建新会话。清理和创建是独立数据库操作，不应假定二者在同一事务中。
 
+## 浏览器记住密码
+
+登录页只借用浏览器（Chrome、Safari、Edge）与系统密码库（如 1Password）的保存和自动填充能力，应用自身不保存密码：
+
+- 表单最前面有一个视觉隐藏的用户名输入，固定值为 `loom-admin`，带 `autocomplete="username"`。它只用 `sr-only` 隐藏，不能用 `type="hidden"` 或 `display:none`，否则密码管理器会忽略。登录和首次设置密码表单共用该值，改密码时浏览器会更新同一账号的记录。
+- 登录密码：`name="password"`、`autocomplete="current-password"`；初始化密码与确认密码：`name="password"` / `name="confirmPassword"`、`autocomplete="new-password"`；初始化令牌：`name="setupToken"`、`autocomplete="off"`。
+- 校验与提交都从表单 DOM（`FormData`）读取值：浏览器自动填充可能不触发 `onChange`，不能只依赖 React 状态。
+- 每个密码类输入框都有显示/隐藏按钮（`type="button"`，不提交表单）；校验通过后按钮状态重置为掩码，提交瞬间字段为 password 类型。
+- 服务端会话与 Cookie 不受影响，仍为 8 小时固定有效期；密码由浏览器或系统密码库托管，不写入 `localStorage`。
+
 ## 会话令牌如何传递与校验
 
 1. 服务端生成 32 字节加密随机令牌；只把令牌的 SHA-256 哈希及过期时间写入 `auth_session`。新会话有效期为 8 小时；已有会话的过期时间不会自动改变。

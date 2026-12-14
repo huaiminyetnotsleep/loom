@@ -62,6 +62,14 @@ describe('LoginPage', () => {
     expect(markup).not.toContain('id="confirm"')
   })
 
+  it('认证状态未就绪时不渲染表单，交给全局加载遮罩', () => {
+    mocks.auth.initialized = false
+    mocks.auth.isSetup = true
+    const markup = renderPage()
+
+    expect(markup).toBe('')
+  })
+
   it('初始化模式：展示初始化令牌与确认密码字段', () => {
     mocks.auth.isSetup = false
     const markup = renderPage()
