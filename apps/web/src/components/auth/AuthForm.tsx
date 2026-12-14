@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
 import { useMutation } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
 import { API_ERROR_TEXT, describeApiError } from '@/lib/api-errors'
@@ -7,10 +6,14 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { paths } from '@/routes/paths'
 
-export function AuthForm({ mode }: { mode: 'setup' | 'login' }) {
-  const navigate = useNavigate()
+export function AuthForm({
+  mode,
+  onAuthSuccess,
+}: {
+  mode: 'setup' | 'login'
+  onAuthSuccess: () => void
+}) {
   const login = useAuthStore((state) => state.login)
   const setup = useAuthStore((state) => state.setup)
   const [password, setPassword] = useState('')
@@ -20,14 +23,18 @@ export function AuthForm({ mode }: { mode: 'setup' | 'login' }) {
 
   const mutation = useMutation({
     mutationFn: async () => (mode === 'login' ? login(password) : setup(setupToken, password)),
-    onSuccess: () => navigate(paths.home),
+    onSuccess: () => onAuthSuccess(),
     onError: (error: unknown) => {
       setMessage(describeApiError(error, API_ERROR_TEXT, '操作失败'))
     },
   })
 
+  // 庆典态：成功回调已触发、蛇正在吃 icon 并等待跳转，此时禁止重复提交
+  const entering = mutation.isSuccess
+
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
+    if (mutation.isPending || entering) return
     setMessage(null)
     if (mode === 'setup' && !setupToken) {
       setMessage('请填写初始化令牌')
@@ -40,8 +47,10 @@ export function AuthForm({ mode }: { mode: 'setup' | 'login' }) {
     mutation.mutate()
   }
 
+  const actionLabel = mode === 'login' ? '登录' : '设置密码并进入'
+
   return (
-    <Card className="w-full">
+    <Card className="w-full rounded-2xl border-border/75 bg-card/85 shadow-lg shadow-black/[0.04] backdrop-blur-xl dark:bg-card/80 dark:shadow-black/30">
       <CardHeader>
         <CardTitle>{mode === 'login' ? '登录 Loom' : '设置管理员密码'}</CardTitle>
         <CardDescription>
@@ -88,8 +97,8 @@ export function AuthForm({ mode }: { mode: 'setup' | 'login' }) {
             </div>
           )}
           {message && <p className="text-sm text-destructive">{message}</p>}
-          <Button type="submit" className="w-full" disabled={mutation.isPending}>
-            {mutation.isPending ? '提交中…' : mode === 'login' ? '登录' : '设置密码并进入'}
+          <Button type="submit" className="w-full" disabled={mutation.isPending || entering}>
+            {entering ? '进入中…' : mutation.isPending ? '提交中…' : actionLabel}
           </Button>
         </form>
       </CardContent>
