@@ -1,12 +1,9 @@
-import type { MouseEvent, RefObject } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
+import { isHttpUrl } from '@loom/contracts/sites'
 import type { SiteRow } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { NotesDialog } from '@/components/shared/NotesDialog'
-import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
-import { useNotesDialog } from '@/components/shared/use-notes-dialog'
-import { SiteActiveSwitch } from './SiteActiveSwitch'
+import { cn } from '@/lib/utils'
 import { SiteEmptyState } from './SiteEmptyState'
 import { SiteIcon } from './SiteIcon'
 
@@ -15,127 +12,102 @@ export interface SiteCardListProps {
   /** 有筛选条件但无结果时为 true，空状态文案随之变化。 */
   filtered?: boolean
   onClearFilters?: () => void
-  /** 切换一张卡片的启用状态；请求由页面统一发出。 */
-  onToggleActive: (site: SiteRow) => void
-  /** 启用开关请求进行中的站点 id；对应的开关忽略重复触发并显示为不可用。 */
-  togglingIds: ReadonlySet<number>
   onEdit: (site: SiteRow) => void
   onDelete: (site: SiteRow) => void
-  /** 触发按钮断开或不可见时的焦点兜底，通常是页面顶部的稳定控件。 */
-  fallbackFocusRef?: RefObject<HTMLButtonElement | null>
 }
 
 interface SiteCardProps {
   site: SiteRow
-  onToggleActive: (site: SiteRow) => void
-  toggling: boolean
   onEdit: (site: SiteRow) => void
   onDelete: (site: SiteRow) => void
-  onOpenNotes: (event: MouseEvent<HTMLButtonElement>, site: SiteRow) => void
 }
 
-function SiteCard({
-  site,
-  onToggleActive,
-  toggling,
-  onEdit,
-  onDelete,
-  onOpenNotes,
-}: SiteCardProps) {
-  return (
-    <Card className="relative min-w-0 gap-0 rounded-2xl py-0 shadow-xs">
-      <div className="min-w-0 px-4 pt-3.5 pb-3">
-        <div className="flex min-w-0 items-start justify-between gap-2.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <SiteIcon site={site} />
-            <a
-              href={site.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="min-w-0 truncate font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              {site.name}
-            </a>
-          </div>
-          {/* 与表格一致：进行中不用 disabled，避免焦点被甩到 body；靠 aria-disabled 与忽略重复触发拦住再次切换。 */}
-          <SiteActiveSwitch
-            site={site}
-            toggling={toggling}
-            onToggle={onToggleActive}
-            className="mt-1 shrink-0"
-          />
-        </div>
+const CARD_BODY_CLASS = 'flex min-w-0 flex-1 items-center gap-3 px-3 py-3'
+const CARD_LINK_CLASS = cn(
+  CARD_BODY_CLASS,
+  'rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+)
+// 按钮始终占位，显隐只改透明度与指针事件，避免布局跳动与隐藏区误点；
+// 无悬停设备默认直接可见，键盘 Tab 进入时由 focus-within 显示。
+const CARD_ACTIONS_CLASS = cn(
+  'flex shrink-0 items-center gap-0.5 pr-2 opacity-100 pointer-events-auto transition-opacity duration-150',
+  'group-hover:pointer-events-auto group-hover:opacity-100',
+  'group-focus-within:pointer-events-auto group-focus-within:opacity-100',
+  '[@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0',
+)
+const CARD_ACTION_BUTTON_CLASS = 'touch-manipulation text-muted-foreground active:scale-[0.98]'
 
-        <div className="mt-2 flex min-w-0 items-center gap-2">
-          {site.category ? (
-            <span className="inline-block max-w-[45%] shrink-0 truncate rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground">
-              {site.category}
-            </span>
-          ) : (
-            <span className="shrink-0 text-muted-foreground">—</span>
-          )}
-          <span
-            className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
-            title={site.url}
-          >
+function SiteCard({ site, onEdit, onDelete }: SiteCardProps) {
+  const hasUrl = isHttpUrl(site.url)
+  const body = (
+    <>
+      <SiteIcon
+        site={site}
+        className="size-10 rounded-xl border border-border/70 bg-background text-sm shadow-xs"
+      />
+      <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+        <span className="min-w-0 truncate text-sm leading-5 font-medium" title={site.name}>
+          {site.name}
+        </span>
+        {hasUrl ? (
+          <span className="min-w-0 truncate text-xs text-muted-foreground" title={site.url}>
             {site.url}
           </span>
-        </div>
-
-        {site.notes && (
-          <NotesPreviewButton
-            label={site.name}
-            notes={site.notes}
-            onOpen={(event) => onOpenNotes(event, site)}
-            className="mt-2 w-[calc(100%+0.75rem)]"
-          />
+        ) : (
+          <span className="min-w-0 truncate text-xs text-muted-foreground">暂无网址</span>
         )}
-      </div>
+      </span>
+    </>
+  )
 
-      <div className="flex items-center justify-end gap-1 border-t border-border/60 bg-muted/20 px-2 py-1">
-        <Button
-          type="button"
-          variant="ghost"
-          className="min-h-10 touch-manipulation gap-1.5 px-3 text-xs font-medium text-foreground/85 hover:text-foreground active:scale-[0.98]"
-          aria-label={`编辑 ${site.name}`}
-          onClick={() => onEdit(site)}
-        >
-          <Pencil aria-hidden="true" className="size-3.5" />
-          <span>编辑</span>
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          className="min-h-10 touch-manipulation gap-1.5 px-3 text-xs font-medium text-muted-foreground hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/20 active:scale-[0.98]"
-          aria-label={`删除 ${site.name}`}
-          onClick={() => onDelete(site)}
-        >
-          <Trash2 aria-hidden="true" className="size-3.5" />
-          <span>删除</span>
-        </Button>
+  return (
+    <Card className="group min-w-0 gap-0 rounded-xl py-0 shadow-xs transition-colors duration-200 hover:bg-accent/40 hover:ring-foreground/20 focus-within:ring-foreground/20">
+      <div className="flex min-w-0 items-center">
+        {hasUrl ? (
+          <a href={site.url} target="_blank" rel="noopener noreferrer" className={CARD_LINK_CLASS}>
+            {body}
+          </a>
+        ) : (
+          <div className={CARD_BODY_CLASS}>{body}</div>
+        )}
+        <div className={CARD_ACTIONS_CLASS}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={CARD_ACTION_BUTTON_CLASS}
+            aria-label={`编辑 ${site.name}`}
+            onClick={() => onEdit(site)}
+          >
+            <Pencil aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={cn(
+              CARD_ACTION_BUTTON_CLASS,
+              'hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/20',
+            )}
+            aria-label={`删除 ${site.name}`}
+            onClick={() => onDelete(site)}
+          >
+            <Trash2 aria-hidden="true" />
+          </Button>
+        </div>
       </div>
     </Card>
   )
 }
 
-/** 窄屏站点卡片列表：只负责展示与触发，启用开关、编辑与删除由页面统一处理。 */
+/** 站点卡片列表：紧凑卡片只展示图标、名称与网址；编辑与删除由页面统一处理。 */
 export function SiteCardList({
   sites,
   filtered = false,
   onClearFilters,
-  onToggleActive,
-  togglingIds,
   onEdit,
   onDelete,
-  fallbackFocusRef,
 }: SiteCardListProps) {
-  const {
-    target: notesSite,
-    openNotes,
-    closeNotes,
-    restoreNotesFocus,
-  } = useNotesDialog<SiteRow>(fallbackFocusRef)
-
   if (sites.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed bg-muted/20">
@@ -145,31 +117,12 @@ export function SiteCardList({
   }
 
   return (
-    <>
-      <ul className="grid min-w-0 items-start gap-3 md:grid-cols-2">
-        {sites.map((site) => (
-          <li key={site.id} className="min-w-0">
-            <SiteCard
-              site={site}
-              onToggleActive={onToggleActive}
-              toggling={togglingIds.has(site.id)}
-              onEdit={onEdit}
-              onDelete={onDelete}
-              onOpenNotes={openNotes}
-            />
-          </li>
-        ))}
-      </ul>
-      <NotesDialog
-        open={notesSite !== null}
-        onOpenChange={(next) => {
-          if (!next) closeNotes()
-        }}
-        title={`备注 · ${notesSite?.name ?? ''}`}
-        description="查看该站点的完整备注"
-        content={notesSite?.notes ?? null}
-        onCloseAutoFocus={restoreNotesFocus}
-      />
-    </>
+    <ul className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] items-start gap-2">
+      {sites.map((site) => (
+        <li key={site.id} className="min-w-0">
+          <SiteCard site={site} onEdit={onEdit} onDelete={onDelete} />
+        </li>
+      ))}
+    </ul>
   )
 }

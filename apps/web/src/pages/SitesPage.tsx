@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { SiteRow } from '@/api'
 import { sitesQueryKey, updateSite } from '@/api'
@@ -15,11 +15,19 @@ import {
   hasActiveFilters,
 } from '@/components/sites/site-list-query'
 import { useSiteList } from '@/components/sites/use-site-list'
+import { useSiteView } from '@/components/sites/use-site-view'
+import { isUsableDialogOpener, shouldRestoreLayoutFocus } from '@/components/sites/site-focus'
+import { NotesDialog } from '@/components/shared/NotesDialog'
 import { Pagination } from '@/components/shared/Pagination'
+import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 import { listPageLoading } from '@/components/shared/use-list-query'
 import { focusFirstVisible } from '@/lib/focus'
+import { useMediaQuery } from '@/lib/use-media-query'
 import { useGlobalLoading } from '@/stores/loading'
 import { Button } from '@/components/ui/button'
+
+/** 与 Tailwind 的 lg 断点一致（64rem = 1024px）：以下只显示卡片，及以上显示所选视图。 */
+const DESKTOP_LAYOUT_QUERY = '(min-width: 64rem)'
 
 /** 启用开关一次切换的载荷。 */
 interface ToggleActiveVariables {
@@ -42,6 +50,10 @@ export default function SitesPage() {
   } = useSiteList()
   const queryClient = useQueryClient()
 
+  // 断点监听只注册一次；窄屏固定卡片，桌面端使用可记忆的视图偏好。
+  const desktopLayout = useMediaQuery(DESKTOP_LAYOUT_QUERY)
+  const { view, selectView } = useSiteView(desktopLayout)
+
   const sites = query.data?.sites ?? []
   const total = query.data?.total ?? 0
   const pageSize = query.data?.pageSize ?? SITES_DEFAULT_PAGE_SIZE
@@ -59,9 +71,51 @@ export default function SitesPage() {
   const openerRef = useRef<HTMLElement | null>(null)
   const createButtonRef = useRef<HTMLButtonElement | null>(null)
 
+  // 记录页面内最后获得焦点的元素：断点切换卸载列表或视图切换组时浏览器会把焦点掉回 body，
+  // 用它区分「原控件真的随视图消失」与「本来就没有焦点或故意失焦」。
+  const lastFocusedRef = useRef<Element | null>(null)
+
+  // 备注弹窗由页面统一持有，切换视图或断点时不会被卸载；原触发按钮消失时焦点退回新建按钮。
+  const {
+    target: notesSite,
+    openNotes,
+    closeNotes,
+    restoreNotesFocus,
+  } = useNotesDialog<SiteRow>(createButtonRef)
+
+  const dialogOpen = formOpen || deleteSite !== null || notesSite !== null
+
+  // 断点变化可能卸载当前列表视图或视图切换组；只有原聚焦控件确实消失且焦点已掉回 body 时才兜底，
+  // 初始加载、本来就在 body、焦点仍在其它控件或弹窗内时都不抢焦点。
+  const previousDesktopLayoutRef = useRef(desktopLayout)
+  useEffect(() => {
+    if (previousDesktopLayoutRef.current === desktopLayout) return
+    previousDesktopLayoutRef.current = desktopLayout
+    const activeElement = document.activeElement
+    const focusLost = activeElement === null || activeElement === document.body
+    if (
+      !shouldRestoreLayoutFocus({
+        focusLost,
+        dialogOpen,
+        lastFocused: lastFocusedRef.current,
+      })
+    ) {
+      return
+    }
+    focusFirstVisible(createButtonRef.current)
+  }, [desktopLayout, dialogOpen])
+
+  // 非断点导致的卸载（如加载态、错误态）也可能让已记录的焦点节点断开；
+  // 放在断点兜底之后清掉陈旧引用，避免之后的断点变化误判为原控件随断点消失。
+  useEffect(() => {
+    if (lastFocusedRef.current && !lastFocusedRef.current.isConnected) {
+      lastFocusedRef.current = null
+    }
+  })
+
   const captureOpener = () => {
-    openerRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const activeElement = document.activeElement
+    openerRef.current = isUsableDialogOpener(activeElement) ? activeElement : null
   }
 
   const openCreate = () => {
@@ -132,7 +186,21 @@ export default function SitesPage() {
   }
 
   return (
-    <div className="w-full">
+    <div
+      className="w-full"
+      onFocusCapture={(event) => {
+        if (event.target instanceof Element) {
+          lastFocusedRef.current = event.target
+        }
+      }}
+      onBlurCapture={(event) => {
+        // 用户主动失焦（点到空白、焦点移出页面）时清掉记录；节点随视图卸载时
+        // 浏览器可能不发 blur，即使发了节点也已断开，保留引用给断点兜底判断。
+        if (event.target instanceof Element && event.target.isConnected) {
+          lastFocusedRef.current = null
+        }
+      }}
+    >
       <SiteToolbar
         searchInput={searchInput}
         onSearchChange={setSearchInput}
@@ -142,6 +210,9 @@ export default function SitesPage() {
         onActiveChange={setActive}
         onCreate={openCreate}
         createButtonRef={createButtonRef}
+        view={view}
+        onViewChange={selectView}
+        desktopLayout={desktopLayout}
       />
       <p role="status" aria-live="polite" className="sr-only">
         {query.data ? `共 ${total} 个站点` : ''}
@@ -157,20 +228,16 @@ export default function SitesPage() {
         <div className="min-h-64" aria-busy="true" />
       ) : (
         <div className="animate-in fade-in-0 duration-200">
-          {/* 窄于 1024px 用卡片列表，1024px 及以上用表格；两种视图共用同一组分页与操作回调。 */}
-          <div className="lg:hidden">
+          {/* 只挂载当前有效视图：窄屏固定卡片，桌面端按偏好渲染卡片或表格；共用同一组分页与操作回调。 */}
+          {view === 'card' ? (
             <SiteCardList
               sites={sites}
               filtered={filtered}
               onClearFilters={clearFilters}
-              onToggleActive={handleToggleActive}
-              togglingIds={togglingIds}
               onEdit={openEdit}
               onDelete={openDelete}
-              fallbackFocusRef={createButtonRef}
             />
-          </div>
-          <div className="hidden lg:block">
+          ) : (
             <SiteTable
               sites={sites}
               filtered={filtered}
@@ -179,9 +246,9 @@ export default function SitesPage() {
               togglingIds={togglingIds}
               onEdit={openEdit}
               onDelete={openDelete}
-              fallbackFocusRef={createButtonRef}
+              onOpenNotes={openNotes}
             />
-          </div>
+          )}
           {total > 0 && (
             <Pagination
               label="站点列表分页"
@@ -208,6 +275,16 @@ export default function SitesPage() {
           if (!next) setDeleteSite(null)
         }}
         onCloseAutoFocus={restoreFocus}
+      />
+      <NotesDialog
+        open={notesSite !== null}
+        onOpenChange={(next) => {
+          if (!next) closeNotes()
+        }}
+        title={`备注 · ${notesSite?.name ?? ''}`}
+        description="查看该站点的完整备注"
+        content={notesSite?.notes ?? null}
+        onCloseAutoFocus={restoreNotesFocus}
       />
     </div>
   )

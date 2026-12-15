@@ -21,6 +21,7 @@ function renderTable(overrides: Partial<Parameters<typeof SiteTable>[0]> = {}, r
       togglingIds={new Set()}
       onEdit={vi.fn()}
       onDelete={vi.fn()}
+      onOpenNotes={vi.fn()}
       {...overrides}
     />,
   )
@@ -99,6 +100,7 @@ describe('SiteTable', () => {
         togglingIds={new Set([site.id])}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
+        onOpenNotes={vi.fn()}
       />,
     )
 
@@ -135,6 +137,7 @@ describe('SiteTable', () => {
         togglingIds={new Set()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
+        onOpenNotes={vi.fn()}
       />,
     )
     const empty = renderToStaticMarkup(
@@ -144,6 +147,7 @@ describe('SiteTable', () => {
         togglingIds={new Set()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
+        onOpenNotes={vi.fn()}
       />,
     )
 
@@ -164,6 +168,7 @@ describe('SiteTable', () => {
         togglingIds={new Set()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
+        onOpenNotes={vi.fn()}
       />,
     )
 
