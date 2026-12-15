@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SiteRow } from '@/api'
-import { SiteCardList } from '../SiteCardList'
+import { SiteCard } from '../SiteCard'
 
 const site: SiteRow = {
   id: 1,
@@ -43,15 +43,10 @@ const handlers = {
   onDelete: vi.fn(),
 }
 
-function renderCardList(overrides: Partial<Parameters<typeof SiteCardList>[0]> = {}, row = site) {
+function renderCard(row = site) {
   mocks.buttons = {}
   return renderToStaticMarkup(
-    <SiteCardList
-      sites={[row]}
-      onEdit={handlers.onEdit}
-      onDelete={handlers.onDelete}
-      {...overrides}
-    />,
+    <SiteCard site={row} onEdit={handlers.onEdit} onDelete={handlers.onDelete} />,
   )
 }
 
@@ -59,9 +54,9 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
-describe('SiteCardList', () => {
+describe('SiteCard', () => {
   it('renders a compact card link with icon, name and URL and opens it in a new tab', () => {
-    const markup = renderCardList()
+    const markup = renderCard()
 
     expect(markup).toContain('data-slot="card"')
     expect(markup).toContain('href="http://nas.local:5000"')
@@ -74,13 +69,13 @@ describe('SiteCardList', () => {
   })
 
   it('reuses SiteIcon with its favicon source for the left icon', () => {
-    const markup = renderCardList()
+    const markup = renderCard()
 
     expect(markup).toContain('src="http://nas.local:5000/favicon.ico"')
   })
 
   it('omits category, notes, active switch and status from the compact card', () => {
-    const markup = renderCardList()
+    const markup = renderCard()
 
     expect(markup).not.toContain('家庭服务')
     expect(markup).not.toContain('bg-secondary')
@@ -92,17 +87,30 @@ describe('SiteCardList', () => {
     expect(markup).not.toContain('data-state=')
   })
 
-  it('uses an adaptive multi-column grid with compact gaps and a 40px icon', () => {
-    const markup = renderCardList()
+  it('keeps the approved compact card metrics (72px layout height, 16px side padding, 14px icon gap)', () => {
+    const markup = renderCard()
 
-    expect(markup).toContain('grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))]')
-    expect(markup).toContain('gap-2')
-    expect(markup).toContain('py-3')
+    // 布局总高 72px = py-4×2 + 图标 40px；ring 是视觉边，不参与布局。
+    expect(markup).toContain('py-4')
+    expect(markup).not.toContain('py-[15px]')
+    expect(markup).toContain('px-4')
+    expect(markup).toContain('gap-3.5')
     expect(markup).toContain('size-10')
   })
 
+  it('softens the resting border and keeps moderate hover and keyboard emphasis', () => {
+    const markup = renderCard()
+    const cardClass = markup.match(/data-slot="card"[^>]*class="([^"]*)"/)?.[1] ?? ''
+
+    // 静置边框走 border token（暗色为更淡的白线），hover/focus 仍以 foreground/20 适度突出。
+    expect(cardClass.split(/\s+/)).toContain('ring-border/60')
+    expect(cardClass.split(/\s+/)).toContain('hover:ring-foreground/20')
+    expect(cardClass.split(/\s+/)).toContain('focus-within:ring-foreground/20')
+    expect(markup).toContain('hover:bg-accent/40')
+  })
+
   it('renders icon-only edit and delete buttons with Chinese accessible names outside the link', () => {
-    const markup = renderCardList()
+    const markup = renderCard()
     const anchor = markup.match(/<a\b[\s\S]*?<\/a>/)?.[0] ?? ''
 
     expect(anchor).toContain('Home NAS')
@@ -121,7 +129,7 @@ describe('SiteCardList', () => {
   })
 
   it('passes the whole site to edit and delete handlers', () => {
-    renderCardList()
+    renderCard()
 
     mocks.buttons['编辑 Home NAS']?.()
     expect(handlers.onEdit).toHaveBeenCalledWith(site)
@@ -131,7 +139,7 @@ describe('SiteCardList', () => {
   })
 
   it('hides actions by default only on hover-capable devices and reveals them on hover or focus', () => {
-    const markup = renderCardList()
+    const markup = renderCard()
     const cardClass = markup.match(/data-slot="card"[^>]*class="([^"]*)"/)?.[1] ?? ''
 
     expect(cardClass.split(/\s+/)).toContain('group')
@@ -148,7 +156,7 @@ describe('SiteCardList', () => {
 
   it('renders a non-link placeholder card when the URL is missing or invalid', () => {
     for (const url of ['', '   ', 'javascript:alert(1)', 'http:example.com']) {
-      const markup = renderCardList({}, { ...site, url })
+      const markup = renderCard({ ...site, url })
 
       expect(markup).not.toContain('<a ')
       expect(markup).not.toContain('href=')
@@ -163,34 +171,12 @@ describe('SiteCardList', () => {
   it('keeps long names and URLs accessible in full while truncating each line', () => {
     const longName = '一个非常非常长的站点名称用来检查单行省略与可访问完整名称'
     const longUrl = `https://example.com/${'path'.repeat(60)}`
-    const markup = renderCardList({}, { ...site, name: longName, url: longUrl })
+    const markup = renderCard({ ...site, name: longName, url: longUrl })
 
     expect(markup).toContain(`title="${longName}"`)
     expect(markup).toContain(longName)
     expect(markup).toContain(`title="${longUrl}"`)
     expect(markup).toContain(longUrl)
     expect(markup.match(/truncate/g)?.length).toBeGreaterThanOrEqual(2)
-  })
-
-  it('distinguishes a filtered empty result from an empty list', () => {
-    const filtered = renderToStaticMarkup(
-      <SiteCardList
-        sites={[]}
-        filtered
-        onClearFilters={vi.fn()}
-        onEdit={vi.fn()}
-        onDelete={vi.fn()}
-      />,
-    )
-    const empty = renderToStaticMarkup(
-      <SiteCardList sites={[]} onEdit={vi.fn()} onDelete={vi.fn()} />,
-    )
-
-    expect(filtered).toContain('没有符合条件的站点')
-    expect(filtered).toContain('清除筛选')
-    expect(filtered).not.toContain('还没有站点')
-    expect(empty).toContain('还没有站点')
-    expect(empty).toContain('点击「新建站点」添加第一个站点')
-    expect(empty).not.toContain('清除筛选')
   })
 })

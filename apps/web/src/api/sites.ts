@@ -1,4 +1,4 @@
-import { request } from './client'
+import { request, type RequestOptions } from './client'
 import { buildSearchParams } from './query'
 import type { SiteCategoriesDto, SiteDto, SiteInput, SiteListDto } from '@loom/contracts/sites'
 
@@ -51,9 +51,10 @@ export function buildSiteListSearchParams(params: SiteListParams): URLSearchPara
   })
 }
 
-export const listSites = (params: SiteListParams = {}) => {
+/** 列出站点；options 可透传取消信号等 RequestInit 选项，不影响既有调用方。 */
+export const listSites = (params: SiteListParams = {}, options?: RequestOptions) => {
   const search = buildSiteListSearchParams(params).toString()
-  return request<SiteListDto>(search ? `/api/sites?${search}` : '/api/sites')
+  return request<SiteListDto>(search ? `/api/sites?${search}` : '/api/sites', options)
 }
 
 export const createSite = (input: CreateSiteInput) =>

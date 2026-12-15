@@ -1,3 +1,4 @@
+import { isValidElement, type ComponentProps, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -34,6 +35,15 @@ interface PageMocks {
     isPending: boolean
     refetch: ReturnType<typeof vi.fn>
   }
+  card: {
+    data: SiteListDataMock | undefined
+    isPending: boolean
+    isError: boolean
+    refetch: ReturnType<typeof vi.fn>
+  }
+  cardOptions: { filters: object; enabled: boolean } | undefined
+  listOptions: { enabled: boolean } | undefined
+  buttonsByText: Record<string, (() => void) | undefined>
   desktopLayout: boolean
   queriedMedia: string | undefined
   listState: SiteListStateMock
@@ -56,6 +66,15 @@ const mocks: PageMocks = vi.hoisted(() => ({
     isPending: false,
     refetch: vi.fn(),
   },
+  card: {
+    data: undefined,
+    isPending: false,
+    isError: false,
+    refetch: vi.fn(),
+  },
+  cardOptions: undefined,
+  listOptions: undefined,
+  buttonsByText: {},
   desktopLayout: false,
   queriedMedia: undefined,
   listState: {
@@ -78,8 +97,9 @@ const mocks: PageMocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/components/sites/use-site-list', () => ({
-  useSiteList: () => {
+  useSiteList: (options: { enabled?: boolean }) => {
     mocks.listCalls += 1
+    mocks.listOptions = { enabled: options.enabled ?? true }
     return {
       state: mocks.listState,
       searchInput: '',
@@ -90,6 +110,17 @@ vi.mock('@/components/sites/use-site-list', () => ({
       setPageSize: mocks.list.setPageSize,
       clearFilters: mocks.list.clearFilters,
       query: mocks.query,
+    }
+  },
+}))
+vi.mock('@/components/sites/use-site-all', () => ({
+  useSiteAllSites: (options: { filters: object; enabled: boolean }) => {
+    mocks.cardOptions = { filters: options.filters, enabled: options.enabled }
+    return {
+      data: mocks.card.data,
+      isPending: mocks.card.isPending,
+      isError: mocks.card.isError,
+      refetch: mocks.card.refetch,
     }
   },
 }))
@@ -133,21 +164,49 @@ vi.mock('@/components/shared/NotesDialog', () => ({
   ),
 }))
 
+function nodeText(node: ReactNode): string {
+  if (typeof node === 'string') return node
+  if (typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map((child) => nodeText(child)).join('')
+  if (isValidElement(node)) return nodeText((node.props as { children?: ReactNode }).children)
+  return ''
+}
+
+// Button 替身按展示文本记录点击回调，用来验证错误行的重试接线。
+vi.mock('@/components/ui/button', () => ({
+  Button: ({ children, ...props }: ComponentProps<'button'>) => {
+    const text = nodeText(children)
+    if (text && typeof props.onClick === 'function') {
+      mocks.buttonsByText[text] = props.onClick as () => void
+    }
+    return <button {...props}>{children}</button>
+  },
+}))
+
+function listRow(id: number, category: string | null = null) {
+  return {
+    id,
+    name: `site-${id}.example`,
+    url: `https://site-${id}.example`,
+    category,
+    icon_url: null,
+    notes: '示例备注',
+    is_active: true,
+  }
+}
+
 const oldData = {
-  sites: [
-    {
-      id: 1,
-      name: 'old.example',
-      url: 'https://old.example',
-      category: null,
-      icon_url: null,
-      notes: '旧备注',
-      is_active: true,
-    },
-  ],
+  sites: [listRow(1)],
   total: 60,
   page: 2,
   pageSize: 50,
+}
+
+const cardData = {
+  sites: [listRow(1, '工具'), listRow(2, '博客'), listRow(3)],
+  total: 230,
+  page: 1,
+  pageSize: 100,
 }
 
 interface StorageStub {
@@ -210,6 +269,13 @@ beforeEach(() => {
   mocks.query.isError = false
   mocks.query.isPending = false
   mocks.query.refetch.mockClear()
+  mocks.card.data = cardData
+  mocks.card.isPending = false
+  mocks.card.isError = false
+  mocks.card.refetch.mockClear()
+  mocks.cardOptions = undefined
+  mocks.listOptions = undefined
+  mocks.buttonsByText = {}
   mocks.desktopLayout = false
   mocks.queriedMedia = undefined
   mocks.listState = { category: null, active: 'all', q: '', page: 2, pageSize: 50 }
@@ -223,85 +289,124 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('SitesPage list states', () => {
-  it('hides cached rows when a list refresh fails', () => {
-    mocks.query.isError = true
+describe('SitesPage card view', () => {
+  it('renders grouped card data from the whole-result query and drops the pager', () => {
     const markup = renderPage()
-    expect(markup).toContain('站点列表加载失败')
-    expect(markup).not.toContain('old.example')
+
+    expectCardView(markup)
+    expect(markup).toContain('id="site-category-工具"')
+    expect(markup).toContain('id="site-category-博客"')
+    expect(markup).toContain('id="site-category-未分类"')
+    expect(markup).toContain('aria-label="分类导航"')
+    expect(markup).not.toContain('aria-label="站点列表分页"')
+    expect(markup).not.toContain('data-slot="table"')
   })
 
-  it('keeps rows hidden and marks busy while the next page is pending for global loading', () => {
-    mocks.query.data = undefined
-    mocks.query.isPending = true
+  it('announces the filtered whole-result total in card view', () => {
     const markup = renderPage()
+
+    expect(markup).toContain('共 230 个站点')
+    expect(markup).not.toContain('共 60 个站点')
+  })
+
+  it('loads the card list for the active filters only while the card view is shown', () => {
+    renderPage()
+
+    expect(mocks.cardOptions?.enabled).toBe(true)
+    expect(mocks.cardOptions?.filters).toEqual({
+      q: undefined,
+      category: undefined,
+      active: undefined,
+    })
+    // 卡片视图暂停服务端分页查询，避免双份请求。
+    expect(mocks.listOptions?.enabled).toBe(false)
+  })
+
+  it('keeps loading hidden until the whole result arrives', () => {
+    mocks.card.data = undefined
+    mocks.card.isPending = true
+    const markup = renderPage()
+
     expect(markup).toContain('aria-busy="true"')
-    expect(markup).not.toContain('old.example')
+    expect(markup).not.toContain('site-1.example')
     expect(markup).not.toContain('没有符合条件的站点')
   })
 
-  it('announces the total and renders rows with pagination when data is ready', () => {
-    const markup = renderPage()
-    expect(markup).toContain('共 60 个站点')
-    expect(markup).toContain('old.example')
-    expect(markup).toContain('aria-label="站点列表分页"')
-    expect(markup).toContain('第 2 / 2 页')
-    expect(markup).toContain('aria-label="每页条数"')
-    expect(markup).toContain('每页 50 条')
-  })
-
-  it('wires card actions through: link plus edit/delete render without table-only controls', () => {
+  it('shows a retryable error instead of partial results when whole-result loading fails', () => {
+    mocks.card.isError = true
     const markup = renderPage()
 
-    expect(markup).toContain('href="https://old.example"')
-    expect(markup).toContain('aria-label="编辑 old.example"')
-    expect(markup).toContain('aria-label="删除 old.example"')
-    expect(markup).not.toContain('aria-label="启用 old.example"')
-    expect(markup).not.toContain('aria-label="查看 old.example 的完整备注"')
+    expect(markup).toContain('站点列表加载失败')
+    expect(markup).not.toContain('site-1.example')
+    expect(markup).toContain('>重试</button>')
   })
 
-  it('mounts only the card list below the lg breakpoint', () => {
-    const markup = renderPage()
+  it('retries the whole-result query from the card error row', () => {
+    mocks.card.isError = true
+    renderPage()
 
-    // 窄屏只挂载卡片视图，不再用 CSS 同时保留隐藏的表格副本。
-    expectCardView(markup)
-    expect(markup).not.toContain('lg:hidden')
-    expect(markup).not.toContain('hidden lg:block')
-    expect(markup.match(/aria-label="编辑 old\.example"/g)).toHaveLength(1)
-    expect(markup.match(/aria-label="删除 old\.example"/g)).toHaveLength(1)
+    const retry = mocks.buttonsByText['重试']
+    if (typeof retry !== 'function') throw new Error('卡片视图错误行缺少重试按钮')
+    retry()
+    expect(mocks.card.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.query.refetch).not.toHaveBeenCalled()
   })
 
-  it('mounts only the table when desktop preference is table', () => {
+  it('keeps empty-state wording for the card view', () => {
+    mocks.card.data = { sites: [], total: 0, page: 1, pageSize: 100 }
+    const empty = renderPage()
+    expect(empty).toContain('还没有站点')
+
+    mocks.listState = { ...mocks.listState, q: 'missing' }
+    const filtered = renderPage()
+    expect(filtered).toContain('没有符合条件的站点')
+    expect(filtered).toContain('清除筛选')
+  })
+})
+
+describe('SitesPage table view', () => {
+  it('keeps server pagination and table wiring when the desktop preference is table', () => {
     mocks.desktopLayout = true
     stubStorage({ initial: { 'loom-sites-view': 'table' } })
     const markup = renderPage()
 
     expectTableView(markup)
-    expect(markup.match(/aria-label="编辑 old\.example"/g)).toHaveLength(1)
-    expect(markup.match(/aria-label="删除 old\.example"/g)).toHaveLength(1)
-    expect(markup).toContain('aria-label="启用 old.example"')
-    expect(markup).toContain('aria-label="查看 old.example 的完整备注"')
+    expect(markup).toContain('aria-label="站点列表分页"')
     expect(markup).toContain('第 2 / 2 页')
+    expect(markup).toContain('每页 50 条')
+    expect(markup).toContain('aria-label="启用 site-1.example"')
+    expect(markup).toContain('aria-label="查看 site-1.example 的完整备注"')
+    // 表格视图不再触发卡片整表查询。
+    expect(mocks.cardOptions?.enabled).toBe(false)
+    expect(mocks.listOptions?.enabled).toBe(true)
+    expect(markup).not.toContain('aria-label="分类导航"')
   })
 
-  it('mounts the form, delete and notes dialogs with a live region', () => {
+  it('keeps the pager hidden while a page fallback is pending', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.query.data = undefined
+    mocks.query.isPending = true
     const markup = renderPage()
 
-    expect(markup).toContain('data-testid="site-form-dialog"')
-    expect(markup).toContain('data-testid="site-delete-dialog"')
-    expect(markup).toContain('data-testid="notes-dialog"')
-    expect(markup).toContain('data-description="查看该站点的完整备注"')
-    expect(markup).toContain('data-focus-handler="true"')
-    expect(markup).toContain('role="status"')
+    expect(markup).toContain('aria-busy="true"')
+    expect(markup).not.toContain('site-1.example')
   })
 
-  it('keeps the dialogs mounted when the list fails to load', () => {
+  it('shows a retryable error for the paged query without rendering rows', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
     mocks.query.isError = true
     const markup = renderPage()
 
-    expect(markup).toContain('data-testid="site-form-dialog"')
-    expect(markup).toContain('data-testid="site-delete-dialog"')
-    expect(markup).toContain('data-testid="notes-dialog"')
+    expect(markup).toContain('站点列表加载失败')
+    expect(markup).not.toContain('site-1.example')
+
+    const retry = mocks.buttonsByText['重试']
+    if (typeof retry !== 'function') throw new Error('表格视图错误行缺少重试按钮')
+    retry()
+    expect(mocks.query.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.card.refetch).not.toHaveBeenCalled()
   })
 })
 
@@ -326,15 +431,6 @@ describe('SitesPage view preference', () => {
     expect(mocks.toolbar?.view).toBe('card')
     expect(mocks.toolbar?.desktopLayout).toBe(true)
     expect(storage.setItem).not.toHaveBeenCalled()
-  })
-
-  it('restores a stored table preference on desktop', () => {
-    mocks.desktopLayout = true
-    stubStorage({ initial: { 'loom-sites-view': 'table' } })
-    const markup = renderPage()
-
-    expectTableView(markup)
-    expect(mocks.toolbar?.view).toBe('table')
   })
 
   it('falls back to card for invalid stored values or storage read failures', () => {
@@ -384,25 +480,24 @@ describe('SitesPage view preference', () => {
       category: '工具',
       active: 'active',
     })
-    expect(markup).toContain('第 2 / 2 页')
-    expect(markup).toContain('每页 50 条')
-    expect(markup).toContain('href="https://old.example"')
-    expect(markup).toContain('aria-label="编辑 old.example"')
-    expect(markup).toContain('aria-label="删除 old.example"')
-    expect(markup).not.toContain('aria-label="启用 old.example"')
+    // 卡片视图按当前筛选整表加载，没有分页器。
+    expect(mocks.cardOptions?.filters).toEqual({ q: 'nas', category: '工具', active: true })
+    expect(markup).not.toContain('aria-label="站点列表分页"')
+    expect(markup).toContain('aria-label="编辑 site-1.example"')
+    expect(markup).toContain('aria-label="删除 site-1.example"')
+    expect(markup).not.toContain('aria-label="启用 site-1.example"')
 
     toolbarViewChange()('table')
     expect(storage.setItem).toHaveBeenCalledWith('loom-sites-view', 'table')
     expect(storage.items.get('loom-sites-view')).toBe('table')
 
-    // 切换视图不进入列表查询：不改筛选/分页状态，也不额外请求。
+    // 切换视图不进入列表查询：不改筛选/分页状态。
     expect(mocks.list.setSearchInput).not.toHaveBeenCalled()
     expect(mocks.list.setCategory).not.toHaveBeenCalled()
     expect(mocks.list.setActive).not.toHaveBeenCalled()
     expect(mocks.list.setPage).not.toHaveBeenCalled()
     expect(mocks.list.setPageSize).not.toHaveBeenCalled()
     expect(mocks.list.clearFilters).not.toHaveBeenCalled()
-    expect(mocks.query.refetch).not.toHaveBeenCalled()
     expect(mocks.listCalls).toBe(1)
 
     // 刷新后按持久化偏好恢复表格，同时保留原筛选与分页。
@@ -416,10 +511,10 @@ describe('SitesPage view preference', () => {
     })
     expect(afterReload).toContain('第 2 / 2 页')
     expect(afterReload).toContain('每页 50 条')
-    expect(afterReload).toContain('aria-label="启用 old.example"')
-    expect(afterReload).toContain('aria-label="编辑 old.example"')
-    expect(afterReload).toContain('aria-label="删除 old.example"')
-    expect(afterReload).toContain('aria-label="查看 old.example 的完整备注"')
+    expect(afterReload).toContain('aria-label="启用 site-1.example"')
+    expect(afterReload).toContain('aria-label="编辑 site-1.example"')
+    expect(afterReload).toContain('aria-label="删除 site-1.example"')
+    expect(afterReload).toContain('aria-label="查看 site-1.example 的完整备注"')
     expect(mocks.listCalls).toBe(2)
   })
 
@@ -442,14 +537,26 @@ describe('SitesPage view preference', () => {
     expect(storage.items.has('loom-sites-view')).toBe(false)
   })
 
-  it('keeps all page-level dialogs mounted on desktop table view', () => {
-    mocks.desktopLayout = true
-    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+  it('keeps all page-level dialogs mounted in both views and on load failures', () => {
     const markup = renderPage()
-
-    expectTableView(markup)
     expect(markup).toContain('data-testid="site-form-dialog"')
     expect(markup).toContain('data-testid="site-delete-dialog"')
     expect(markup).toContain('data-testid="notes-dialog"')
+    expect(markup).toContain('data-description="查看该站点的完整备注"')
+    expect(markup).toContain('data-focus-handler="true"')
+    expect(markup).toContain('role="status"')
+
+    mocks.card.isError = true
+    const failed = renderPage()
+    expect(failed).toContain('data-testid="site-form-dialog"')
+    expect(failed).toContain('data-testid="site-delete-dialog"')
+    expect(failed).toContain('data-testid="notes-dialog"')
+
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    const table = renderPage()
+    expect(table).toContain('data-testid="site-form-dialog"')
+    expect(table).toContain('data-testid="site-delete-dialog"')
+    expect(table).toContain('data-testid="notes-dialog"')
   })
 })

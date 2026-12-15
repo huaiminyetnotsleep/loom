@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { SiteRow } from '@/api'
 import { sitesQueryKey, updateSite } from '@/api'
-import { SiteCardList } from '@/components/sites/SiteCardList'
+import { SiteCategoryGroups } from '@/components/sites/SiteCategoryGroups'
 import { SiteDeleteDialog } from '@/components/sites/SiteDeleteDialog'
 import { SiteFormDialog } from '@/components/sites/SiteFormDialog'
 import { SiteTable } from '@/components/sites/SiteTable'
@@ -13,7 +13,9 @@ import {
   SITES_DEFAULT_PAGE_SIZE,
   SITES_PAGE_SIZE_OPTIONS,
   hasActiveFilters,
+  toSiteListFilters,
 } from '@/components/sites/site-list-query'
+import { useSiteAllSites } from '@/components/sites/use-site-all'
 import { useSiteList } from '@/components/sites/use-site-list'
 import { useSiteView } from '@/components/sites/use-site-view'
 import { isUsableDialogOpener, shouldRestoreLayoutFocus } from '@/components/sites/site-focus'
@@ -36,7 +38,29 @@ interface ToggleActiveVariables {
   active: boolean
 }
 
+/** 列表加载失败的错误行：卡片与表格视图共用文案，仅重试的查询不同。 */
+function listErrorRow(onRetry: () => void) {
+  return (
+    <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+      <span>站点列表加载失败。</span>
+      <Button type="button" variant="link" onClick={onRetry}>
+        重试
+      </Button>
+    </div>
+  )
+}
+
+/** 两个视图共用的加载占位。 */
+const listLoadingBlock = <div className="min-h-64" aria-busy="true" />
+
 export default function SitesPage() {
+  const queryClient = useQueryClient()
+
+  // 断点监听只注册一次；窄屏固定卡片，桌面端使用可记忆的视图偏好。
+  const desktopLayout = useMediaQuery(DESKTOP_LAYOUT_QUERY)
+  const { view, selectView } = useSiteView(desktopLayout)
+
+  // 表格视图使用服务端分页；卡片视图改走整表加载，两个查询互不预取。
   const {
     state,
     searchInput,
@@ -47,20 +71,30 @@ export default function SitesPage() {
     setPageSize,
     clearFilters,
     query,
-  } = useSiteList()
-  const queryClient = useQueryClient()
-
-  // 断点监听只注册一次；窄屏固定卡片，桌面端使用可记忆的视图偏好。
-  const desktopLayout = useMediaQuery(DESKTOP_LAYOUT_QUERY)
-  const { view, selectView } = useSiteView(desktopLayout)
+  } = useSiteList({ enabled: view === 'table' })
+  // 卡片筛选不含分页；React Query 按内容序列化缓存键，翻页/改每页条数不会触发整表重取。
+  const cardFilters = toSiteListFilters(state)
+  const cardQuery = useSiteAllSites({ filters: cardFilters, enabled: view === 'card' })
+  const cardSites = cardQuery.data?.sites ?? []
+  const cardTotal = cardQuery.data?.total ?? 0
 
   const sites = query.data?.sites ?? []
   const total = query.data?.total ?? 0
   const pageSize = query.data?.pageSize ?? SITES_DEFAULT_PAGE_SIZE
   const filtered = hasActiveFilters(state)
-  // 页码超出总页数时先保持加载态，等待回落到最后一页，避免闪出错误的空状态。
-  const loading = listPageLoading(query, sites, total)
+  // 卡片视图只在首次整表加载期间显示加载态；表格沿用页码回落前的加载判定。
+  const loading = view === 'card' ? cardQuery.isPending : listPageLoading(query, sites, total)
   useGlobalLoading(loading)
+
+  // 只播报当前视图已取到数据的总数，尚未取到时保持为空，避免读出另一视图的旧值。
+  const totalAnnouncement =
+    view === 'card'
+      ? cardQuery.data
+        ? `共 ${cardTotal} 个站点`
+        : ''
+      : query.data
+        ? `共 ${total} 个站点`
+        : ''
 
   // 表单为谁打开：null + 关闭 = 没打开；null + 打开 = 新建；某个站点 = 编辑。
   const [formSite, setFormSite] = useState<SiteRow | null>(null)
@@ -215,40 +249,40 @@ export default function SitesPage() {
         desktopLayout={desktopLayout}
       />
       <p role="status" aria-live="polite" className="sr-only">
-        {query.data ? `共 ${total} 个站点` : ''}
+        {totalAnnouncement}
       </p>
-      {query.isError ? (
-        <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-          <span>站点列表加载失败。</span>
-          <Button type="button" variant="link" onClick={() => void query.refetch()}>
-            重试
-          </Button>
-        </div>
+      {view === 'card' ? (
+        cardQuery.isError ? (
+          listErrorRow(() => void cardQuery.refetch())
+        ) : loading ? (
+          listLoadingBlock
+        ) : (
+          <div className="animate-in fade-in-0 duration-200">
+            <SiteCategoryGroups
+              sites={cardSites}
+              filtered={filtered}
+              onClearFilters={clearFilters}
+              onEdit={openEdit}
+              onDelete={openDelete}
+            />
+          </div>
+        )
+      ) : query.isError ? (
+        listErrorRow(() => void query.refetch())
       ) : loading ? (
-        <div className="min-h-64" aria-busy="true" />
+        listLoadingBlock
       ) : (
         <div className="animate-in fade-in-0 duration-200">
-          {/* 只挂载当前有效视图：窄屏固定卡片，桌面端按偏好渲染卡片或表格；共用同一组分页与操作回调。 */}
-          {view === 'card' ? (
-            <SiteCardList
-              sites={sites}
-              filtered={filtered}
-              onClearFilters={clearFilters}
-              onEdit={openEdit}
-              onDelete={openDelete}
-            />
-          ) : (
-            <SiteTable
-              sites={sites}
-              filtered={filtered}
-              onClearFilters={clearFilters}
-              onToggleActive={handleToggleActive}
-              togglingIds={togglingIds}
-              onEdit={openEdit}
-              onDelete={openDelete}
-              onOpenNotes={openNotes}
-            />
-          )}
+          <SiteTable
+            sites={sites}
+            filtered={filtered}
+            onClearFilters={clearFilters}
+            onToggleActive={handleToggleActive}
+            togglingIds={togglingIds}
+            onEdit={openEdit}
+            onDelete={openDelete}
+            onOpenNotes={openNotes}
+          />
           {total > 0 && (
             <Pagination
               label="站点列表分页"

@@ -70,13 +70,23 @@ export function hasActiveFilters(state: SiteListState): boolean {
   return state.q !== '' || state.category !== null || state.active !== 'all'
 }
 
-/** 把查询条件转换为请求参数；空筛选值不发送。 */
-export function toSiteListParams(state: SiteListState): SiteListParams {
+/** 卡片视图整表加载使用的筛选部分：不含分页，同一筛选下的全部页面共用一个缓存键。 */
+export interface SiteListFilters {
+  q?: string
+  category?: string
+  active?: boolean
+}
+
+/** 把查询条件转换为筛选部分；空筛选值不发送。 */
+export function toSiteListFilters(state: SiteListState): SiteListFilters {
   return {
     q: state.q || undefined,
     category: state.category ?? undefined,
     active: state.active === 'all' ? undefined : state.active === 'active',
-    page: state.page,
-    pageSize: state.pageSize,
   }
+}
+
+/** 把查询条件转换为请求参数；空筛选值不发送。 */
+export function toSiteListParams(state: SiteListState): SiteListParams {
+  return { ...toSiteListFilters(state), page: state.page, pageSize: state.pageSize }
 }

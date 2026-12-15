@@ -24,6 +24,8 @@ export interface UseListQueryOptions<
   toParams: (state: S) => P
   queryKey: (params: P) => readonly unknown[]
   fetcher: (params: P) => Promise<D>
+  /** 为 false 时暂停请求（如列表视图未挂载）；默认 true，不影响既有调用方。 */
+  enabled?: boolean
 }
 
 /**
@@ -34,7 +36,7 @@ export function useListQuery<
   S extends ListQueryState,
   P,
   D extends { total: number; pageSize: number },
->({ state, dispatch, toParams, queryKey, fetcher }: UseListQueryOptions<S, P, D>) {
+>({ state, dispatch, toParams, queryKey, fetcher, enabled = true }: UseListQueryOptions<S, P, D>) {
   const [searchInput, setSearchInput] = useState('')
 
   useEffect(() => {
@@ -45,7 +47,7 @@ export function useListQuery<
   }, [searchInput, state.q, dispatch])
 
   const params = useMemo(() => toParams(state), [state, toParams])
-  const query = useQuery({ queryKey: queryKey(params), queryFn: () => fetcher(params) })
+  const query = useQuery({ queryKey: queryKey(params), queryFn: () => fetcher(params), enabled })
 
   useEffect(() => {
     if (!query.data) return

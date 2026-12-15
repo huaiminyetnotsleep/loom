@@ -4,25 +4,17 @@ import type { SiteRow } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
-import { SiteEmptyState } from './SiteEmptyState'
 import { SiteIcon } from './SiteIcon'
 
-export interface SiteCardListProps {
-  sites: SiteRow[]
-  /** 有筛选条件但无结果时为 true，空状态文案随之变化。 */
-  filtered?: boolean
-  onClearFilters?: () => void
-  onEdit: (site: SiteRow) => void
-  onDelete: (site: SiteRow) => void
-}
-
-interface SiteCardProps {
+export interface SiteCardProps {
   site: SiteRow
   onEdit: (site: SiteRow) => void
   onDelete: (site: SiteRow) => void
 }
 
-const CARD_BODY_CLASS = 'flex min-w-0 flex-1 items-center gap-3 px-3 py-3'
+// 单卡布局总高 72px：上下内边距 16px×2 + 图标 40px = 72px；ring-1 只是视觉边，不参与布局。
+// Card 自带的 py-(--card-spacing) 已由 py-0 覆盖，避免内边距叠加。
+const CARD_BODY_CLASS = 'flex min-w-0 flex-1 items-center gap-3.5 px-4 py-4'
 const CARD_LINK_CLASS = cn(
   CARD_BODY_CLASS,
   'rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
@@ -37,7 +29,8 @@ const CARD_ACTIONS_CLASS = cn(
 )
 const CARD_ACTION_BUTTON_CLASS = 'touch-manipulation text-muted-foreground active:scale-[0.98]'
 
-function SiteCard({ site, onEdit, onDelete }: SiteCardProps) {
+/** 站点紧凑卡片：图标、名称与网址，编辑与删除在悬停/聚焦时显现。 */
+export function SiteCard({ site, onEdit, onDelete }: SiteCardProps) {
   const hasUrl = isHttpUrl(site.url)
   const body = (
     <>
@@ -61,7 +54,7 @@ function SiteCard({ site, onEdit, onDelete }: SiteCardProps) {
   )
 
   return (
-    <Card className="group min-w-0 gap-0 rounded-xl py-0 shadow-xs transition-colors duration-200 hover:bg-accent/40 hover:ring-foreground/20 focus-within:ring-foreground/20">
+    <Card className="group ring-border/60 min-w-0 gap-0 rounded-xl py-0 shadow-xs transition-colors duration-200 hover:bg-accent/40 hover:ring-foreground/20 focus-within:ring-foreground/20">
       <div className="flex min-w-0 items-center">
         {hasUrl ? (
           <a href={site.url} target="_blank" rel="noopener noreferrer" className={CARD_LINK_CLASS}>
@@ -97,32 +90,5 @@ function SiteCard({ site, onEdit, onDelete }: SiteCardProps) {
         </div>
       </div>
     </Card>
-  )
-}
-
-/** 站点卡片列表：紧凑卡片只展示图标、名称与网址；编辑与删除由页面统一处理。 */
-export function SiteCardList({
-  sites,
-  filtered = false,
-  onClearFilters,
-  onEdit,
-  onDelete,
-}: SiteCardListProps) {
-  if (sites.length === 0) {
-    return (
-      <div className="rounded-2xl border border-dashed bg-muted/20">
-        <SiteEmptyState filtered={filtered} onClearFilters={onClearFilters} />
-      </div>
-    )
-  }
-
-  return (
-    <ul className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] items-start gap-2">
-      {sites.map((site) => (
-        <li key={site.id} className="min-w-0">
-          <SiteCard site={site} onEdit={onEdit} onDelete={onDelete} />
-        </li>
-      ))}
-    </ul>
   )
 }

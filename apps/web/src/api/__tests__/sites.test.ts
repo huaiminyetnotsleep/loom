@@ -70,13 +70,22 @@ describe('listSites', () => {
   it('requests /api/sites without a query string by default', async () => {
     mocks.request.mockResolvedValue({ sites: [], total: 0, page: 1, pageSize: 50 })
     await listSites()
-    expect(mocks.request).toHaveBeenCalledWith('/api/sites')
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites', undefined)
   })
 
   it('appends the built search params', async () => {
     mocks.request.mockResolvedValue({ sites: [], total: 0, page: 1, pageSize: 50 })
     await listSites({ q: 'nas', active: true, page: 3 })
-    expect(mocks.request).toHaveBeenCalledWith('/api/sites?q=nas&active=true&page=3')
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites?q=nas&active=true&page=3', undefined)
+  })
+
+  it('forwards request options such as an abort signal', async () => {
+    mocks.request.mockResolvedValue({ sites: [], total: 0, page: 1, pageSize: 50 })
+    const controller = new AbortController()
+    await listSites({ q: 'nas' }, { signal: controller.signal })
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites?q=nas', {
+      signal: controller.signal,
+    })
   })
 })
 
