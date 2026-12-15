@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.3.0](https://github.com/huaiminyetnotsleep/loom/compare/v0.2.0...v0.3.0) (2026-12-14)
+
+
+### Features
+
+* **accounts:** 新增账号管理后端及独立标签筛选 ([596d33c](https://github.com/huaiminyetnotsleep/loom/commit/596d33c818f693365dda769d34d3fe71c67a8782))
+* **auth:** 登录页增加贪吃蛇背景与登录成功庆典 ([3ef0cc6](https://github.com/huaiminyetnotsleep/loom/commit/3ef0cc6d034937b07b4c3c5fc33efa98ecec535a))
+* **auth:** 登录页支持浏览器记住密码与密码显示切换 ([7a32592](https://github.com/huaiminyetnotsleep/loom/commit/7a32592fa987721b52710562dcc3ca6615f2c425))
+* **auth:** 登录页支持记住密码并自动登录 ([ffc55f2](https://github.com/huaiminyetnotsleep/loom/commit/ffc55f2d8eff4f412e5a6444add05d94e1fd636a))
+* **web:** 新增账号新建与编辑功能并复用标签输入组件 ([5cb5084](https://github.com/huaiminyetnotsleep/loom/commit/5cb5084f1d5e503139daeb755ebe1d0bb6eddb25))
+* **web:** 新增账号管理列表及搜索筛选分页 ([76fe204](https://github.com/huaiminyetnotsleep/loom/commit/76fe20433f8ef7d05ac441c60fdc046b0721dee3))
+* **web:** 账号管理支持复制、以此新建、删除与启停 ([e133a43](https://github.com/huaiminyetnotsleep/loom/commit/e133a43651da48f119bfd46ee29c517e32fd5085))
+* **web:** 账号管理新增移动端卡片视图及响应式筛选 ([d419f28](https://github.com/huaiminyetnotsleep/loom/commit/d419f287ae920cdb6ee32defa59e1768b05a1aeb))
+
+
+### Bug Fixes
+
+* **accounts:** 修复账号管理表单提交、启停互斥与边界体验问题 ([53871c6](https://github.com/huaiminyetnotsleep/loom/commit/53871c6034ff5c14095aa962ecdfa03c6de3253d))
+
 ## [0.2.0](https://github.com/huaiminyetnotsleep/loom/compare/v0.1.0...v0.2.0) (2026-12-11)
 
 
