@@ -86,3 +86,14 @@ export const addSiteFavorite = (id: number) =>
 /** 取消常用；服务端返回更新后的完整 id 列表。调用方不直接写缓存，以失效重取的最新结果为准。 */
 export const removeSiteFavorite = (id: number) =>
   request<SiteFavorites>(`/api/sites/${id}/favorite`, { method: 'DELETE' })
+
+/**
+ * 整批重排常用站点：`expectedSiteIds` 为发起时的完整原顺序（并发保护），
+ * `siteIds` 为完整目标顺序；顺序过期返回 409（favorite_conflict）。
+ * 服务端返回更新后的 id 列表，调用方不直接写缓存，以失效重取的最新结果为准。
+ */
+export const reorderSiteFavorites = (expectedSiteIds: number[], siteIds: number[]) =>
+  request<SiteFavorites>('/api/site-favorites/order', {
+    method: 'PUT',
+    body: JSON.stringify({ expectedSiteIds, siteIds }),
+  })

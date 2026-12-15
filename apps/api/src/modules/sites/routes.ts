@@ -10,12 +10,14 @@ export function createSiteRoutes(db: Database, requireAuth: MiddlewareHandler) {
   routes.use('/api/sites/*', requireAuth)
   routes.use('/api/site-categories', requireAuth)
   routes.use('/api/site-favorites', requireAuth)
+  routes.use('/api/site-favorites/*', requireAuth)
   const service = createSiteService(db)
   const failure = createFailure<SiteServiceError>({
     invalid_input: 400,
     invalid_id: 400,
     not_found: 404,
     duplicate_name: 409,
+    favorite_conflict: 409,
   })
 
   // 站点列表：query 由服务层按共享契约校验，支持搜索、分类与启用筛选及分页。
@@ -63,6 +65,12 @@ export function createSiteRoutes(db: Database, requireAuth: MiddlewareHandler) {
   // 取消常用；重复取消同样成功，站点不存在返回 404。
   routes.delete('/api/sites/:id/favorite', async (c) => {
     const result = await service.removeFavorite(c.req.param('id'))
+    return result.ok ? c.json(result.value) : failure(result)
+  })
+
+  // 常用站点整批重排：目标是现有收藏集合的重排；预期原顺序过期返回 409。
+  routes.put('/api/site-favorites/order', async (c) => {
+    const result = await service.reorderFavorites(await c.req.json().catch(() => null))
     return result.ok ? c.json(result.value) : failure(result)
   })
 

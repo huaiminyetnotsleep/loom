@@ -221,6 +221,16 @@ describe('SiteTable', () => {
     expect(pending).not.toContain('disabled=""')
   })
 
+  it('gates the star while a reorder save is in flight without dropping focus', () => {
+    // 排序保存期间（含切换到表格视图后）：已收藏星标也进入不可操作态，
+    // aria-disabled + 拦截，不用 disabled 属性（保留键盘焦点）。
+    const markup = renderTable({ favoriteIds: new Set([site.id]), favoriteDisabled: true })
+
+    expect(markup).toContain('aria-label="取消常用 Home NAS"')
+    expect(markup).toContain('aria-disabled="true"')
+    expect(markup).not.toContain('disabled=""')
+  })
+
   it('passes the whole site to the favorite toggle handler', () => {
     const onToggleFavorite = vi.fn()
     const markup = renderToStaticMarkup(

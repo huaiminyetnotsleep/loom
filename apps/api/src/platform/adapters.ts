@@ -4,7 +4,7 @@ import type { Database, SqlValue } from '@loom/database/domains'
 /** D1 binding 的最小结构类型，避免引入 Cloudflare 专用类型包。 */
 export interface D1Statement {
   bind(...values: SqlValue[]): D1Statement
-  run(): Promise<{ meta?: { last_row_id?: number } }>
+  run(): Promise<{ meta?: { last_row_id?: number; changes?: number } }>
   all<T>(): Promise<{ results: T[] }>
 }
 
@@ -18,7 +18,7 @@ export function sqliteDatabase(sqlite: DatabaseSync): Database {
   return {
     async run(sql, parameters = []) {
       const result = sqlite.prepare(sql).run(...parameters)
-      return { lastRowId: Number(result.lastInsertRowid) }
+      return { lastRowId: Number(result.lastInsertRowid), changes: Number(result.changes) }
     },
     async all<T>(sql: string, parameters: SqlValue[] = []) {
       return sqlite.prepare(sql).all(...parameters) as T[]
@@ -34,7 +34,7 @@ export function d1Database(binding: D1Binding): Database {
         .prepare(sql)
         .bind(...parameters)
         .run()
-      return { lastRowId: meta?.last_row_id ?? null }
+      return { lastRowId: meta?.last_row_id ?? null, changes: meta?.changes ?? 0 }
     },
     async all<T>(sql: string, parameters: SqlValue[] = []) {
       return (

@@ -8,8 +8,8 @@ import { asciiLower, escapeLike, paginatedSelectSql, parseTags } from './sql.js'
 export type SqlValue = string | number | null
 
 export interface Database {
-  /** 执行写语句（INSERT/UPDATE/DELETE/DDL）。`lastRowId` 为自增主键回读。 */
-  run(sql: string, parameters?: SqlValue[]): Promise<{ lastRowId: number | null }>
+  /** 执行写语句（INSERT/UPDATE/DELETE/DDL）。`changes` 为受影响行数，`lastRowId` 为自增主键回读。 */
+  run(sql: string, parameters?: SqlValue[]): Promise<{ lastRowId: number | null; changes: number }>
   /** 执行查询并返回行数组；`T` 由调用方按 SELECT 列声明。 */
   all<T>(sql: string, parameters?: SqlValue[]): Promise<T[]>
 }

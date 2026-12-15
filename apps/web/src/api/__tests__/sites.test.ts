@@ -7,6 +7,7 @@ import {
   listSites,
   removeSite,
   removeSiteFavorite,
+  reorderSiteFavorites,
   siteFavoritesQueryKey,
   siteListQueryKey,
   sitesQueryKey,
@@ -152,5 +153,16 @@ describe('site favorites', () => {
     mocks.request.mockResolvedValue({ siteIds: [3] })
     await expect(removeSiteFavorite(1)).resolves.toEqual({ siteIds: [3] })
     expect(mocks.request).toHaveBeenCalledWith('/api/sites/1/favorite', { method: 'DELETE' })
+  })
+
+  it('puts the full target order with the expected order to /api/site-favorites/order', async () => {
+    mocks.request.mockResolvedValue({ siteIds: [3, 1, 2] })
+    await expect(reorderSiteFavorites([1, 2, 3], [3, 1, 2])).resolves.toEqual({
+      siteIds: [3, 1, 2],
+    })
+    expect(mocks.request).toHaveBeenCalledWith('/api/site-favorites/order', {
+      method: 'PUT',
+      body: JSON.stringify({ expectedSiteIds: [1, 2, 3], siteIds: [3, 1, 2] }),
+    })
   })
 })

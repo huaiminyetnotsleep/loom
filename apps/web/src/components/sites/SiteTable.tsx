@@ -31,6 +31,8 @@ export interface SiteTableProps {
   favoriteIds?: ReadonlySet<number>
   /** 收藏请求进行中的站点 id；同站点与卡片视图共享进行中状态。 */
   favoritingIds: ReadonlySet<number>
+  /** 页面级互斥期间（如排序保存）星标整体不可操作；保留焦点，仅拦截点击。 */
+  favoriteDisabled?: boolean
   onToggleFavorite: (site: SiteRow) => void
   onEdit: (site: SiteRow) => void
   onDelete: (site: SiteRow) => void
@@ -47,6 +49,7 @@ export function SiteTable({
   togglingIds,
   favoriteIds,
   favoritingIds,
+  favoriteDisabled,
   onToggleFavorite,
   onEdit,
   onDelete,
@@ -138,6 +141,7 @@ export function SiteTable({
                               site={site}
                               favorite={favorite}
                               pending={favoritingIds.has(site.id)}
+                              disabled={favoriteDisabled}
                               size="icon-sm"
                               className={cn(
                                 'text-muted-foreground hover:text-foreground',

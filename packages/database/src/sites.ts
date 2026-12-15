@@ -130,6 +130,24 @@ export function sites(db: Database) {
     async removeFavorite(id: number) {
       await db.run('UPDATE sites SET favorite_position = NULL WHERE id = ?', [id])
     },
+    /**
+     * 常用站点整批重排：目标顺序与预期原顺序各绑定为一个 JSON 数组参数（json_each
+     * 展开，绑定参数不随条数增长），并以「当前顺序仍等于预期原顺序」作为写入门槛。
+     * 校验读到的顺序与实际写入之间可能并发变化，把门槛放进同一条 UPDATE 后整批写入
+     * 在 SQLite 与 D1 都是原子的：预期顺序过期时门槛不成立，一行都不写。
+     * 返回受影响行数——等于常用数量说明写入成功，0 说明预期顺序已过期。
+     */
+    async reorderFavorites(expectedJson: string, orderedJson: string): Promise<number> {
+      const { changes } = await db.run(
+        `UPDATE sites
+         SET favorite_position = (SELECT ord.key + 1 FROM json_each(?) AS ord WHERE ord.value = sites.id)
+         WHERE favorite_position IS NOT NULL
+           AND (SELECT COALESCE(json_group_array(id), '[]') FROM
+                (SELECT id FROM sites WHERE favorite_position IS NOT NULL ORDER BY favorite_position, id)) = ?`,
+        [orderedJson, expectedJson],
+      )
+      return changes
+    },
     /** 整行更新（含启用开关）；调用方负责先合并补全。 */
     async update(
       id: number,

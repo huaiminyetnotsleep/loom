@@ -3,8 +3,11 @@ import type { SiteRow } from '@/api'
 import { cn } from '@/lib/utils'
 import { buildSiteGroups } from './site-groups'
 import { SECTION_SCROLL_MARGIN_CLASS } from './category-scroll'
+import { SITE_CARD_GRID_CLASS } from './SiteCard'
 import { SiteCard } from './SiteCard'
 import { SiteEmptyState } from './SiteEmptyState'
+import { SiteFavoriteSortableGrid } from './SiteFavoritesSortable'
+import type { FavoriteSortState } from './site-favorite-order'
 import {
   scrollSectionIntoView,
   useCategoryNavAutoScroll,
@@ -15,10 +18,18 @@ import {
 export interface SiteCategoryGroupsProps {
   /** 当前筛选命中的全部站点（卡片视图整表加载的结果）。 */
   sites: SiteRow[]
-  /** 常用站点 id（按加入顺序）；undefined 表示收藏数据未就绪，星标不可操作。 */
+  /** 常用站点 id（按服务端顺序）；undefined 表示收藏数据未就绪，星标不可操作。 */
   favoriteIds?: readonly number[]
+  /** 常用分组展示顺序（保存期间的乐观顺序）；缺省用 favoriteIds 本身。 */
+  favoriteDisplayIds?: readonly number[]
+  /** 常用分组排序资格；提供后常用分组改用可排序网格渲染。 */
+  favoriteSort?: FavoriteSortState
+  /** 拖动确认后提交新顺序；`expectedIds` 为提交时的完整展示顺序。 */
+  onReorderFavorites?: (nextIds: number[], expectedIds: number[]) => void
   /** 收藏请求进行中的站点 id；同站点两处星标共享进行中状态。 */
   favoritingIds?: ReadonlySet<number>
+  /** 页面级互斥期间（如排序保存）星标整体不可操作；保留焦点，仅拦截点击。 */
+  favoriteDisabled?: boolean
   onToggleFavorite?: (site: SiteRow) => void
   /** 有筛选条件但无结果时为 true，空状态文案随之变化。 */
   filtered?: boolean
@@ -34,9 +45,6 @@ interface CategoryNavItem {
   count: number
 }
 
-// 卡片网格：桌面横纵间距 16px，手机 12px；最小列 16rem 保证约 900px 卡片区仍为三列。
-const GROUP_GRID_CLASS =
-  'grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] items-start gap-3 lg:gap-4'
 const NAV_COUNT_CLASS = 'shrink-0 text-xs tabular-nums text-muted-foreground'
 
 interface NavButtonProps {
@@ -73,21 +81,28 @@ function CategoryNavButton({ item, active, variant, onSelect }: NavButtonProps) 
 
 /**
  * 站点卡片视图的分组展示：全部命中站点按分类分组，「未分类」兜底空分类；
- * 命中收藏非空时最前方插入「常用站点」分组（按加入顺序，卡片只保留主体与取消常用星标）。
- * 有多个分组时提供分类导航——桌面在左侧纵向吸附，窄屏在顶部横向滚动；
- * 点击导航只在页面内定位分组，高亮随实际滚动位置同步。
+ * 命中收藏非空时最前方插入「常用站点」分组（按收藏顺序展示，可拖拽排序时
+ * 用可排序网格渲染）。有多个分组时提供分类导航——桌面在左侧纵向吸附，
+ * 窄屏在顶部横向滚动；点击导航只在页面内定位分组，高亮随实际滚动位置同步。
  */
 export function SiteCategoryGroups({
   sites,
   favoriteIds,
+  favoriteDisplayIds,
+  favoriteSort,
+  onReorderFavorites,
   favoritingIds,
+  favoriteDisabled,
   onToggleFavorite,
   filtered = false,
   onClearFilters,
   onEdit,
   onDelete,
 }: SiteCategoryGroupsProps) {
-  const groups = useMemo(() => buildSiteGroups(sites, favoriteIds ?? []), [sites, favoriteIds])
+  const groups = useMemo(
+    () => buildSiteGroups(sites, favoriteDisplayIds ?? favoriteIds ?? []),
+    [sites, favoriteDisplayIds, favoriteIds],
+  )
   const favoriteSet = useMemo(() => new Set(favoriteIds ?? []), [favoriteIds])
   const groupIds = useMemo(() => groups.map((group) => group.id), [groups])
   const activeId = useCategoryScrollSpy(groupIds)
@@ -175,24 +190,47 @@ export function SiteCategoryGroups({
                 {group.sites.length}
               </span>
             </div>
-            <ul className={GROUP_GRID_CLASS}>
-              {group.sites.map((site) => (
-                <li key={site.id} className="min-w-0">
-                  <SiteCard
-                    site={site}
-                    onEdit={onEdit}
-                    onDelete={onDelete}
-                    // 常用分组卡片只保留主体与取消常用星标；普通分类组保留该站点及全部操作。
-                    favoriteOnly={group.favorite}
-                    // 收藏数据未就绪（favoriteIds 为 undefined）时传 undefined：星标进入
-                    // 不可操作的未知态，不把未知当作全未收藏；常用分组成员必然命中，恒为 true。
-                    favorite={favoriteIds === undefined ? undefined : favoriteSet.has(site.id)}
-                    favoritePending={favoritingIds?.has(site.id)}
-                    onToggleFavorite={onToggleFavorite}
-                  />
-                </li>
-              ))}
-            </ul>
+            {/* 常用分组的排序提示：可排序时给一句操作指引，被筛选隐藏时给禁用原因；
+                保存中的提示交给 toast 与禁用的手柄，不在此闪烁文字。 */}
+            {group.favorite &&
+              favoriteSort &&
+              (favoriteSort.status === 'ready' || favoriteSort.status === 'hidden') && (
+                <p className="-mt-2.5 mb-3 text-xs text-muted-foreground">
+                  {favoriteSort.status === 'ready'
+                    ? '拖动左侧手柄，或用键盘调整常用站点顺序。'
+                    : favoriteSort.reason}
+                </p>
+              )}
+            {group.favorite && favoriteSort && onReorderFavorites ? (
+              <SiteFavoriteSortableGrid
+                sites={group.sites}
+                sortState={favoriteSort}
+                onReorder={onReorderFavorites}
+                onToggleFavorite={onToggleFavorite}
+                favoritingIds={favoritingIds}
+                favoriteDisabled={favoriteDisabled}
+              />
+            ) : (
+              <ul className={SITE_CARD_GRID_CLASS}>
+                {group.sites.map((site) => (
+                  <li key={site.id} className="min-w-0">
+                    <SiteCard
+                      site={site}
+                      onEdit={onEdit}
+                      onDelete={onDelete}
+                      // 常用分组卡片只保留主体与取消常用星标；普通分类组保留该站点及全部操作。
+                      favoriteOnly={group.favorite}
+                      // 收藏数据未就绪（favoriteIds 为 undefined）时传 undefined：星标进入
+                      // 不可操作的未知态，不把未知当作全未收藏；常用分组成员必然命中，恒为 true。
+                      favorite={favoriteIds === undefined ? undefined : favoriteSet.has(site.id)}
+                      favoritePending={favoritingIds?.has(site.id)}
+                      favoriteDisabled={favoriteDisabled}
+                      onToggleFavorite={onToggleFavorite}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         ))}
       </div>

@@ -2,14 +2,19 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { SiteRow } from '@/api'
 import { sitesQueryKey, updateSite } from '@/api'
+import { ApiError } from '@/api/client'
 import { SiteCategoryGroups } from '@/components/sites/SiteCategoryGroups'
 import { SiteDeleteDialog } from '@/components/sites/SiteDeleteDialog'
 import { SiteFormDialog } from '@/components/sites/SiteFormDialog'
 import { SiteTable } from '@/components/sites/SiteTable'
 import { SiteToolbar } from '@/components/sites/SiteToolbar'
-import { describeSiteError } from '@/components/sites/site-errors'
+import { describeFavoriteOrderError, describeSiteError } from '@/components/sites/site-errors'
 import { shouldRestoreFavoriteStarFocus } from '@/components/sites/site-focus'
 import {
+  notifyFavoriteOrderConflicted,
+  notifyFavoriteOrderFailed,
+  notifyFavoriteOrderRefreshFailed,
+  notifyFavoriteOrderSaved,
   notifySiteFavoriteFailed,
   notifySiteFavorited,
   notifySiteToggled,
@@ -22,6 +27,13 @@ import {
   hasActiveFilters,
   toSiteListFilters,
 } from '@/components/sites/site-list-query'
+import {
+  resolveFavoriteDisplayIds,
+  resolveFavoriteSortState,
+  type FavoriteSortState,
+} from '@/components/sites/site-favorite-order'
+import { saveFavoriteOrder } from '@/components/sites/site-favorite-order-sync'
+import { pickFavoriteSites } from '@/components/sites/site-groups'
 import { useSiteAllSites } from '@/components/sites/use-site-all'
 import { useSiteFavorites } from '@/components/sites/use-site-favorites'
 import { useSiteList } from '@/components/sites/use-site-list'
@@ -270,10 +282,98 @@ export default function SitesPage() {
 
   const handleToggleFavorite = (site: SiteRow) => {
     if (favoriting.idsRef.current.has(site.id)) return
+    // 排序保存期间星标整体不可操作（渲染层已 aria-disabled，这里兜底拦截）。
+    if (orderSaving) return
     favoriting.acquire(site.id)
     const activeElement = document.activeElement
     favoriteStarRef.current = activeElement ? { siteId: site.id, element: activeElement } : null
     favoriteMutation.mutate({ site, favorite: !favoriteIdsSet.has(site.id) })
+  }
+
+  // ---- 常用站点拖拽排序：乐观顺序 + 服务端校验 ----
+  // 拖动确认后先按新顺序渲染（pendingOrder）。锁与展示分开演进：
+  // - 写请求被拒绝（含 409）：onWriteRejected 在收到 PUT 错误时立即撤下预览并
+  //   提示一次（不等校准），展示回落到缓存里最近可信的服务端顺序；校准 GET 由
+  //   saveFavoriteOrder 继续等待，mutation 结算前 isPending 保持，锁不会提前释放。
+  // - 写成功但校准重取失败：查询保持真实错误态（页面错误行提供只读 GET 重试），
+  //   refreshFailedOrder 按刚保存的顺序临时展示；重试或后台重取一旦成功，查询
+  //   回到成功态，临时顺序随即撤下，期间不允许基于不确定顺序发起新写请求。
+  const [pendingOrder, setPendingOrder] = useState<number[] | null>(null)
+  const [refreshFailedOrder, setRefreshFailedOrder] = useState<number[] | null>(null)
+
+  // 当前筛选下可见的常用站点数：少于完整集合说明有常用站点被隐藏，禁止排序。
+  const displayedFavoriteCount = useMemo(
+    () => pickFavoriteSites(cardSites, favoriteSiteIds ?? []).length,
+    [cardSites, favoriteSiteIds],
+  )
+
+  const reorderMutation = useMutation({
+    mutationFn: ({ expected, next }: { expected: number[]; next: number[] }) =>
+      saveFavoriteOrder(queryClient, expected, next, {
+        // 写请求被拒绝：此刻立即撤下未保存预览并给出对应提示（只提示一次），
+        // 校准在后台继续；mutation 在 saveFavoriteOrder 内等待校准完成才结算，
+        // 锁保持到校准结束。
+        onWriteRejected: (error) => {
+          setPendingOrder(null)
+          if (error instanceof ApiError && error.code === 'favorite_conflict') {
+            notifyFavoriteOrderConflicted()
+          } else {
+            notifyFavoriteOrderFailed(describeFavoriteOrderError(error))
+          }
+        },
+      }),
+    onSuccess: (result) => {
+      // saveFavoriteOrder 返回前已完成失效重取；撤下预览即回到服务端最新顺序。
+      setPendingOrder(null)
+      if (result.outcome === 'refresh-failed') {
+        // 已保存但刷新失败：查询保持错误态（错误行提供只读 GET 重试），界面暂按
+        // 刚保存的顺序展示，不把写请求快照写进缓存——那会把错误态翻回成功态、
+        // 吞掉重试入口；查询回到成功态时由下方 effect 自动撤下临时顺序。
+        setRefreshFailedOrder(result.savedOrder)
+        notifyFavoriteOrderRefreshFailed()
+      } else {
+        notifyFavoriteOrderSaved()
+      }
+    },
+  })
+
+  // 刷新失败期间的临时顺序只保留到查询恢复成功为止：只读重试或后台重取一旦
+  // 成功，服务端数据就位，撤下临时顺序，错误行随 isError 翻转一起消失。
+  const favoritesReady = favoritesQuery.isSuccess
+  useEffect(() => {
+    if (refreshFailedOrder !== null && favoritesReady) setRefreshFailedOrder(null)
+  }, [refreshFailedOrder, favoritesReady])
+
+  // 排序保存全流程（提交 → 校准 → 必要时等待只读重试刷新）完成前，手柄与星标
+  // 整体不可操作：展示顺序还不确定（预览、校准中或仅临时展示）时不得再次写入。
+  const orderSaving =
+    pendingOrder !== null || reorderMutation.isPending || refreshFailedOrder !== null
+
+  const favoriteSortState = useMemo<FavoriteSortState | undefined>(() => {
+    if (!favoriteSiteIds) return undefined
+    return resolveFavoriteSortState({
+      favoriteIds: favoriteSiteIds,
+      displayedCount: displayedFavoriteCount,
+      saving: orderSaving,
+      toggling: favoriting.ids.size > 0,
+    })
+  }, [favoriteSiteIds, orderSaving, displayedFavoriteCount, favoriting.ids])
+
+  // 展示顺序只在集合未变时采用乐观预览或刷新失败的临时顺序；集合有增删（并发
+  // 切换、其他端同步）时退回最新服务端集合与顺序，避免丢新增项、保留已取消的
+  // 实心星或诱发误收藏。刷新失败的临时顺序优先于不会并存的保存预览。
+  const favoriteDisplayIds = useMemo(
+    () => resolveFavoriteDisplayIds(refreshFailedOrder ?? pendingOrder, favoriteSiteIds),
+    [refreshFailedOrder, pendingOrder, favoriteSiteIds],
+  )
+
+  const handleReorderFavorites = (nextIds: number[], expectedIds: number[]) => {
+    // 有星标切换未完成或排序流程未结束（保存、校准、刷新失败重试期）时不开起新
+    // 的保存：展示集合或顺序还不可信。正常路径下手柄已禁用，这里兜底拦截同步
+    // 触发的提交。
+    if (orderSaving || favoriting.idsRef.current.size > 0) return
+    setPendingOrder(nextIds)
+    reorderMutation.mutate({ expected: expectedIds, next: nextIds })
   }
 
   return (
@@ -308,9 +408,13 @@ export default function SitesPage() {
       <p role="status" aria-live="polite" className="sr-only">
         {totalAnnouncement}
       </p>
-      {/* 收藏数据失败不阻塞列表，但星标进入不可操作的未知态；给出可重试的错误行。 */}
+      {/* 收藏数据失败不阻塞列表，但星标进入不可操作的未知态；给出可重试的错误行。
+          刷新失败期（顺序已保存）与加载失败共用同一只读 GET 重试入口，文案区分。 */}
       {favoritesQuery.isError &&
-        listErrorRow('常用站点加载失败。', () => void favoritesQuery.refetch())}
+        listErrorRow(
+          refreshFailedOrder !== null ? '常用站点顺序已保存，但刷新失败。' : '常用站点加载失败。',
+          () => void favoritesQuery.refetch(),
+        )}
       {view === 'card' ? (
         cardQuery.isError ? (
           listErrorRow('站点列表加载失败。', () => void cardQuery.refetch())
@@ -321,7 +425,11 @@ export default function SitesPage() {
             <SiteCategoryGroups
               sites={cardSites}
               favoriteIds={favoriteSiteIds}
+              favoriteDisplayIds={favoriteDisplayIds}
+              favoriteSort={favoriteSortState}
+              onReorderFavorites={handleReorderFavorites}
               favoritingIds={favoriting.ids}
+              favoriteDisabled={orderSaving}
               onToggleFavorite={handleToggleFavorite}
               filtered={filtered}
               onClearFilters={clearFilters}
@@ -345,6 +453,7 @@ export default function SitesPage() {
             // 收藏数据未就绪时传 undefined：星标进入不可操作的未知态。
             favoriteIds={favoriteSiteIds === undefined ? undefined : favoriteIdsSet}
             favoritingIds={favoriting.ids}
+            favoriteDisabled={orderSaving}
             onToggleFavorite={handleToggleFavorite}
             onEdit={openEdit}
             onDelete={openDelete}

@@ -485,6 +485,47 @@ describe('SitesPage favorites', () => {
   })
 })
 
+describe('SitesPage favorite reordering', () => {
+  it('renders drag handles and the ordering hint when every favorite is displayed', () => {
+    mocks.favorites.data = { siteIds: [2, 1] }
+    const markup = renderPage()
+
+    expect(markup).toContain('aria-label="拖动调整「site-2.example」的顺序"')
+    expect(markup).toContain('aria-label="拖动调整「site-1.example」的顺序"')
+    expect(markup).toContain('拖动左侧手柄，或用键盘调整常用站点顺序。')
+    // 常用分组的展示顺序仍按收藏顺序（site-2 在前）。
+    const favoritesSection = markup.slice(
+      markup.indexOf('<section id="site-favorites"'),
+      markup.indexOf('<section id="site-category-工具"'),
+    )
+    expect(favoritesSection.indexOf('site-2.example')).toBeLessThan(
+      favoritesSection.indexOf('site-1.example'),
+    )
+  })
+
+  it('disables reordering with a concise reason when filters hide favorites', () => {
+    mocks.favorites.data = { siteIds: [1, 2, 3] }
+    // 卡片整表结果只剩 site-1：搜索/分类/启用筛选隐藏了常用站点 2、3。
+    mocks.card.data = { sites: [listRow(1)], total: 1, page: 1, pageSize: 100 }
+    const markup = renderPage()
+
+    expect(markup).toContain('部分常用站点被当前筛选隐藏，暂时无法调整顺序。')
+    // 手柄保留但禁用，不出现可排序的操作指引。
+    expect(markup).toContain('aria-label="拖动调整「site-1.example」的顺序"')
+    expect(markup).toContain('aria-disabled="true"')
+    expect(markup).not.toContain('拖动左侧手柄，或用键盘调整常用站点顺序。')
+  })
+
+  it('keeps a single favorite free of handles and hints', () => {
+    mocks.favorites.data = { siteIds: [2] }
+    const markup = renderPage()
+
+    expect(markup).toContain('<section id="site-favorites"')
+    expect(markup).not.toContain('拖动调整')
+    expect(markup).not.toContain('拖动左侧手柄，或用键盘调整常用站点顺序。')
+  })
+})
+
 describe('SitesPage table view', () => {
   it('keeps server pagination and table wiring when the desktop preference is table', () => {
     mocks.desktopLayout = true

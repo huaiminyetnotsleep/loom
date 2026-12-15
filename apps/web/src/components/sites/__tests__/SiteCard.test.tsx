@@ -235,4 +235,22 @@ describe('SiteCard', () => {
     mocks.buttons['加入常用 Home NAS']?.()
     expect(handlers.onToggleFavorite).toHaveBeenCalledWith(site)
   })
+
+  it('intercepts star clicks while a reorder save is in flight and keeps focus', () => {
+    // 排序保存期间：已收藏星标也进入不可操作态（aria-disabled + 拦截），
+    // 不用 disabled 属性（保留键盘焦点）。
+    const markup = renderCard(site, { favorite: true, favoriteDisabled: true })
+    expect(markup).toContain('aria-label="取消常用 Home NAS"')
+    expect(markup).toContain('aria-disabled="true"')
+    expect(markup).not.toContain('disabled=""')
+
+    renderCard(site, {
+      favorite: true,
+      favoriteDisabled: true,
+      onToggleFavorite: handlers.onToggleFavorite,
+    })
+    handlers.onToggleFavorite.mockClear()
+    mocks.buttons['取消常用 Home NAS']?.()
+    expect(handlers.onToggleFavorite).not.toHaveBeenCalled()
+  })
 })

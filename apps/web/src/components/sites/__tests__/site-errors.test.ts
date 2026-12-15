@@ -1,6 +1,6 @@
 import { ApiError } from '@/api/client'
 import { describe, expect, it } from 'vitest'
-import { describeSiteError } from '../site-errors'
+import { describeFavoriteOrderError, describeSiteError } from '../site-errors'
 
 describe('describeSiteError', () => {
   it('uses site-specific wording for duplicate_name', () => {
@@ -27,5 +27,25 @@ describe('describeSiteError', () => {
 
   it('reports a network error without an ApiError', () => {
     expect(describeSiteError(new TypeError('fetch failed'), '保存失败')).toBe('网络错误，请重试')
+  })
+})
+
+describe('describeFavoriteOrderError', () => {
+  it('does not reuse the name/url form wording for invalid_input', () => {
+    const reason = describeFavoriteOrderError(new ApiError(400, 'invalid_input'))
+    expect(reason).not.toContain('名称')
+    expect(reason).not.toContain('网站地址')
+    expect(reason).toContain('排序')
+  })
+
+  it('falls back to the shared wording for other known error codes', () => {
+    expect(describeFavoriteOrderError(new ApiError(401, 'invalid_credentials'))).toBe('密码错误')
+    expect(describeFavoriteOrderError(new ApiError(404, 'not_found'))).toBe(
+      '保存常用站点顺序失败（not_found）',
+    )
+  })
+
+  it('reports a network error like the shared helper', () => {
+    expect(describeFavoriteOrderError(new TypeError('fetch failed'))).toBe('网络错误，请重试')
   })
 })

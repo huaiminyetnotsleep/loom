@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  notifyFavoriteOrderRefreshFailed,
   notifySiteCreated,
   notifySiteDeleted,
   notifySiteToggled,
@@ -51,5 +52,18 @@ describe('site toast messages', () => {
 
     notifySiteDeleted('Cloudflare')
     expect(mocks.success).toHaveBeenCalledWith('已删除「Cloudflare」', { duration: 4000 })
+  })
+
+  it('reports a saved-but-refresh-failed order as a warning, not a success', () => {
+    // 写成功但刷新失败：既不能伪装成功，也不能当作保存失败诱导重复写。
+    notifyFavoriteOrderRefreshFailed()
+    expect(mocks.success).not.toHaveBeenCalled()
+    expect(mocks.error).toHaveBeenCalledWith(
+      '顺序已保存，但刷新失败',
+      expect.objectContaining({
+        description: expect.stringContaining('重试'),
+        duration: 6000,
+      }),
+    )
   })
 })

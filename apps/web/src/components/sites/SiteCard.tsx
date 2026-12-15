@@ -1,5 +1,6 @@
 import { Pencil, Trash2 } from 'lucide-react'
 import { isHttpUrl } from '@loom/contracts/sites'
+import type { ReactNode } from 'react'
 import type { SiteRow } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -9,16 +10,27 @@ import { SiteFavoriteStar } from './SiteFavoriteStar'
 
 export interface SiteCardProps {
   site: SiteRow
-  onEdit: (site: SiteRow) => void
-  onDelete: (site: SiteRow) => void
+  /** 编辑回调；仅普通卡片（非 favoriteOnly）需要，常用分组卡片不渲染这些入口。 */
+  onEdit?: (site: SiteRow) => void
+  /** 删除回调；仅普通卡片（非 favoriteOnly）需要，常用分组卡片不渲染这些入口。 */
+  onDelete?: (site: SiteRow) => void
   /** 常用分组卡片：只保留主体与取消常用星标，不再提供编辑/删除入口。 */
   favoriteOnly?: boolean
   /** 收藏状态：true 已收藏、false 未收藏、undefined 未知（收藏数据未就绪，星标不可操作）。 */
   favorite?: boolean
   /** 该站点的收藏请求进行中；与同站点其他星标共享。 */
   favoritePending?: boolean
+  /** 页面级互斥期间（如排序保存）星标整体不可操作；保留焦点，仅拦截点击。 */
+  favoriteDisabled?: boolean
   onToggleFavorite?: (site: SiteRow) => void
+  /** 渲染在主体最左侧的插槽（如常用卡片的拖拽手柄）；不影响其余结构与 72px 高度。 */
+  leadingSlot?: ReactNode
 }
+
+// 卡片网格（分组列表共用）：桌面横纵间距 16px，手机 12px；最小列 16rem 保证约
+// 900px 卡片区仍为三列。拖拽排序的常用分组与普通分类分组使用同一布局。
+export const SITE_CARD_GRID_CLASS =
+  'grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] items-start gap-3 lg:gap-4'
 
 // 单卡布局总高 72px：上下内边距 16px×2 + 图标 40px = 72px；ring-1 只是视觉边，不参与布局。
 // Card 自带的 py-(--card-spacing) 已由 py-0 覆盖，避免内边距叠加。
@@ -29,7 +41,8 @@ const CARD_LINK_CLASS = cn(
 )
 // 操作按钮始终占位，显隐只改透明度与指针事件，避免布局跳动与隐藏区误点；
 // 无悬停设备默认直接可见，键盘 Tab 进入时由 focus-within 显示。
-const HOVER_REVEAL_CLASS = cn(
+// 导出给拖拽手柄等同样遵循该约定的站点卡片控件复用。
+export const HOVER_REVEAL_CLASS = cn(
   'group-hover:pointer-events-auto group-hover:opacity-100',
   'group-focus-within:pointer-events-auto group-focus-within:opacity-100',
   '[@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0',
@@ -50,7 +63,9 @@ export function SiteCard({
   favoriteOnly = false,
   favorite,
   favoritePending,
+  favoriteDisabled,
   onToggleFavorite,
+  leadingSlot,
 }: SiteCardProps) {
   // 常用分组卡片（favoriteOnly）的星标固定为已收藏；普通卡片跟随收藏数据（未知为 undefined）。
   const favoriteState = favoriteOnly ? true : favorite
@@ -77,8 +92,12 @@ export function SiteCard({
   )
 
   return (
-    <Card className="group ring-border/60 min-w-0 gap-0 rounded-xl py-0 shadow-xs transition-colors duration-200 hover:bg-accent/40 hover:ring-foreground/20 focus-within:ring-foreground/20">
+    <Card
+      data-site-card
+      className="group ring-border/60 min-w-0 gap-0 rounded-xl py-0 shadow-xs transition-colors duration-200 hover:bg-accent/40 hover:ring-foreground/20 focus-within:ring-foreground/20"
+    >
       <div className="flex min-w-0 items-center">
+        {leadingSlot}
         {hasUrl ? (
           <a href={site.url} target="_blank" rel="noopener noreferrer" className={CARD_LINK_CLASS}>
             {body}
@@ -91,6 +110,7 @@ export function SiteCard({
             site={site}
             favorite={favoriteState}
             pending={favoritePending}
+            disabled={favoriteDisabled}
             size="icon"
             className={cn(
               CARD_ACTION_BUTTON_CLASS,
@@ -109,7 +129,7 @@ export function SiteCard({
                 size="icon"
                 className={CARD_ACTION_BUTTON_CLASS}
                 aria-label={`编辑 ${site.name}`}
-                onClick={() => onEdit(site)}
+                onClick={() => onEdit?.(site)}
               >
                 <Pencil aria-hidden="true" />
               </Button>
@@ -122,7 +142,7 @@ export function SiteCard({
                   'hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/20',
                 )}
                 aria-label={`删除 ${site.name}`}
-                onClick={() => onDelete(site)}
+                onClick={() => onDelete?.(site)}
               >
                 <Trash2 aria-hidden="true" />
               </Button>

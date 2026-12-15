@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SiteRow } from '@/api'
+import type { FavoriteSortState } from '../site-favorite-order'
 import { SiteCategoryGroups } from '../SiteCategoryGroups'
 
 const mocks = vi.hoisted(() => ({
@@ -43,6 +44,7 @@ const handlers = {
   onEdit: vi.fn(),
   onDelete: vi.fn(),
   onToggleFavorite: vi.fn(),
+  onReorderFavorites: vi.fn(),
 }
 
 function renderGroups(
@@ -51,7 +53,9 @@ function renderGroups(
     filtered?: boolean
     onClearFilters?: () => void
     favoriteIds?: readonly number[]
+    favoriteSort?: FavoriteSortState
     favoritingIds?: ReadonlySet<number>
+    favoriteDisabled?: boolean
   } = {},
 ) {
   mocks.buttons = {}
@@ -61,6 +65,7 @@ function renderGroups(
       onEdit={handlers.onEdit}
       onDelete={handlers.onDelete}
       onToggleFavorite={handlers.onToggleFavorite}
+      onReorderFavorites={handlers.onReorderFavorites}
       {...overrides}
     />,
   )
@@ -283,10 +288,82 @@ describe('SiteCategoryGroups favorites', () => {
     expect(handlers.onToggleFavorite).not.toHaveBeenCalled()
   })
 
+  it('gates stars in every section while a reorder save is in flight', () => {
+    const markup = renderGroups(
+      [
+        site({ id: 1, name: 'alpha', category: '工具' }),
+        site({ id: 2, name: 'beta' }),
+        site({ id: 3, name: 'gamma' }),
+      ],
+      { favoriteIds: [1, 2], favoriteDisabled: true },
+    )
+
+    // 常用区与普通分组的星标同时进入不可操作态：aria-disabled + 点击拦截，
+    // 且不用 disabled 属性（保留键盘焦点）。可排序网格（提供 favoriteSort）与
+    // 普通渲染（未提供）两条路径都覆盖。
+    const gated = renderGroups(
+      [site({ id: 1, name: 'alpha', category: '工具' }), site({ id: 2, name: 'beta' })],
+      { favoriteIds: [1, 2], favoriteSort: { status: 'ready' }, favoriteDisabled: true },
+    )
+    for (const m of [markup, gated]) {
+      expect(m).toContain('aria-disabled="true"')
+      expect(m).not.toContain('disabled=""')
+      expect(m).toContain('aria-label="取消常用 alpha"')
+    }
+    // 未收藏站点（普通分组）的加入常用星标同样被禁用。
+    expect(markup).toContain('aria-label="加入常用 gamma"')
+
+    // 拦截在星标控件内部完成：点击不转发给页面（buttons 记录的是最后渲染的普通分组星标，
+    // 可排序网格与它共用同一 SiteFavoriteStar 拦截逻辑）。
+    handlers.onToggleFavorite.mockClear()
+    mocks.buttons['取消常用 alpha']?.()
+    expect(handlers.onToggleFavorite).not.toHaveBeenCalled()
+  })
+
   it('wires an idle star click to the page-level toggle handler', () => {
     renderGroups([site({ id: 1, name: 'alpha', category: '工具' })], { favoriteIds: [] })
 
     mocks.buttons['加入常用 alpha']?.()
     expect(handlers.onToggleFavorite).toHaveBeenCalled()
+  })
+
+  it('renders drag handles with the ordering hint when favorites are sortable', () => {
+    const markup = renderGroups([site({ id: 1, name: 'alpha' }), site({ id: 2, name: 'beta' })], {
+      favoriteIds: [1, 2],
+      favoriteSort: { status: 'ready' },
+    })
+
+    expect(markup).toContain('aria-label="拖动调整「alpha」的顺序"')
+    expect(markup).toContain('aria-label="拖动调整「beta」的顺序"')
+    expect(markup).toContain('aria-roledescription="可排序卡片"')
+    expect(markup).toContain('拖动左侧手柄，或用键盘调整常用站点顺序。')
+  })
+
+  it('keeps handles mounted but disabled with the hidden-favorites reason when filters hide favorites', () => {
+    const reason = '部分常用站点被当前筛选隐藏，暂时无法调整顺序。'
+    const markup = renderGroups([site({ id: 1, name: 'alpha' }), site({ id: 2, name: 'beta' })], {
+      favoriteIds: [1, 2],
+      favoriteSort: { status: 'hidden', reason },
+    })
+
+    expect(markup).toContain(reason)
+    // 禁用手柄保留在原位（aria-disabled + 拦截），不隐藏、不移除。
+    expect(markup).toContain('aria-label="拖动调整「alpha」的顺序"')
+    expect(markup).toContain('aria-disabled="true"')
+    expect(markup).not.toContain('拖动左侧手柄，或用键盘调整常用站点顺序。')
+  })
+
+  it('keeps single-favorite groups and unconfigured callers free of drag handles', () => {
+    const single = renderGroups([site({ id: 1, name: 'alpha' })], {
+      favoriteIds: [1],
+      favoriteSort: { status: 'single' },
+    })
+    expect(single).not.toContain('拖动调整')
+
+    const legacy = renderGroups([site({ id: 1, name: 'alpha' }), site({ id: 2, name: 'beta' })], {
+      favoriteIds: [1, 2],
+    })
+    expect(legacy).not.toContain('拖动调整')
+    expect(legacy).toContain('aria-label="取消常用 alpha"')
   })
 })

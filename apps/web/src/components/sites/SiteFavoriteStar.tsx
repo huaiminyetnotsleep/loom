@@ -9,6 +9,8 @@ export interface SiteFavoriteStarProps {
   favorite?: boolean
   /** 该站点的收藏请求进行中；与同站点其他星标共享。 */
   pending?: boolean
+  /** 页面级互斥期间（如排序保存）的额外不可操作标记；与 pending 一样只拦截点击，不丢焦点。 */
+  disabled?: boolean
   /** 按钮尺寸：卡片用 icon，表格行用 icon-sm。 */
   size: 'icon' | 'icon-sm'
   /** 按钮外观类：显隐约定（卡片悬停显现、已收藏常显）与配色由调用方补充。 */
@@ -18,17 +20,19 @@ export interface SiteFavoriteStarProps {
 
 /**
  * 星标按钮（卡片与表格共用）：收藏状态由 aria-label 表达（加入常用/取消常用），
- * 未知或进行中时不可操作且降透明度；未知不当作未收藏。
+ * 未知、进行中或被页面级互斥禁用时不可操作且降透明度；未知不当作未收藏。
+ * 不可操作一律用 aria-disabled + 点击拦截，不用 disabled 属性（会把焦点甩到 body）。
  */
 export function SiteFavoriteStar({
   site,
   favorite,
   pending,
+  disabled,
   size,
   className,
   onToggleFavorite,
 }: SiteFavoriteStarProps) {
-  const usable = favorite !== undefined && !pending
+  const usable = favorite !== undefined && !pending && !disabled
   return (
     <Button
       type="button"
