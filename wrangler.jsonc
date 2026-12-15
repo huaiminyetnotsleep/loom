@@ -7,6 +7,9 @@
   "keep_vars": true,
   "main": "apps/api/src/worker.ts",
   "compatibility_date": "2025-04-01",
+  // Workers Builds 对非生产分支执行 `npx wrangler preview`，preview 要求配置里
+  // 显式声明 previews 块（可为空；资源、兼容性等设置仍留在顶层，部署不受影响）。
+  "previews": {},
   // 迁移 SQL 以文本模块打进 Worker 包，由 Worker 首次访问时自动执行，
   // 部署命令因此只有 npx wrangler deploy。
   "rules": [{ "type": "Text", "globs": ["**/*.sql"] }],
