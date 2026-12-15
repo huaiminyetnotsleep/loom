@@ -5,6 +5,7 @@ import {
   siteListQuerySchema,
   sitePatchSchema,
   type SiteCategoriesDto,
+  type SiteFavoritesDto,
   type SiteListDto,
   type SiteRecord,
 } from '@loom/contracts/sites'
@@ -89,6 +90,32 @@ export function createSiteService(db: Database) {
     /** 非空分类及数量；按名称排序，供筛选界面展示。 */
     async listCategories(): Promise<SiteServiceResult<SiteCategoriesDto>> {
       return { ok: true, value: { categories: await repo.categoryCounts() } }
+    },
+
+    /** 常用站点列表：按加入顺序稳定排序的站点 id。 */
+    async listFavorites(): Promise<SiteServiceResult<SiteFavoritesDto>> {
+      return { ok: true, value: { siteIds: await repo.listFavoriteIds() } }
+    },
+
+    /**
+     * 加入常用：先校验 ID 并确认站点存在，再按现有最大位置 +1 追加。
+     * 已是常用时不改变原顺序（幂等成功）；新建/编辑/启停不经过这里，不会意外改动收藏。
+     */
+    async addFavorite(rawId: string): Promise<SiteServiceResult<SiteFavoritesDto>> {
+      const id = parseId(rawId)
+      if (id === null) return { ok: false, error: 'invalid_id' }
+      if (!(await repo.get(id))) return { ok: false, error: 'not_found' }
+      await repo.addFavorite(id)
+      return { ok: true, value: { siteIds: await repo.listFavoriteIds() } }
+    },
+
+    /** 取消常用：不存在返回 not_found；本来就不是常用时同样成功（幂等）。 */
+    async removeFavorite(rawId: string): Promise<SiteServiceResult<SiteFavoritesDto>> {
+      const id = parseId(rawId)
+      if (id === null) return { ok: false, error: 'invalid_id' }
+      if (!(await repo.get(id))) return { ok: false, error: 'not_found' }
+      await repo.removeFavorite(id)
+      return { ok: true, value: { siteIds: await repo.listFavoriteIds() } }
     },
   }
 }

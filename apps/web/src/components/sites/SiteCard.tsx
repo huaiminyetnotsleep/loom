@@ -5,11 +5,19 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import { SiteIcon } from './SiteIcon'
+import { SiteFavoriteStar } from './SiteFavoriteStar'
 
 export interface SiteCardProps {
   site: SiteRow
   onEdit: (site: SiteRow) => void
   onDelete: (site: SiteRow) => void
+  /** 常用分组卡片：只保留主体与取消常用星标，不再提供编辑/删除入口。 */
+  favoriteOnly?: boolean
+  /** 收藏状态：true 已收藏、false 未收藏、undefined 未知（收藏数据未就绪，星标不可操作）。 */
+  favorite?: boolean
+  /** 该站点的收藏请求进行中；与同站点其他星标共享。 */
+  favoritePending?: boolean
+  onToggleFavorite?: (site: SiteRow) => void
 }
 
 // 单卡布局总高 72px：上下内边距 16px×2 + 图标 40px = 72px；ring-1 只是视觉边，不参与布局。
@@ -19,18 +27,33 @@ const CARD_LINK_CLASS = cn(
   CARD_BODY_CLASS,
   'rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
 )
-// 按钮始终占位，显隐只改透明度与指针事件，避免布局跳动与隐藏区误点；
+// 操作按钮始终占位，显隐只改透明度与指针事件，避免布局跳动与隐藏区误点；
 // 无悬停设备默认直接可见，键盘 Tab 进入时由 focus-within 显示。
-const CARD_ACTIONS_CLASS = cn(
-  'flex shrink-0 items-center gap-0.5 pr-2 opacity-100 pointer-events-auto transition-opacity duration-150',
+const HOVER_REVEAL_CLASS = cn(
   'group-hover:pointer-events-auto group-hover:opacity-100',
   'group-focus-within:pointer-events-auto group-focus-within:opacity-100',
   '[@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0',
 )
+const CARD_ACTIONS_CLASS = cn(
+  'flex shrink-0 items-center gap-0.5 opacity-100 pointer-events-auto transition-opacity duration-150',
+  HOVER_REVEAL_CLASS,
+)
 const CARD_ACTION_BUTTON_CLASS = 'touch-manipulation text-muted-foreground active:scale-[0.98]'
+// 星标与编辑/删除共用上述显隐约定；已收藏的星标始终可见（不用悬停显隐类）。
+const CARD_FAVORITE_AREA_CLASS = 'flex shrink-0 items-center gap-0.5 pr-2'
 
-/** 站点紧凑卡片：图标、名称与网址，编辑与删除在悬停/聚焦时显现。 */
-export function SiteCard({ site, onEdit, onDelete }: SiteCardProps) {
+/** 站点紧凑卡片：图标、名称与网址，星标与编辑/删除在悬停/聚焦时显现（已收藏星标常显）。 */
+export function SiteCard({
+  site,
+  onEdit,
+  onDelete,
+  favoriteOnly = false,
+  favorite,
+  favoritePending,
+  onToggleFavorite,
+}: SiteCardProps) {
+  // 常用分组卡片（favoriteOnly）的星标固定为已收藏；普通卡片跟随收藏数据（未知为 undefined）。
+  const favoriteState = favoriteOnly ? true : favorite
   const hasUrl = isHttpUrl(site.url)
   const body = (
     <>
@@ -63,30 +86,48 @@ export function SiteCard({ site, onEdit, onDelete }: SiteCardProps) {
         ) : (
           <div className={CARD_BODY_CLASS}>{body}</div>
         )}
-        <div className={CARD_ACTIONS_CLASS}>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className={CARD_ACTION_BUTTON_CLASS}
-            aria-label={`编辑 ${site.name}`}
-            onClick={() => onEdit(site)}
-          >
-            <Pencil aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
+        <div className={CARD_FAVORITE_AREA_CLASS}>
+          <SiteFavoriteStar
+            site={site}
+            favorite={favoriteState}
+            pending={favoritePending}
             size="icon"
             className={cn(
               CARD_ACTION_BUTTON_CLASS,
-              'hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/20',
+              'opacity-100 pointer-events-auto',
+              // 未收藏（或未知）时与编辑/删除同样在桌面 hover / focus-within 显现，
+              // 触屏（无悬停）直接可见可点；已收藏时不带悬停显隐类、保持常显。
+              !favoriteState && HOVER_REVEAL_CLASS,
             )}
-            aria-label={`删除 ${site.name}`}
-            onClick={() => onDelete(site)}
-          >
-            <Trash2 aria-hidden="true" />
-          </Button>
+            onToggleFavorite={onToggleFavorite}
+          />
+          {!favoriteOnly && (
+            <div className={CARD_ACTIONS_CLASS}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={CARD_ACTION_BUTTON_CLASS}
+                aria-label={`编辑 ${site.name}`}
+                onClick={() => onEdit(site)}
+              >
+                <Pencil aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  CARD_ACTION_BUTTON_CLASS,
+                  'hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/20',
+                )}
+                aria-label={`删除 ${site.name}`}
+                onClick={() => onDelete(site)}
+              >
+                <Trash2 aria-hidden="true" />
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     </Card>

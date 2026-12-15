@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { isUsableDialogOpener, shouldRestoreLayoutFocus } from '../site-focus'
+import {
+  isUsableDialogOpener,
+  shouldRestoreFavoriteStarFocus,
+  shouldRestoreLayoutFocus,
+} from '../site-focus'
 
 const disconnected = { isConnected: false }
 const connected = { isConnected: true }
@@ -71,5 +75,30 @@ describe('isUsableDialogOpener', () => {
     expect(isUsableDialogOpener(body)).toBe(false)
     expect(isUsableDialogOpener(null)).toBe(false)
     expect(isUsableDialogOpener({ focus() {} })).toBe(false)
+  })
+})
+
+describe('shouldRestoreFavoriteStarFocus', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('取消常用使原星标卸载且焦点掉回 body 时恢复焦点', () => {
+    const body = { tag: 'body' } as unknown as Element
+    vi.stubGlobal('document', { body })
+    expect(shouldRestoreFavoriteStarFocus(disconnected, body)).toBe(true)
+    expect(shouldRestoreFavoriteStarFocus(disconnected, null)).toBe(true)
+  })
+
+  it('星标仍挂载（普通卡片、表格行）时不移动焦点', () => {
+    const body = { tag: 'body' } as unknown as Element
+    vi.stubGlobal('document', { body })
+    expect(shouldRestoreFavoriteStarFocus(connected, body)).toBe(false)
+  })
+
+  it('焦点已在其它控件上时不抢焦点', () => {
+    vi.stubGlobal('document', { body: { tag: 'body' } as unknown as Element })
+    const other = { isConnected: true } as unknown as Element
+    expect(shouldRestoreFavoriteStarFocus(disconnected, other)).toBe(false)
   })
 })

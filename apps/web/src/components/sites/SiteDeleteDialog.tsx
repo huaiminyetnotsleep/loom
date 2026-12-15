@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { SiteRow } from '@/api'
-import { removeSite, siteCategoriesQueryKey, sitesQueryKey } from '@/api'
+import { removeSite, siteCategoriesQueryKey, siteFavoritesQueryKey, sitesQueryKey } from '@/api'
 import { describeSiteError } from './site-errors'
 import { notifySiteDeleted } from './site-toast'
 import {
@@ -46,9 +46,11 @@ export function SiteDeleteDialog({
     mutationFn: async (id: number) => {
       await removeSite(id)
       // 列表刷新完成后再关闭对话框，焦点才能稳定退回工具栏的新建按钮。
+      // 删除会随行清掉常用状态，收藏缓存一并失效。
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: sitesQueryKey }),
         queryClient.invalidateQueries({ queryKey: siteCategoriesQueryKey }),
+        queryClient.invalidateQueries({ queryKey: siteFavoritesQueryKey }),
       ])
     },
     onSuccess: () => {

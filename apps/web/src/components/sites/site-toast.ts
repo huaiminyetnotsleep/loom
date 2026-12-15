@@ -21,3 +21,18 @@ export function notifySiteUpdated(name: string): void {
 export function notifySiteDeleted(name: string): void {
   notifySuccess(`已删除「${name}」`)
 }
+
+/** 加入常用成功。 */
+export function notifySiteFavorited(name: string): void {
+  notifySuccess(`已加入常用「${name}」`)
+}
+
+/** 取消常用成功。 */
+export function notifySiteUnfavorited(name: string): void {
+  notifySuccess(`已取消常用「${name}」`)
+}
+
+/** 收藏操作失败；保持原状态，用 toast 提示可重试。 */
+export function notifySiteFavoriteFailed(name: string, favorite: boolean, reason: string): void {
+  notifyError(favorite ? `加入常用「${name}」失败` : `取消常用「${name}」失败`, reason)
+}

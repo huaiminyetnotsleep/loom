@@ -41,12 +41,13 @@ vi.mock('@/components/ui/button', () => ({
 const handlers = {
   onEdit: vi.fn(),
   onDelete: vi.fn(),
+  onToggleFavorite: vi.fn(),
 }
 
-function renderCard(row = site) {
+function renderCard(row = site, overrides: Partial<ComponentProps<typeof SiteCard>> = {}) {
   mocks.buttons = {}
   return renderToStaticMarkup(
-    <SiteCard site={row} onEdit={handlers.onEdit} onDelete={handlers.onDelete} />,
+    <SiteCard site={row} onEdit={handlers.onEdit} onDelete={handlers.onDelete} {...overrides} />,
   )
 }
 
@@ -124,7 +125,8 @@ describe('SiteCard', () => {
     expect(markup).not.toContain('>编辑<')
     expect(markup).not.toContain('>删除<')
     expect(anchor).toContain('focus-visible:ring-2')
-    expect(markup.match(/type="button"/g)).toHaveLength(2)
+    // 星标、编辑、删除三个按钮：星标是收藏切换，编辑/删除保持原行为。
+    expect(markup.match(/type="button"/g)).toHaveLength(3)
     expect(markup).toContain('aria-hidden="true"')
   })
 
@@ -178,5 +180,59 @@ describe('SiteCard', () => {
     expect(markup).toContain(`title="${longUrl}"`)
     expect(markup).toContain(longUrl)
     expect(markup.match(/truncate/g)?.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('renders an accessible favorite star outside the link with hover reveal while unfavorited', () => {
+    const markup = renderCard(site, { favorite: false })
+    const anchor = markup.match(/<a\b[\s\S]*?<\/a>/)?.[0] ?? ''
+
+    // 星标在链接外，可访问名称用「加入常用」。
+    expect(anchor).not.toContain('加入常用')
+    expect(markup).toContain('aria-label="加入常用 Home NAS"')
+    expect(markup).toContain('data-site-favorite="1"')
+    expect(markup).not.toContain('aria-disabled="true"')
+    // 未收藏：与编辑/删除同样在桌面 hover / focus-within 显现，触屏直接可见。
+    expect(markup).toContain('group-hover:opacity-100')
+    expect(markup).toContain('[@media(hover:hover)]:opacity-0')
+    expect(markup).not.toContain('fill-amber-400')
+  })
+
+  it('keeps the favorited star always visible with the filled style and removal label', () => {
+    const markup = renderCard(site, { favorite: true })
+
+    expect(markup).toContain('aria-label="取消常用 Home NAS"')
+    expect(markup).toContain('fill-amber-400')
+    // 已收藏的星标始终可见：按钮本身不再带悬停显隐类。
+    const starArea = markup.slice(markup.indexOf('data-site-favorite="1"'))
+    expect(starArea).toContain('opacity-100')
+    expect(markup).not.toContain('aria-disabled="true"')
+  })
+
+  it('keeps the star inert and dimmed while favorite state is unknown or pending', () => {
+    const unknown = renderCard(site, { favorite: undefined })
+    expect(unknown).toContain('aria-disabled="true"')
+    expect(unknown).toContain('aria-label="加入常用 Home NAS"')
+    expect(unknown).toContain('opacity-50')
+
+    const pending = renderCard(site, { favorite: false, favoritePending: true })
+    expect(pending).toContain('aria-disabled="true"')
+    expect(pending).not.toContain('disabled=""')
+  })
+
+  it('renders the favorite-only card without edit and delete actions', () => {
+    const markup = renderCard(site, { favoriteOnly: true, favorite: true })
+
+    expect(markup).toContain('aria-label="取消常用 Home NAS"')
+    expect(markup).not.toContain('aria-label="编辑 Home NAS"')
+    expect(markup).not.toContain('aria-label="删除 Home NAS"')
+    expect(markup.match(/type="button"/g)).toHaveLength(1)
+    expect(markup).toContain('href="http://nas.local:5000"')
+  })
+
+  it('wires the star click to the toggle handler via the recorded aria-label', () => {
+    renderCard(site, { favorite: false, onToggleFavorite: handlers.onToggleFavorite })
+
+    mocks.buttons['加入常用 Home NAS']?.()
+    expect(handlers.onToggleFavorite).toHaveBeenCalledWith(site)
   })
 })

@@ -11,6 +11,7 @@ import m0008 from '../../../../packages/database/migrations/0008_domain_tags.sql
 import m0009 from '../../../../packages/database/migrations/0009_domain_registered_on.sql'
 import m0010 from '../../../../packages/database/migrations/0010_sites.sql'
 import m0011 from '../../../../packages/database/migrations/0011_accounts.sql'
+import m0012 from '../../../../packages/database/migrations/0012_site_favorites.sql'
 
 export const D1_MIGRATIONS: Migration[] = [
   { name: '0001_domains.sql', sql: m0001 },
@@ -24,4 +25,5 @@ export const D1_MIGRATIONS: Migration[] = [
   { name: '0009_domain_registered_on.sql', sql: m0009 },
   { name: '0010_sites.sql', sql: m0010 },
   { name: '0011_accounts.sql', sql: m0011 },
+  { name: '0012_site_favorites.sql', sql: m0012 },
 ]

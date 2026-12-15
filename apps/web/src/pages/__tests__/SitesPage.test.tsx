@@ -57,6 +57,11 @@ interface PageMocks {
     clearFilters: ReturnType<typeof vi.fn>
   }
   toolbar: SiteToolbarProps | undefined
+  favorites: {
+    data: { siteIds: number[] } | undefined
+    isError: boolean
+    refetch: ReturnType<typeof vi.fn>
+  }
 }
 
 const mocks: PageMocks = vi.hoisted(() => ({
@@ -94,6 +99,11 @@ const mocks: PageMocks = vi.hoisted(() => ({
     clearFilters: vi.fn(),
   },
   toolbar: undefined,
+  favorites: {
+    data: undefined,
+    isError: false,
+    refetch: vi.fn(),
+  },
 }))
 
 vi.mock('@/components/sites/use-site-list', () => ({
@@ -123,6 +133,9 @@ vi.mock('@/components/sites/use-site-all', () => ({
       refetch: mocks.card.refetch,
     }
   },
+}))
+vi.mock('@/components/sites/use-site-favorites', () => ({
+  useSiteFavorites: () => mocks.favorites,
 }))
 vi.mock('@/components/sites/SiteToolbar', () => ({
   SiteToolbar: (props: SiteToolbarProps) => {
@@ -281,6 +294,9 @@ beforeEach(() => {
   mocks.listState = { category: null, active: 'all', q: '', page: 2, pageSize: 50 }
   mocks.listCalls = 0
   mocks.toolbar = undefined
+  mocks.favorites.data = undefined
+  mocks.favorites.isError = false
+  mocks.favorites.refetch.mockClear()
   for (const fn of Object.values(mocks.list)) fn.mockClear()
   stubStorage()
 })
@@ -361,6 +377,111 @@ describe('SitesPage card view', () => {
     const filtered = renderPage()
     expect(filtered).toContain('没有符合条件的站点')
     expect(filtered).toContain('清除筛选')
+  })
+})
+
+describe('SitesPage favorites', () => {
+  it('shows the favorites group first in join order when favorites match the filter', () => {
+    mocks.favorites.data = { siteIds: [2, 1] }
+    const markup = renderPage()
+
+    expect(markup).toContain('<section id="site-favorites"')
+    expect(markup).toContain('>常用站点</h2>')
+    // 常用分组在最前：section 出现位置早于任何分类分组。
+    expect(markup.indexOf('<section id="site-favorites"')).toBeLessThan(
+      markup.indexOf('<section id="site-category-工具"'),
+    )
+    // 交集按收藏顺序（2 先于 1）；站点 3 未收藏不出现在常用组。
+    const favoritesSection = markup.slice(
+      markup.indexOf('<section id="site-favorites"'),
+      markup.indexOf('<section id="site-category-工具"'),
+    )
+    expect(favoritesSection.indexOf('site-2.example')).toBeLessThan(
+      favoritesSection.indexOf('site-1.example'),
+    )
+    expect(favoritesSection).not.toContain('site-3.example')
+    // 导航把常用分组计为第一项。
+    expect(markup).toContain('data-category-id="site-favorites"')
+  })
+
+  it('keeps favorite-only cards minimal while normal category groups retain full actions', () => {
+    mocks.favorites.data = { siteIds: [2] }
+    const markup = renderPage()
+
+    const favoritesSection = markup.slice(
+      markup.indexOf('<section id="site-favorites"'),
+      markup.indexOf('<section id="site-category-博客"'),
+    )
+    // 常用区卡片：只有主体与取消常用星标，没有编辑/删除。
+    expect(favoritesSection).toContain('aria-label="取消常用 site-2.example"')
+    expect(favoritesSection).not.toContain('aria-label="编辑 site-2.example"')
+    expect(favoritesSection).not.toContain('aria-label="删除 site-2.example"')
+    // 普通分类组保留同一站点及全部操作，星标为已收藏态。
+    const normalSection = markup.slice(markup.indexOf('<section id="site-category-博客"'))
+    expect(normalSection).toContain('aria-label="编辑 site-2.example"')
+    expect(normalSection).toContain('aria-label="取消常用 site-2.example"')
+  })
+
+  it('keeps stars inert and unlabeled as favorites while favorite data is unknown', () => {
+    // 默认 favorites.data = undefined：未知不当作全未收藏。
+    const markup = renderPage()
+
+    expect(markup).toContain('aria-disabled="true"')
+    expect(markup).toContain('aria-label="加入常用 site-1.example"')
+    // 未就绪时不显示常用分组。
+    expect(markup).not.toContain('<section id="site-favorites"')
+
+    mocks.favorites.data = { siteIds: [] }
+    const known = renderPage()
+    expect(known).not.toContain('aria-disabled="true"')
+    expect(known).not.toContain('<section id="site-favorites"')
+  })
+
+  it('hides the favorites group when nothing favorited matches the filter', () => {
+    mocks.favorites.data = { siteIds: [1] }
+    mocks.card.data = { sites: [listRow(2, '博客')], total: 1, page: 1, pageSize: 100 }
+    const markup = renderPage()
+
+    expect(markup).not.toContain('<section id="site-favorites"')
+    expect(markup).toContain('<section id="site-category-博客"')
+  })
+
+  it('announces the filtered total without double counting favorite sites', () => {
+    mocks.favorites.data = { siteIds: [1, 2, 3] }
+    const markup = renderPage()
+
+    // 常用站点在普通分组中仍保留，总数仍按整表结果计算，不因常用分组翻倍。
+    expect(markup).toContain('共 230 个站点')
+    expect(markup).not.toContain('共 460 个站点')
+  })
+
+  it('shows a retryable error row when favorites fail to load and keeps the list rendered', () => {
+    mocks.favorites.isError = true
+    const markup = renderPage()
+
+    expect(markup).toContain('常用站点加载失败')
+    expect(markup).toContain('<section id="site-category-工具"')
+    // 收藏加载失败时列表照常渲染，但星标全部不可操作。
+    expect(markup).toContain('aria-disabled="true"')
+
+    const retry = mocks.buttonsByText['重试']
+    if (typeof retry !== 'function') throw new Error('收藏错误行缺少重试按钮')
+    retry()
+    expect(mocks.favorites.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.card.refetch).not.toHaveBeenCalled()
+    expect(mocks.query.refetch).not.toHaveBeenCalled()
+  })
+
+  it('keeps table stars wired with favorite state in the table view', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.favorites.data = { siteIds: [1] }
+    const markup = renderPage()
+
+    expect(markup).toContain('aria-label="取消常用 site-1.example"')
+    expect(markup).toContain('fill-amber-400')
+    expect(markup).not.toContain('<section id="site-favorites"')
+    expect(markup).not.toContain('aria-disabled="true"')
   })
 })
 

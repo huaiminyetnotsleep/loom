@@ -109,6 +109,27 @@ export function sites(db: Database) {
         "SELECT category AS name, COUNT(*) AS count FROM sites WHERE category IS NOT NULL AND category != '' GROUP BY category ORDER BY name",
       )
     },
+    /** 常用站点 id：按收藏顺序（favorite_position、id）稳定排序；NULL（未收藏）不出现。 */
+    async listFavoriteIds() {
+      const rows = await db.all<{ id: number }>(
+        'SELECT id FROM sites WHERE favorite_position IS NOT NULL ORDER BY favorite_position, id',
+      )
+      return rows.map((row) => row.id)
+    },
+    /**
+     * 追加为常用：位置取现有最大值 +1，已是常用时不改变原位置（幂等）。
+     * 子查询与更新在同一条语句内，SQLite 与 D1 都按单语句原子执行，不依赖事务。
+     */
+    async addFavorite(id: number) {
+      await db.run(
+        'UPDATE sites SET favorite_position = (SELECT COALESCE(MAX(favorite_position), 0) + 1 FROM sites WHERE favorite_position IS NOT NULL) WHERE id = ? AND favorite_position IS NULL',
+        [id],
+      )
+    },
+    /** 取消常用：位置置回 NULL；本来就不是常用时同样成功（幂等）。 */
+    async removeFavorite(id: number) {
+      await db.run('UPDATE sites SET favorite_position = NULL WHERE id = ?', [id])
+    },
     /** 整行更新（含启用开关）；调用方负责先合并补全。 */
     async update(
       id: number,

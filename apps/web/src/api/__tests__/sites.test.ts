@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  addSiteFavorite,
   buildSiteListSearchParams,
   createSite,
+  listSiteFavorites,
   listSites,
   removeSite,
+  removeSiteFavorite,
+  siteFavoritesQueryKey,
   siteListQueryKey,
   sitesQueryKey,
   updateSite,
@@ -123,5 +127,30 @@ describe('removeSite', () => {
     mocks.request.mockResolvedValue(undefined)
     await removeSite(9)
     expect(mocks.request).toHaveBeenCalledWith('/api/sites/9', { method: 'DELETE' })
+  })
+})
+
+describe('site favorites', () => {
+  it('keeps a dedicated cache key separate from the sites list', () => {
+    expect(siteFavoritesQueryKey).toEqual(['site-favorites'])
+    expect(siteFavoritesQueryKey[0]).not.toBe(sitesQueryKey[0])
+  })
+
+  it('gets /api/site-favorites', async () => {
+    mocks.request.mockResolvedValue({ siteIds: [3, 1] })
+    await expect(listSiteFavorites()).resolves.toEqual({ siteIds: [3, 1] })
+    expect(mocks.request).toHaveBeenCalledWith('/api/site-favorites')
+  })
+
+  it('puts /api/sites/:id/favorite to add a favorite', async () => {
+    mocks.request.mockResolvedValue({ siteIds: [3, 1, 7] })
+    await expect(addSiteFavorite(7)).resolves.toEqual({ siteIds: [3, 1, 7] })
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites/7/favorite', { method: 'PUT' })
+  })
+
+  it('deletes /api/sites/:id/favorite to remove a favorite', async () => {
+    mocks.request.mockResolvedValue({ siteIds: [3] })
+    await expect(removeSiteFavorite(1)).resolves.toEqual({ siteIds: [3] })
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites/1/favorite', { method: 'DELETE' })
   })
 })

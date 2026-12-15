@@ -11,9 +11,11 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
 import { SiteActiveSwitch } from './SiteActiveSwitch'
 import { SiteEmptyState } from './SiteEmptyState'
+import { SiteFavoriteStar } from './SiteFavoriteStar'
 import { SiteIcon } from './SiteIcon'
 
 export interface SiteTableProps {
@@ -25,6 +27,11 @@ export interface SiteTableProps {
   onToggleActive: (site: SiteRow) => void
   /** 启用开关请求进行中的站点 id；对应的开关忽略重复触发并显示为不可用。 */
   togglingIds: ReadonlySet<number>
+  /** 常用站点 id 集合；undefined 表示收藏数据未就绪，星标不可操作（未知不当作未收藏）。 */
+  favoriteIds?: ReadonlySet<number>
+  /** 收藏请求进行中的站点 id；同站点与卡片视图共享进行中状态。 */
+  favoritingIds: ReadonlySet<number>
+  onToggleFavorite: (site: SiteRow) => void
   onEdit: (site: SiteRow) => void
   onDelete: (site: SiteRow) => void
   /** 打开某站点备注全文弹窗；弹窗由页面统一持有，切换视图或断点时不会被卸载。 */
@@ -38,6 +45,9 @@ export function SiteTable({
   onClearFilters,
   onToggleActive,
   togglingIds,
+  favoriteIds,
+  favoritingIds,
+  onToggleFavorite,
   onEdit,
   onDelete,
   onOpenNotes,
@@ -67,97 +77,119 @@ export function SiteTable({
                 </TableCell>
               </TableRow>
             ) : (
-              sites.map((site) => (
-                <TableRow key={site.id}>
-                  <TableCell className="min-w-48 whitespace-normal">
-                    <div className="flex items-center gap-2.5">
-                      <SiteIcon site={site} />
-                      <div className="flex min-w-0 flex-col">
-                        <a
-                          href={site.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="max-w-56 truncate font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          {site.name}
-                        </a>
-                        <span
-                          className="max-w-56 truncate font-mono text-xs text-muted-foreground"
-                          title={site.url}
-                        >
-                          {site.url}
-                        </span>
+              sites.map((site) => {
+                const favorite = favoriteIds?.has(site.id)
+                return (
+                  <TableRow key={site.id}>
+                    <TableCell className="min-w-48 whitespace-normal">
+                      <div className="flex items-center gap-2.5">
+                        <SiteIcon site={site} />
+                        <div className="flex min-w-0 flex-col">
+                          <a
+                            href={site.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="max-w-56 truncate font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {site.name}
+                          </a>
+                          <span
+                            className="max-w-56 truncate font-mono text-xs text-muted-foreground"
+                            title={site.url}
+                          >
+                            {site.url}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  </TableCell>
-                  <TableCell className="max-w-64 whitespace-normal">
-                    {site.category ? (
-                      <span className="inline-block max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground">
-                        {site.category}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="w-[30%] max-w-64 whitespace-normal">
-                    {site.notes ? (
-                      <NotesPreviewButton
-                        label={site.name}
-                        notes={site.notes}
-                        onOpen={(event) => onOpenNotes(event, site)}
-                        className="-my-1 w-full max-w-64"
+                    </TableCell>
+                    <TableCell className="max-w-64 whitespace-normal">
+                      {site.category ? (
+                        <span className="inline-block max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground">
+                          {site.category}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="w-[30%] max-w-64 whitespace-normal">
+                      {site.notes ? (
+                        <NotesPreviewButton
+                          label={site.name}
+                          notes={site.notes}
+                          onOpen={(event) => onOpenNotes(event, site)}
+                          className="-my-1 w-full max-w-64"
+                        />
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <SiteActiveSwitch
+                        site={site}
+                        toggling={togglingIds.has(site.id)}
+                        onToggle={onToggleActive}
                       />
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    <SiteActiveSwitch
-                      site={site}
-                      toggling={togglingIds.has(site.id)}
-                      onToggle={onToggleActive}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-1">
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="text-muted-foreground hover:text-foreground"
-                            aria-label={`编辑 ${site.name}`}
-                            onClick={() => onEdit(site)}
-                          >
-                            <Pencil aria-hidden="true" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent side="top" sideOffset={6}>
-                          编辑
-                        </TooltipContent>
-                      </Tooltip>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/20"
-                            aria-label={`删除 ${site.name}`}
-                            onClick={() => onDelete(site)}
-                          >
-                            <Trash2 aria-hidden="true" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent side="top" sideOffset={6}>
-                          删除
-                        </TooltipContent>
-                      </Tooltip>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex justify-end gap-1">
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <SiteFavoriteStar
+                              site={site}
+                              favorite={favorite}
+                              pending={favoritingIds.has(site.id)}
+                              size="icon-sm"
+                              className={cn(
+                                'text-muted-foreground hover:text-foreground',
+                                // 暗色下同样清晰：填充用 amber-400，描边随收藏状态切换。
+                                favorite && 'hover:text-amber-500',
+                              )}
+                              onToggleFavorite={onToggleFavorite}
+                            />
+                          </TooltipTrigger>
+                          <TooltipContent side="top" sideOffset={6}>
+                            {favorite ? '取消常用' : '加入常用'}
+                          </TooltipContent>
+                        </Tooltip>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              className="text-muted-foreground hover:text-foreground"
+                              aria-label={`编辑 ${site.name}`}
+                              onClick={() => onEdit(site)}
+                            >
+                              <Pencil aria-hidden="true" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top" sideOffset={6}>
+                            编辑
+                          </TooltipContent>
+                        </Tooltip>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/20"
+                              aria-label={`删除 ${site.name}`}
+                              onClick={() => onDelete(site)}
+                            >
+                              <Trash2 aria-hidden="true" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top" sideOffset={6}>
+                            删除
+                          </TooltipContent>
+                        </Tooltip>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )
+              })
             )}
           </TableBody>
         </Table>

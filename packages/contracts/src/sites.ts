@@ -161,3 +161,11 @@ export interface SiteListDto {
 export interface SiteCategoriesDto {
   categories: { name: string; count: number }[]
 }
+
+/**
+ * 常用站点列表：按收藏顺序稳定排列的站点 id（数据库按 `favorite_position`、`id`
+ * 排序）。null（未收藏）不出现；加入顺序只增不改，客户端直接按该顺序展示。
+ */
+export interface SiteFavoritesDto {
+  siteIds: number[]
+}

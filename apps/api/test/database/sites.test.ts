@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { createApp } from '../../src/app.js'
-import type { SiteCategoriesDto, SiteListDto, SiteRecord } from '@loom/contracts/sites'
+import type {
+  SiteCategoriesDto,
+  SiteFavoritesDto,
+  SiteListDto,
+  SiteRecord,
+} from '@loom/contracts/sites'
 import {
   applyFixtureMigrations,
   d1Fixture,
@@ -160,6 +165,16 @@ for (const [name, createFixture] of [
       expect(unauthenticatedDelete.status).toBe(401)
       const unauthenticatedCategories = await send(app, '/api/site-categories')
       expect(unauthenticatedCategories.status).toBe(401)
+      const unauthenticatedFavorites = await send(app, '/api/site-favorites')
+      expect(unauthenticatedFavorites.status).toBe(401)
+      const unauthenticatedFavoriteAdd = await send(app, '/api/sites/1/favorite', {
+        method: 'PUT',
+      })
+      expect(unauthenticatedFavoriteAdd.status).toBe(401)
+      const unauthenticatedFavoriteRemove = await send(app, '/api/sites/1/favorite', {
+        method: 'DELETE',
+      })
+      expect(unauthenticatedFavoriteRemove.status).toBe(401)
     })
 
     it('rejects invalid bodies with 400 and details pointing at the field', async () => {
@@ -557,6 +572,91 @@ for (const [name, createFixture] of [
       expect(missingPatch.status).toBe(404)
       const missingDelete = await send(app, '/api/sites/999', { method: 'DELETE' }, cookie)
       expect(missingDelete.status).toBe(404)
+
+      // 收藏路由使用同一套 id 校验与 404。
+      for (const id of ['0', '-1', 'abc', '1.5']) {
+        const added = await send(app, `/api/sites/${id}/favorite`, { method: 'PUT' }, cookie)
+        expect(added.status, id).toBe(400)
+        const removed = await send(app, `/api/sites/${id}/favorite`, { method: 'DELETE' }, cookie)
+        expect(removed.status, id).toBe(400)
+      }
+      const missingAdd = await send(app, '/api/sites/999/favorite', { method: 'PUT' }, cookie)
+      expect(missingAdd.status).toBe(404)
+      const missingRemove = await send(app, '/api/sites/999/favorite', { method: 'DELETE' }, cookie)
+      expect(missingRemove.status).toBe(404)
+    })
+
+    it('manages favorites with join order, idempotence, edit preservation and delete cleanup', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      const favorites = async () => {
+        const response = await send(app, '/api/site-favorites', {}, cookie)
+        expect(response.status).toBe(200)
+        return (await response.json()) as SiteFavoritesDto
+      }
+      const addFavorite = async (id: number) => {
+        const response = await send(app, `/api/sites/${id}/favorite`, { method: 'PUT' }, cookie)
+        expect(response.status).toBe(200)
+        return (await response.json()) as SiteFavoritesDto
+      }
+      const removeFavorite = async (id: number) => {
+        const response = await send(app, `/api/sites/${id}/favorite`, { method: 'DELETE' }, cookie)
+        expect(response.status).toBe(200)
+        return (await response.json()) as SiteFavoritesDto
+      }
+
+      // 空库返回空列表；新站点默认未收藏。
+      expect(await favorites()).toEqual({ siteIds: [] })
+      const a = await createSite(app, cookie, { name: 'a', url: 'https://a.example' })
+      const b = await createSite(app, cookie, { name: 'b', url: 'https://b.example' })
+      const c = await createSite(app, cookie, { name: 'c', url: 'https://c.example' })
+      expect(await favorites()).toEqual({ siteIds: [] })
+
+      // 按加入顺序追加：a、b、c 依次入列。
+      expect(await addFavorite(a.id)).toEqual({ siteIds: [a.id] })
+      expect(await addFavorite(b.id)).toEqual({ siteIds: [a.id, b.id] })
+      expect(await addFavorite(c.id)).toEqual({ siteIds: [a.id, b.id, c.id] })
+      expect(await favorites()).toEqual({ siteIds: [a.id, b.id, c.id] })
+
+      // 重复添加不改变原顺序（幂等成功）。
+      expect(await addFavorite(a.id)).toEqual({ siteIds: [a.id, b.id, c.id] })
+      expect(await favorites()).toEqual({ siteIds: [a.id, b.id, c.id] })
+
+      // 取消常用移出列表；重复取消同样成功。
+      expect(await removeFavorite(b.id)).toEqual({ siteIds: [a.id, c.id] })
+      expect(await removeFavorite(b.id)).toEqual({ siteIds: [a.id, c.id] })
+
+      // 重新收藏按加入顺序追加到末尾，不恢复原位置。
+      expect(await addFavorite(b.id)).toEqual({ siteIds: [a.id, c.id, b.id] })
+
+      // 编辑与启停不影响收藏。
+      await patchSite(app, cookie, c.id, {
+        name: 'c-renamed',
+        url: 'https://c2.example',
+        notes: null,
+        is_active: false,
+      })
+      expect(await favorites()).toEqual({ siteIds: [a.id, c.id, b.id] })
+
+      // 新建站点不进入常用列表。
+      await createSite(app, cookie, { name: 'd', url: 'https://d.example' })
+      expect(await favorites()).toEqual({ siteIds: [a.id, c.id, b.id] })
+
+      // 删除站点随行清理收藏；列表契约不含 favorite_position 字段。
+      const removed = await send(app, `/api/sites/${c.id}`, { method: 'DELETE' }, cookie)
+      expect(removed.status).toBe(204)
+      expect(await favorites()).toEqual({ siteIds: [a.id, b.id] })
+
+      // 对已删除站点的收藏操作返回 404。
+      const deletedSiteFavorite = await send(
+        app,
+        `/api/sites/${c.id}/favorite`,
+        { method: 'PUT' },
+        cookie,
+      )
+      expect(deletedSiteFavorite.status).toBe(404)
     })
   })
 }

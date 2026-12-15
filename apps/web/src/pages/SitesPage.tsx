@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { SiteRow } from '@/api'
 import { sitesQueryKey, updateSite } from '@/api'
@@ -8,7 +8,14 @@ import { SiteFormDialog } from '@/components/sites/SiteFormDialog'
 import { SiteTable } from '@/components/sites/SiteTable'
 import { SiteToolbar } from '@/components/sites/SiteToolbar'
 import { describeSiteError } from '@/components/sites/site-errors'
-import { notifySiteToggled, notifySiteToggleFailed } from '@/components/sites/site-toast'
+import { shouldRestoreFavoriteStarFocus } from '@/components/sites/site-focus'
+import {
+  notifySiteFavoriteFailed,
+  notifySiteFavorited,
+  notifySiteToggled,
+  notifySiteToggleFailed,
+  notifySiteUnfavorited,
+} from '@/components/sites/site-toast'
 import {
   SITES_DEFAULT_PAGE_SIZE,
   SITES_PAGE_SIZE_OPTIONS,
@@ -16,8 +23,11 @@ import {
   toSiteListFilters,
 } from '@/components/sites/site-list-query'
 import { useSiteAllSites } from '@/components/sites/use-site-all'
+import { useSiteFavorites } from '@/components/sites/use-site-favorites'
 import { useSiteList } from '@/components/sites/use-site-list'
 import { useSiteView } from '@/components/sites/use-site-view'
+import { toggleSiteFavorite } from '@/components/sites/site-favorite-toggle'
+import { usePendingIds } from '@/components/sites/use-pending-ids'
 import { isUsableDialogOpener, shouldRestoreLayoutFocus } from '@/components/sites/site-focus'
 import { NotesDialog } from '@/components/shared/NotesDialog'
 import { Pagination } from '@/components/shared/Pagination'
@@ -38,11 +48,18 @@ interface ToggleActiveVariables {
   active: boolean
 }
 
+/** 收藏星标一次切换的载荷。 */
+interface FavoriteToggleVariables {
+  site: SiteRow
+  /** true 加入常用，false 取消常用。 */
+  favorite: boolean
+}
+
 /** 列表加载失败的错误行：卡片与表格视图共用文案，仅重试的查询不同。 */
-function listErrorRow(onRetry: () => void) {
+function listErrorRow(message: string, onRetry: () => void) {
   return (
     <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-      <span>站点列表加载失败。</span>
+      <span>{message}</span>
       <Button type="button" variant="link" onClick={onRetry}>
         重试
       </Button>
@@ -177,11 +194,7 @@ export default function SitesPage() {
   }
 
   // 启用开关：请求由页面统一发出；进行中忽略重复切换，结果统一用右下角 toast 提示。
-  const [togglingIds, setTogglingIds] = useState<ReadonlySet<number>>(() => new Set())
-
-  // 进行中的拦截用 ref 同步判断：同一时刻的两次触发都发生在重新渲染之前，
-  // 只看 togglingIds 这个 state 拦不住，ref 的 Set 原地增删则即时生效。
-  const togglingIdsRef = useRef<Set<number>>(new Set())
+  const toggling = usePendingIds()
 
   const toggleMutation = useMutation({
     mutationFn: async ({ site, active }: ToggleActiveVariables) => {
@@ -203,20 +216,64 @@ export default function SitesPage() {
       )
     },
     onSettled: (_data, _error, variables) => {
-      togglingIdsRef.current.delete(variables.site.id)
-      setTogglingIds((prev) => {
-        const next = new Set(prev)
-        next.delete(variables.site.id)
-        return next
-      })
+      toggling.release(variables.site.id)
     },
   })
 
   const handleToggleActive = (site: SiteRow) => {
-    if (togglingIdsRef.current.has(site.id)) return
-    togglingIdsRef.current.add(site.id)
-    setTogglingIds((prev) => new Set(prev).add(site.id))
+    if (toggling.idsRef.current.has(site.id)) return
+    toggling.acquire(site.id)
     toggleMutation.mutate({ site, active: !site.is_active })
+  }
+
+  // 常用站点：页面级单实例查询，两个视图的星标共用同一份缓存；
+  // 未知（加载中/失败）时星标不可操作，不把未知当作全未收藏。
+  const favoritesQuery = useSiteFavorites()
+  const favoriteSiteIds = favoritesQuery.data?.siteIds
+  const favoriteIdsSet = useMemo(() => new Set(favoriteSiteIds ?? []), [favoriteSiteIds])
+
+  const favoriting = usePendingIds()
+  // 记录触发收藏操作的星标元素：取消常用使常用分组卡片卸载时，把焦点还给同站点仍存留的星标。
+  const favoriteStarRef = useRef<{ siteId: number; element: Element } | null>(null)
+
+  // 收藏切换：服务端成功后精确失效并等待常用站点查询重取（不直接采用写接口返回
+  // 的快照，避免并发切换或旧 GET 乱序返回时过期快照覆盖新状态）；
+  // 单纯星标变更只改收藏键，不失效站点列表，避免重新拉取整套分页。
+  const favoriteMutation = useMutation({
+    mutationFn: ({ site, favorite }: FavoriteToggleVariables) =>
+      toggleSiteFavorite(queryClient, site.id, favorite),
+    onSuccess: (_data, variables) => {
+      if (variables.favorite) notifySiteFavorited(variables.site.name)
+      else notifySiteUnfavorited(variables.site.name)
+    },
+    onError: (error: unknown, variables) => {
+      notifySiteFavoriteFailed(
+        variables.site.name,
+        variables.favorite,
+        describeSiteError(error, '操作失败'),
+      )
+    },
+    onSettled: (_data, _error, variables) => {
+      favoriting.release(variables.site.id)
+      // 焦点恢复等重渲染完成后再判断：此时常用分组卡片已卸载、同站点星标已重新就位。
+      const recorded = favoriteStarRef.current
+      if (recorded?.siteId !== variables.site.id) return
+      favoriteStarRef.current = null
+      window.setTimeout(() => {
+        if (!shouldRestoreFavoriteStarFocus(recorded.element, document.activeElement)) return
+        document
+          .querySelector<HTMLButtonElement>(`[data-site-favorite="${variables.site.id}"]`)
+          ?.focus()
+      }, 0)
+    },
+  })
+
+  const handleToggleFavorite = (site: SiteRow) => {
+    if (favoriting.idsRef.current.has(site.id)) return
+    favoriting.acquire(site.id)
+    const activeElement = document.activeElement
+    favoriteStarRef.current = activeElement ? { siteId: site.id, element: activeElement } : null
+    favoriteMutation.mutate({ site, favorite: !favoriteIdsSet.has(site.id) })
   }
 
   return (
@@ -251,15 +308,21 @@ export default function SitesPage() {
       <p role="status" aria-live="polite" className="sr-only">
         {totalAnnouncement}
       </p>
+      {/* 收藏数据失败不阻塞列表，但星标进入不可操作的未知态；给出可重试的错误行。 */}
+      {favoritesQuery.isError &&
+        listErrorRow('常用站点加载失败。', () => void favoritesQuery.refetch())}
       {view === 'card' ? (
         cardQuery.isError ? (
-          listErrorRow(() => void cardQuery.refetch())
+          listErrorRow('站点列表加载失败。', () => void cardQuery.refetch())
         ) : loading ? (
           listLoadingBlock
         ) : (
           <div className="animate-in fade-in-0 duration-200">
             <SiteCategoryGroups
               sites={cardSites}
+              favoriteIds={favoriteSiteIds}
+              favoritingIds={favoriting.ids}
+              onToggleFavorite={handleToggleFavorite}
               filtered={filtered}
               onClearFilters={clearFilters}
               onEdit={openEdit}
@@ -268,7 +331,7 @@ export default function SitesPage() {
           </div>
         )
       ) : query.isError ? (
-        listErrorRow(() => void query.refetch())
+        listErrorRow('站点列表加载失败。', () => void query.refetch())
       ) : loading ? (
         listLoadingBlock
       ) : (
@@ -278,7 +341,11 @@ export default function SitesPage() {
             filtered={filtered}
             onClearFilters={clearFilters}
             onToggleActive={handleToggleActive}
-            togglingIds={togglingIds}
+            togglingIds={toggling.ids}
+            // 收藏数据未就绪时传 undefined：星标进入不可操作的未知态。
+            favoriteIds={favoriteSiteIds === undefined ? undefined : favoriteIdsSet}
+            favoritingIds={favoriting.ids}
+            onToggleFavorite={handleToggleFavorite}
             onEdit={openEdit}
             onDelete={openDelete}
             onOpenNotes={openNotes}

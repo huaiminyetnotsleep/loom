@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react'
 import type { SiteRow } from '@/api'
 import { cn } from '@/lib/utils'
-import { buildCategoryGroups } from './site-groups'
+import { buildSiteGroups } from './site-groups'
 import { SECTION_SCROLL_MARGIN_CLASS } from './category-scroll'
 import { SiteCard } from './SiteCard'
 import { SiteEmptyState } from './SiteEmptyState'
@@ -15,6 +15,11 @@ import {
 export interface SiteCategoryGroupsProps {
   /** 当前筛选命中的全部站点（卡片视图整表加载的结果）。 */
   sites: SiteRow[]
+  /** 常用站点 id（按加入顺序）；undefined 表示收藏数据未就绪，星标不可操作。 */
+  favoriteIds?: readonly number[]
+  /** 收藏请求进行中的站点 id；同站点两处星标共享进行中状态。 */
+  favoritingIds?: ReadonlySet<number>
+  onToggleFavorite?: (site: SiteRow) => void
   /** 有筛选条件但无结果时为 true，空状态文案随之变化。 */
   filtered?: boolean
   onClearFilters?: () => void
@@ -67,18 +72,23 @@ function CategoryNavButton({ item, active, variant, onSelect }: NavButtonProps) 
 }
 
 /**
- * 站点卡片视图的分组展示：全部命中站点按分类分组，「未分类」兜底空分类。
+ * 站点卡片视图的分组展示：全部命中站点按分类分组，「未分类」兜底空分类；
+ * 命中收藏非空时最前方插入「常用站点」分组（按加入顺序，卡片只保留主体与取消常用星标）。
  * 有多个分组时提供分类导航——桌面在左侧纵向吸附，窄屏在顶部横向滚动；
  * 点击导航只在页面内定位分组，高亮随实际滚动位置同步。
  */
 export function SiteCategoryGroups({
   sites,
+  favoriteIds,
+  favoritingIds,
+  onToggleFavorite,
   filtered = false,
   onClearFilters,
   onEdit,
   onDelete,
 }: SiteCategoryGroupsProps) {
-  const groups = useMemo(() => buildCategoryGroups(sites), [sites])
+  const groups = useMemo(() => buildSiteGroups(sites, favoriteIds ?? []), [sites, favoriteIds])
+  const favoriteSet = useMemo(() => new Set(favoriteIds ?? []), [favoriteIds])
   const groupIds = useMemo(() => groups.map((group) => group.id), [groups])
   const activeId = useCategoryScrollSpy(groupIds)
   const showNav = groups.length > 1
@@ -168,7 +178,18 @@ export function SiteCategoryGroups({
             <ul className={GROUP_GRID_CLASS}>
               {group.sites.map((site) => (
                 <li key={site.id} className="min-w-0">
-                  <SiteCard site={site} onEdit={onEdit} onDelete={onDelete} />
+                  <SiteCard
+                    site={site}
+                    onEdit={onEdit}
+                    onDelete={onDelete}
+                    // 常用分组卡片只保留主体与取消常用星标；普通分类组保留该站点及全部操作。
+                    favoriteOnly={group.favorite}
+                    // 收藏数据未就绪（favoriteIds 为 undefined）时传 undefined：星标进入
+                    // 不可操作的未知态，不把未知当作全未收藏；常用分组成员必然命中，恒为 true。
+                    favorite={favoriteIds === undefined ? undefined : favoriteSet.has(site.id)}
+                    favoritePending={favoritingIds?.has(site.id)}
+                    onToggleFavorite={onToggleFavorite}
+                  />
                 </li>
               ))}
             </ul>

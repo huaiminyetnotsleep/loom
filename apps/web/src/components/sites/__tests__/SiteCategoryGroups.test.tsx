@@ -42,11 +42,17 @@ function site(overrides: Partial<SiteRow> & Pick<SiteRow, 'id' | 'name'>): SiteR
 const handlers = {
   onEdit: vi.fn(),
   onDelete: vi.fn(),
+  onToggleFavorite: vi.fn(),
 }
 
 function renderGroups(
   sites: SiteRow[],
-  overrides: { filtered?: boolean; onClearFilters?: () => void } = {},
+  overrides: {
+    filtered?: boolean
+    onClearFilters?: () => void
+    favoriteIds?: readonly number[]
+    favoritingIds?: ReadonlySet<number>
+  } = {},
 ) {
   mocks.buttons = {}
   return renderToStaticMarkup(
@@ -54,6 +60,7 @@ function renderGroups(
       sites={sites}
       onEdit={handlers.onEdit}
       onDelete={handlers.onDelete}
+      onToggleFavorite={handlers.onToggleFavorite}
       {...overrides}
     />,
   )
@@ -205,5 +212,81 @@ describe('SiteCategoryGroups', () => {
     expect(empty).toContain('点击「新建站点」添加第一个站点')
     expect(empty).not.toContain('清除筛选')
     expect(empty).not.toContain('aria-label="分类导航"')
+  })
+})
+
+describe('SiteCategoryGroups favorites', () => {
+  it('prepends the favorites group first and counts it in both navs', () => {
+    const markup = renderGroups(
+      [site({ id: 1, name: 'a', category: '工具' }), site({ id: 2, name: 'b', category: '博客' })],
+      { favoriteIds: [2] },
+    )
+
+    expect(markup).toContain('<section id="site-favorites"')
+    expect(markup).toContain('>常用站点</h2>')
+    expect(markup.indexOf('<section id="site-favorites"')).toBeLessThan(
+      markup.indexOf('<section id="site-category-工具"'),
+    )
+    // 导航项与分组一一对应，常用分组计入导航与计数（横纵两套导航 + 组标题）。
+    const sectionIds = [...markup.matchAll(/<section[^>]*id="([^"]+)"/g)].map((m) => m[1])
+    const navIds = [
+      ...new Set([...markup.matchAll(/data-category-id="([^"]+)"/g)].map((m) => m[1])),
+    ]
+    expect(navIds).toEqual(sectionIds)
+    expect(markup.match(/>1<\/span>/g)?.length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('renders favorite-only cards without edit and delete in the favorites group', () => {
+    const markup = renderGroups(
+      [site({ id: 1, name: 'alpha', category: '工具' }), site({ id: 2, name: 'beta' })],
+      { favoriteIds: [1] },
+    )
+
+    const favoritesSection = markup.slice(
+      markup.indexOf('<section id="site-favorites"'),
+      markup.indexOf('<section id="site-category-工具"'),
+    )
+    expect(favoritesSection).toContain('aria-label="取消常用 alpha"')
+    expect(favoritesSection).not.toContain('aria-label="编辑 alpha"')
+    expect(favoritesSection).not.toContain('aria-label="删除 alpha"')
+    // 普通分类组保留同一站点及全部操作，星标为已收藏态。
+    const normalSection = markup.slice(markup.indexOf('<section id="site-category-工具"'))
+    expect(normalSection).toContain('aria-label="编辑 alpha"')
+    expect(normalSection).toContain('aria-label="取消常用 alpha"')
+    // 未收藏站点只有加入常用星标。
+    expect(normalSection).toContain('aria-label="加入常用 beta"')
+  })
+
+  it('keeps the favorites group out when no favorite matches or favorites are unknown', () => {
+    const none = renderGroups([site({ id: 1, name: 'a', category: '工具' })], { favoriteIds: [] })
+    const unknown = renderGroups([site({ id: 1, name: 'a', category: '工具' })])
+
+    expect(none).not.toContain('id="site-favorites"')
+    expect(unknown).not.toContain('id="site-favorites"')
+    // 收藏未知时星标不可操作；已知时可用。
+    expect(unknown).toContain('aria-disabled="true"')
+    expect(none).not.toContain('aria-disabled="true"')
+  })
+
+  it('marks the in-flight star aria-disabled and blocks duplicate clicks', () => {
+    const markup = renderGroups([site({ id: 1, name: 'alpha', category: '工具' })], {
+      favoriteIds: [],
+      favoritingIds: new Set([1]),
+    })
+
+    expect(markup).toContain('aria-disabled="true"')
+    expect(markup).not.toContain('disabled=""')
+
+    // 进行中的星标点击被拦截，不转发给页面。
+    handlers.onToggleFavorite.mockClear()
+    mocks.buttons['加入常用 alpha']?.()
+    expect(handlers.onToggleFavorite).not.toHaveBeenCalled()
+  })
+
+  it('wires an idle star click to the page-level toggle handler', () => {
+    renderGroups([site({ id: 1, name: 'alpha', category: '工具' })], { favoriteIds: [] })
+
+    mocks.buttons['加入常用 alpha']?.()
+    expect(handlers.onToggleFavorite).toHaveBeenCalled()
   })
 })

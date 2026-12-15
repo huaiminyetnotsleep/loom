@@ -30,3 +30,17 @@ export function isUsableDialogOpener(activeElement: unknown): activeElement is H
     activeElement !== document.body
   )
 }
+
+/**
+ * 取消常用后是否需要把焦点移到同站点仍存留的星标：只有原星标真的随常用分组卡片
+ * 卸载（节点已断开）、焦点因此掉回 body 时才恢复；星标仍挂载（普通卡片、表格行）、
+ * 焦点已在其它控件上时都不抢焦点。document 不存在（测试环境）时按保守结论处理。
+ */
+export function shouldRestoreFavoriteStarFocus(
+  recorded: { isConnected: boolean },
+  activeElement: Element | null,
+): boolean {
+  if (recorded.isConnected) return false
+  if (activeElement === null) return true
+  return typeof document !== 'undefined' && activeElement === document.body
+}

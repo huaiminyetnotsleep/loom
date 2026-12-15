@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { SiteRow } from '@/api'
-import { UNCATEGORIZED_GROUP_LABEL, buildCategoryGroups } from '../site-groups'
+import {
+  FAVORITES_GROUP_FALLBACK_LABEL,
+  FAVORITES_GROUP_ID,
+  FAVORITES_GROUP_LABEL,
+  UNCATEGORIZED_GROUP_LABEL,
+  buildCategoryGroups,
+  buildSiteGroups,
+  pickFavoriteSites,
+} from '../site-groups'
 
 function site(overrides: Partial<SiteRow> & Pick<SiteRow, 'id' | 'name'>): SiteRow {
   return {
@@ -133,5 +141,88 @@ describe('buildCategoryGroups', () => {
 
   it('returns an empty list for no sites', () => {
     expect(buildCategoryGroups([])).toEqual([])
+  })
+})
+
+describe('pickFavoriteSites', () => {
+  it('keeps favorites order and drops deleted or filtered-out sites', () => {
+    const sites = [
+      site({ id: 3, name: 'c' }),
+      site({ id: 1, name: 'a' }),
+      site({ id: 2, name: 'b' }),
+    ]
+
+    // siteIds 来自服务端（主键列表，无重复）；列表里已不存在的 id 自然滤除。
+    expect(pickFavoriteSites(sites, [2, 1, 99])).toEqual([
+      site({ id: 2, name: 'b' }),
+      site({ id: 1, name: 'a' }),
+    ])
+    expect(pickFavoriteSites(sites, [])).toEqual([])
+    expect(pickFavoriteSites([], [1, 2])).toEqual([])
+  })
+})
+
+describe('buildSiteGroups', () => {
+  it('prepends the favorites group in favorites order before category groups', () => {
+    const sites = [
+      site({ id: 1, name: 'a', category: '工具' }),
+      site({ id: 2, name: 'b', category: '博客' }),
+      site({ id: 3, name: 'c' }),
+    ]
+    const groups = buildSiteGroups(sites, [3, 1])
+
+    expect(groups[0]).toMatchObject({
+      id: FAVORITES_GROUP_ID,
+      name: FAVORITES_GROUP_LABEL,
+      favorite: true,
+    })
+    expect(groups[0].sites.map((row) => row.name)).toEqual(['c', 'a'])
+    // 普通分组保持原有顺序与 id，不受常用分组影响。
+    expect(groups.slice(1).map((group) => group.name)).toEqual([
+      '博客',
+      '工具',
+      UNCATEGORIZED_GROUP_LABEL,
+    ])
+    expect(groups.slice(1).every((group) => !group.favorite)).toBe(true)
+  })
+
+  it('shows the favorites group only when a favorited site matches the filter', () => {
+    const sites = [site({ id: 1, name: 'a', category: '工具' })]
+
+    expect(buildSiteGroups(sites, []).every((group) => !group.favorite)).toBe(true)
+    expect(buildSiteGroups(sites, [99]).every((group) => !group.favorite)).toBe(true)
+    expect(buildSiteGroups([], [1])).toEqual([])
+  })
+
+  it('yields the plain label to a real category with the same name', () => {
+    const sites = [
+      site({ id: 1, name: 'a', category: FAVORITES_GROUP_LABEL }),
+      site({ id: 2, name: 'b' }),
+    ]
+    const groups = buildSiteGroups(sites, [2])
+
+    // 真实分类永远保留原名；常用分组改用区分名，且用固定 id，与分类 slug 命名空间隔离。
+    expect(groups[0]).toMatchObject({
+      id: FAVORITES_GROUP_ID,
+      name: FAVORITES_GROUP_FALLBACK_LABEL,
+    })
+    expect(groups.map((group) => group.name)).toEqual([
+      FAVORITES_GROUP_FALLBACK_LABEL,
+      FAVORITES_GROUP_LABEL,
+      UNCATEGORIZED_GROUP_LABEL,
+    ])
+  })
+
+  it('appends numeric suffixes when even the fallback label is taken', () => {
+    const sites = [
+      site({ id: 1, name: 'a', category: FAVORITES_GROUP_LABEL }),
+      site({ id: 2, name: 'b', category: FAVORITES_GROUP_FALLBACK_LABEL }),
+      site({ id: 3, name: 'c' }),
+    ]
+    const groups = buildSiteGroups(sites, [3])
+
+    expect(groups[0].name).toBe('常用站点（收藏 2）')
+    const names = groups.map((group) => group.name)
+    expect(new Set(names).size).toBe(names.length)
   })
 })

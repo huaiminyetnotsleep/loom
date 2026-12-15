@@ -1,6 +1,12 @@
 import { request, type RequestOptions } from './client'
 import { buildSearchParams } from './query'
-import type { SiteCategoriesDto, SiteDto, SiteInput, SiteListDto } from '@loom/contracts/sites'
+import type {
+  SiteCategoriesDto,
+  SiteDto,
+  SiteFavoritesDto,
+  SiteInput,
+  SiteListDto,
+} from '@loom/contracts/sites'
 
 export type SiteRow = SiteDto
 
@@ -64,3 +70,19 @@ export const updateSite = (id: number, input: UpdateSiteInput) =>
   request<SiteRow>(`/api/sites/${id}`, { method: 'PATCH', body: JSON.stringify(input) })
 
 export const removeSite = (id: number) => request<void>(`/api/sites/${id}`, { method: 'DELETE' })
+
+export type SiteFavorites = SiteFavoritesDto
+
+/** 常用站点的独立缓存键：星标变更只改写该键，不重新拉取站点列表分页。 */
+export const siteFavoritesQueryKey = ['site-favorites'] as const
+
+/** 列出常用站点：按加入顺序稳定排序的站点 id。 */
+export const listSiteFavorites = () => request<SiteFavorites>('/api/site-favorites')
+
+/** 加入常用；服务端返回更新后的完整 id 列表。调用方不直接写缓存，以失效重取的最新结果为准。 */
+export const addSiteFavorite = (id: number) =>
+  request<SiteFavorites>(`/api/sites/${id}/favorite`, { method: 'PUT' })
+
+/** 取消常用；服务端返回更新后的完整 id 列表。调用方不直接写缓存，以失效重取的最新结果为准。 */
+export const removeSiteFavorite = (id: number) =>
+  request<SiteFavorites>(`/api/sites/${id}/favorite`, { method: 'DELETE' })
