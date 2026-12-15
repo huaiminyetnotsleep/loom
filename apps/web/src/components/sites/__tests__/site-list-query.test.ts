@@ -3,6 +3,7 @@ import {
   hasActiveFilters,
   initialSiteListState,
   siteListReducer,
+  toSiteListFilters,
   toSiteListParams,
   type SiteListState,
 } from '../site-list-query'
@@ -121,5 +122,25 @@ describe('toSiteListParams', () => {
     })
     expect(toSiteListParams({ ...onPage, active: 'active' }).active).toBe(true)
     expect(toSiteListParams({ ...onPage, pageSize: 100 }).pageSize).toBe(100)
+  })
+})
+
+describe('toSiteListFilters', () => {
+  it('returns only the filter part without pagination fields', () => {
+    const filters = toSiteListFilters(onPage)
+
+    expect(filters).toEqual({ q: 'nas', category: '家庭服务', active: false })
+    expect(filters).not.toHaveProperty('page')
+    expect(filters).not.toHaveProperty('pageSize')
+    // 参数对象复用同一份筛选结果，两处构造保持一致。
+    expect(toSiteListParams(onPage)).toMatchObject(filters)
+  })
+
+  it('omits empty filters so the card cache key ignores them', () => {
+    expect(toSiteListFilters(initialSiteListState)).toEqual({
+      q: undefined,
+      category: undefined,
+      active: undefined,
+    })
   })
 })

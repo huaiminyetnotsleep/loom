@@ -19,8 +19,11 @@ function renderTable(overrides: Partial<Parameters<typeof SiteTable>[0]> = {}, r
       sites={[row]}
       onToggleActive={vi.fn()}
       togglingIds={new Set()}
+      favoritingIds={new Set()}
+      onToggleFavorite={vi.fn()}
       onEdit={vi.fn()}
       onDelete={vi.fn()}
+      onOpenNotes={vi.fn()}
       {...overrides}
     />,
   )
@@ -97,8 +100,12 @@ describe('SiteTable', () => {
         sites={[site, other]}
         onToggleActive={vi.fn()}
         togglingIds={new Set([site.id])}
+        favoriteIds={new Set<number>()}
+        favoritingIds={new Set()}
+        onToggleFavorite={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
+        onOpenNotes={vi.fn()}
       />,
     )
 
@@ -133,8 +140,11 @@ describe('SiteTable', () => {
         onClearFilters={vi.fn()}
         onToggleActive={vi.fn()}
         togglingIds={new Set()}
+        favoritingIds={new Set()}
+        onToggleFavorite={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
+        onOpenNotes={vi.fn()}
       />,
     )
     const empty = renderToStaticMarkup(
@@ -142,8 +152,11 @@ describe('SiteTable', () => {
         sites={[]}
         onToggleActive={vi.fn()}
         togglingIds={new Set()}
+        favoritingIds={new Set()}
+        onToggleFavorite={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
+        onOpenNotes={vi.fn()}
       />,
     )
 
@@ -162,11 +175,79 @@ describe('SiteTable', () => {
         sites={[]}
         onToggleActive={vi.fn()}
         togglingIds={new Set()}
+        favoritingIds={new Set()}
+        onToggleFavorite={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
+        onOpenNotes={vi.fn()}
       />,
     )
 
     expect(markup).toContain('colSpan="5"')
+  })
+
+  it('renders an accessible favorite star with the unfavorited label by default', () => {
+    const markup = renderTable({ favoriteIds: new Set<number>() })
+
+    expect(markup).toContain('aria-label="加入常用 Home NAS"')
+    expect(markup).not.toContain('aria-label="取消常用 Home NAS"')
+    expect(markup).not.toContain('aria-disabled="true"')
+    expect(markup).toContain('data-site-favorite="1"')
+    // 未收藏：不填色。
+    expect(markup).not.toContain('fill-amber-400')
+  })
+
+  it('shows the filled star and the removal label for favorited sites', () => {
+    const markup = renderTable({ favoriteIds: new Set([site.id]) })
+
+    expect(markup).toContain('aria-label="取消常用 Home NAS"')
+    expect(markup).toContain('fill-amber-400')
+    expect(markup).not.toContain('aria-disabled="true"')
+  })
+
+  it('keeps the star inert while favorite data is unavailable', () => {
+    // favoriteIds 缺省 = 收藏数据未就绪：未知不当作未收藏，星标不可操作。
+    const unknown = renderTable()
+    expect(unknown).toContain('aria-label="加入常用 Home NAS"')
+    expect(unknown).toContain('aria-disabled="true"')
+    expect(unknown).toContain('opacity-50')
+
+    // 进行中的星标同样不可重复操作。
+    const pending = renderTable({
+      favoriteIds: new Set<number>(),
+      favoritingIds: new Set([site.id]),
+    })
+    expect(pending).toContain('aria-disabled="true"')
+    expect(pending).not.toContain('disabled=""')
+  })
+
+  it('gates the star while a reorder save is in flight without dropping focus', () => {
+    // 排序保存期间（含切换到表格视图后）：已收藏星标也进入不可操作态，
+    // aria-disabled + 拦截，不用 disabled 属性（保留键盘焦点）。
+    const markup = renderTable({ favoriteIds: new Set([site.id]), favoriteDisabled: true })
+
+    expect(markup).toContain('aria-label="取消常用 Home NAS"')
+    expect(markup).toContain('aria-disabled="true"')
+    expect(markup).not.toContain('disabled=""')
+  })
+
+  it('passes the whole site to the favorite toggle handler', () => {
+    const onToggleFavorite = vi.fn()
+    const markup = renderToStaticMarkup(
+      <SiteTable
+        sites={[site]}
+        onToggleActive={vi.fn()}
+        togglingIds={new Set()}
+        favoriteIds={new Set<number>()}
+        favoritingIds={new Set()}
+        onToggleFavorite={onToggleFavorite}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onOpenNotes={vi.fn()}
+      />,
+    )
+    // 静态渲染下无法触发事件，这里只断言接线属性齐全；点击转发由 SitesPage 层验证。
+    expect(markup).toContain('data-site-favorite="1"')
+    expect(onToggleFavorite).not.toHaveBeenCalled()
   })
 })

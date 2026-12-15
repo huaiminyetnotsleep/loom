@@ -1,6 +1,12 @@
-import { request } from './client'
+import { request, type RequestOptions } from './client'
 import { buildSearchParams } from './query'
-import type { SiteCategoriesDto, SiteDto, SiteInput, SiteListDto } from '@loom/contracts/sites'
+import type {
+  SiteCategoriesDto,
+  SiteDto,
+  SiteFavoritesDto,
+  SiteInput,
+  SiteListDto,
+} from '@loom/contracts/sites'
 
 export type SiteRow = SiteDto
 
@@ -51,9 +57,10 @@ export function buildSiteListSearchParams(params: SiteListParams): URLSearchPara
   })
 }
 
-export const listSites = (params: SiteListParams = {}) => {
+/** 列出站点；options 可透传取消信号等 RequestInit 选项，不影响既有调用方。 */
+export const listSites = (params: SiteListParams = {}, options?: RequestOptions) => {
   const search = buildSiteListSearchParams(params).toString()
-  return request<SiteListDto>(search ? `/api/sites?${search}` : '/api/sites')
+  return request<SiteListDto>(search ? `/api/sites?${search}` : '/api/sites', options)
 }
 
 export const createSite = (input: CreateSiteInput) =>
@@ -63,3 +70,30 @@ export const updateSite = (id: number, input: UpdateSiteInput) =>
   request<SiteRow>(`/api/sites/${id}`, { method: 'PATCH', body: JSON.stringify(input) })
 
 export const removeSite = (id: number) => request<void>(`/api/sites/${id}`, { method: 'DELETE' })
+
+export type SiteFavorites = SiteFavoritesDto
+
+/** 常用站点的独立缓存键：星标变更只改写该键，不重新拉取站点列表分页。 */
+export const siteFavoritesQueryKey = ['site-favorites'] as const
+
+/** 列出常用站点：按加入顺序稳定排序的站点 id。 */
+export const listSiteFavorites = () => request<SiteFavorites>('/api/site-favorites')
+
+/** 加入常用；服务端返回更新后的完整 id 列表。调用方不直接写缓存，以失效重取的最新结果为准。 */
+export const addSiteFavorite = (id: number) =>
+  request<SiteFavorites>(`/api/sites/${id}/favorite`, { method: 'PUT' })
+
+/** 取消常用；服务端返回更新后的完整 id 列表。调用方不直接写缓存，以失效重取的最新结果为准。 */
+export const removeSiteFavorite = (id: number) =>
+  request<SiteFavorites>(`/api/sites/${id}/favorite`, { method: 'DELETE' })
+
+/**
+ * 整批重排常用站点：`expectedSiteIds` 为发起时的完整原顺序（并发保护），
+ * `siteIds` 为完整目标顺序；顺序过期返回 409（favorite_conflict）。
+ * 服务端返回更新后的 id 列表，调用方不直接写缓存，以失效重取的最新结果为准。
+ */
+export const reorderSiteFavorites = (expectedSiteIds: number[], siteIds: number[]) =>
+  request<SiteFavorites>('/api/site-favorites/order', {
+    method: 'PUT',
+    body: JSON.stringify({ expectedSiteIds, siteIds }),
+  })

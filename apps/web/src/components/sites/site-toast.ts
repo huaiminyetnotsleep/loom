@@ -21,3 +21,42 @@ export function notifySiteUpdated(name: string): void {
 export function notifySiteDeleted(name: string): void {
   notifySuccess(`已删除「${name}」`)
 }
+
+/** 加入常用成功。 */
+export function notifySiteFavorited(name: string): void {
+  notifySuccess(`已加入常用「${name}」`)
+}
+
+/** 取消常用成功。 */
+export function notifySiteUnfavorited(name: string): void {
+  notifySuccess(`已取消常用「${name}」`)
+}
+
+/** 收藏操作失败；保持原状态，用 toast 提示可重试。 */
+export function notifySiteFavoriteFailed(name: string, favorite: boolean, reason: string): void {
+  notifyError(favorite ? `加入常用「${name}」失败` : `取消常用「${name}」失败`, reason)
+}
+
+/** 常用站点顺序保存成功。 */
+export function notifyFavoriteOrderSaved(): void {
+  notifySuccess('已保存常用站点顺序')
+}
+
+/**
+ * 顺序已保存但保存后的刷新失败：界面暂按刚保存的顺序展示（写请求已被服务端接受），
+ * 页面错误行提供只读的重新拉取；重取成功后以服务端为准并自动撤下临时展示。
+ * 与「保存失败」区分开，避免诱导重复写。
+ */
+export function notifyFavoriteOrderRefreshFailed(): void {
+  notifyError('顺序已保存，但刷新失败', '界面已按刚保存的顺序展示，请重试拉取最新顺序。')
+}
+
+/** 常用站点顺序保存失败；提示在写请求被拒绝时立即发出，界面随后按服务端校准。 */
+export function notifyFavoriteOrderFailed(reason: string): void {
+  notifyError('保存常用站点顺序失败', reason)
+}
+
+/** 常用站点顺序并发冲突；提示立即发出，界面随后按服务端最新顺序校准。 */
+export function notifyFavoriteOrderConflicted(): void {
+  notifyError('常用站点顺序已变化', '已恢复为最新顺序，请重新调整')
+}

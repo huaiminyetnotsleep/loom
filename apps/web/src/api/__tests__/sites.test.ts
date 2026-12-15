@@ -1,9 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  addSiteFavorite,
   buildSiteListSearchParams,
   createSite,
+  listSiteFavorites,
   listSites,
   removeSite,
+  removeSiteFavorite,
+  reorderSiteFavorites,
+  siteFavoritesQueryKey,
   siteListQueryKey,
   sitesQueryKey,
   updateSite,
@@ -70,13 +75,22 @@ describe('listSites', () => {
   it('requests /api/sites without a query string by default', async () => {
     mocks.request.mockResolvedValue({ sites: [], total: 0, page: 1, pageSize: 50 })
     await listSites()
-    expect(mocks.request).toHaveBeenCalledWith('/api/sites')
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites', undefined)
   })
 
   it('appends the built search params', async () => {
     mocks.request.mockResolvedValue({ sites: [], total: 0, page: 1, pageSize: 50 })
     await listSites({ q: 'nas', active: true, page: 3 })
-    expect(mocks.request).toHaveBeenCalledWith('/api/sites?q=nas&active=true&page=3')
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites?q=nas&active=true&page=3', undefined)
+  })
+
+  it('forwards request options such as an abort signal', async () => {
+    mocks.request.mockResolvedValue({ sites: [], total: 0, page: 1, pageSize: 50 })
+    const controller = new AbortController()
+    await listSites({ q: 'nas' }, { signal: controller.signal })
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites?q=nas', {
+      signal: controller.signal,
+    })
   })
 })
 
@@ -114,5 +128,41 @@ describe('removeSite', () => {
     mocks.request.mockResolvedValue(undefined)
     await removeSite(9)
     expect(mocks.request).toHaveBeenCalledWith('/api/sites/9', { method: 'DELETE' })
+  })
+})
+
+describe('site favorites', () => {
+  it('keeps a dedicated cache key separate from the sites list', () => {
+    expect(siteFavoritesQueryKey).toEqual(['site-favorites'])
+    expect(siteFavoritesQueryKey[0]).not.toBe(sitesQueryKey[0])
+  })
+
+  it('gets /api/site-favorites', async () => {
+    mocks.request.mockResolvedValue({ siteIds: [3, 1] })
+    await expect(listSiteFavorites()).resolves.toEqual({ siteIds: [3, 1] })
+    expect(mocks.request).toHaveBeenCalledWith('/api/site-favorites')
+  })
+
+  it('puts /api/sites/:id/favorite to add a favorite', async () => {
+    mocks.request.mockResolvedValue({ siteIds: [3, 1, 7] })
+    await expect(addSiteFavorite(7)).resolves.toEqual({ siteIds: [3, 1, 7] })
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites/7/favorite', { method: 'PUT' })
+  })
+
+  it('deletes /api/sites/:id/favorite to remove a favorite', async () => {
+    mocks.request.mockResolvedValue({ siteIds: [3] })
+    await expect(removeSiteFavorite(1)).resolves.toEqual({ siteIds: [3] })
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites/1/favorite', { method: 'DELETE' })
+  })
+
+  it('puts the full target order with the expected order to /api/site-favorites/order', async () => {
+    mocks.request.mockResolvedValue({ siteIds: [3, 1, 2] })
+    await expect(reorderSiteFavorites([1, 2, 3], [3, 1, 2])).resolves.toEqual({
+      siteIds: [3, 1, 2],
+    })
+    expect(mocks.request).toHaveBeenCalledWith('/api/site-favorites/order', {
+      method: 'PUT',
+      body: JSON.stringify({ expectedSiteIds: [1, 2, 3], siteIds: [3, 1, 2] }),
+    })
   })
 })

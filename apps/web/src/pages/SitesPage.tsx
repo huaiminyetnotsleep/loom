@@ -1,25 +1,57 @@
-import { useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { SiteRow } from '@/api'
 import { sitesQueryKey, updateSite } from '@/api'
-import { SiteCardList } from '@/components/sites/SiteCardList'
+import { ApiError } from '@/api/client'
+import { SiteCategoryGroups } from '@/components/sites/SiteCategoryGroups'
 import { SiteDeleteDialog } from '@/components/sites/SiteDeleteDialog'
 import { SiteFormDialog } from '@/components/sites/SiteFormDialog'
 import { SiteTable } from '@/components/sites/SiteTable'
 import { SiteToolbar } from '@/components/sites/SiteToolbar'
-import { describeSiteError } from '@/components/sites/site-errors'
-import { notifySiteToggled, notifySiteToggleFailed } from '@/components/sites/site-toast'
+import { describeFavoriteOrderError, describeSiteError } from '@/components/sites/site-errors'
+import { shouldRestoreFavoriteStarFocus } from '@/components/sites/site-focus'
+import {
+  notifyFavoriteOrderConflicted,
+  notifyFavoriteOrderFailed,
+  notifyFavoriteOrderRefreshFailed,
+  notifyFavoriteOrderSaved,
+  notifySiteFavoriteFailed,
+  notifySiteFavorited,
+  notifySiteToggled,
+  notifySiteToggleFailed,
+  notifySiteUnfavorited,
+} from '@/components/sites/site-toast'
 import {
   SITES_DEFAULT_PAGE_SIZE,
   SITES_PAGE_SIZE_OPTIONS,
   hasActiveFilters,
+  toSiteListFilters,
 } from '@/components/sites/site-list-query'
+import {
+  resolveFavoriteDisplayIds,
+  resolveFavoriteSortState,
+  type FavoriteSortState,
+} from '@/components/sites/site-favorite-order'
+import { saveFavoriteOrder } from '@/components/sites/site-favorite-order-sync'
+import { pickFavoriteSites } from '@/components/sites/site-groups'
+import { useSiteAllSites } from '@/components/sites/use-site-all'
+import { useSiteFavorites } from '@/components/sites/use-site-favorites'
 import { useSiteList } from '@/components/sites/use-site-list'
+import { useSiteView } from '@/components/sites/use-site-view'
+import { toggleSiteFavorite } from '@/components/sites/site-favorite-toggle'
+import { usePendingIds } from '@/components/sites/use-pending-ids'
+import { isUsableDialogOpener, shouldRestoreLayoutFocus } from '@/components/sites/site-focus'
+import { NotesDialog } from '@/components/shared/NotesDialog'
 import { Pagination } from '@/components/shared/Pagination'
+import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 import { listPageLoading } from '@/components/shared/use-list-query'
 import { focusFirstVisible } from '@/lib/focus'
+import { useMediaQuery } from '@/lib/use-media-query'
 import { useGlobalLoading } from '@/stores/loading'
 import { Button } from '@/components/ui/button'
+
+/** 与 Tailwind 的 lg 断点一致（64rem = 1024px）：以下只显示卡片，及以上显示所选视图。 */
+const DESKTOP_LAYOUT_QUERY = '(min-width: 64rem)'
 
 /** 启用开关一次切换的载荷。 */
 interface ToggleActiveVariables {
@@ -28,7 +60,36 @@ interface ToggleActiveVariables {
   active: boolean
 }
 
+/** 收藏星标一次切换的载荷。 */
+interface FavoriteToggleVariables {
+  site: SiteRow
+  /** true 加入常用，false 取消常用。 */
+  favorite: boolean
+}
+
+/** 列表加载失败的错误行：卡片与表格视图共用文案，仅重试的查询不同。 */
+function listErrorRow(message: string, onRetry: () => void) {
+  return (
+    <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+      <span>{message}</span>
+      <Button type="button" variant="link" onClick={onRetry}>
+        重试
+      </Button>
+    </div>
+  )
+}
+
+/** 两个视图共用的加载占位。 */
+const listLoadingBlock = <div className="min-h-64" aria-busy="true" />
+
 export default function SitesPage() {
+  const queryClient = useQueryClient()
+
+  // 断点监听只注册一次；窄屏固定卡片，桌面端使用可记忆的视图偏好。
+  const desktopLayout = useMediaQuery(DESKTOP_LAYOUT_QUERY)
+  const { view, selectView } = useSiteView(desktopLayout)
+
+  // 表格视图使用服务端分页；卡片视图改走整表加载，两个查询互不预取。
   const {
     state,
     searchInput,
@@ -39,16 +100,30 @@ export default function SitesPage() {
     setPageSize,
     clearFilters,
     query,
-  } = useSiteList()
-  const queryClient = useQueryClient()
+  } = useSiteList({ enabled: view === 'table' })
+  // 卡片筛选不含分页；React Query 按内容序列化缓存键，翻页/改每页条数不会触发整表重取。
+  const cardFilters = toSiteListFilters(state)
+  const cardQuery = useSiteAllSites({ filters: cardFilters, enabled: view === 'card' })
+  const cardSites = cardQuery.data?.sites ?? []
+  const cardTotal = cardQuery.data?.total ?? 0
 
   const sites = query.data?.sites ?? []
   const total = query.data?.total ?? 0
   const pageSize = query.data?.pageSize ?? SITES_DEFAULT_PAGE_SIZE
   const filtered = hasActiveFilters(state)
-  // 页码超出总页数时先保持加载态，等待回落到最后一页，避免闪出错误的空状态。
-  const loading = listPageLoading(query, sites, total)
+  // 卡片视图只在首次整表加载期间显示加载态；表格沿用页码回落前的加载判定。
+  const loading = view === 'card' ? cardQuery.isPending : listPageLoading(query, sites, total)
   useGlobalLoading(loading)
+
+  // 只播报当前视图已取到数据的总数，尚未取到时保持为空，避免读出另一视图的旧值。
+  const totalAnnouncement =
+    view === 'card'
+      ? cardQuery.data
+        ? `共 ${cardTotal} 个站点`
+        : ''
+      : query.data
+        ? `共 ${total} 个站点`
+        : ''
 
   // 表单为谁打开：null + 关闭 = 没打开；null + 打开 = 新建；某个站点 = 编辑。
   const [formSite, setFormSite] = useState<SiteRow | null>(null)
@@ -59,9 +134,51 @@ export default function SitesPage() {
   const openerRef = useRef<HTMLElement | null>(null)
   const createButtonRef = useRef<HTMLButtonElement | null>(null)
 
+  // 记录页面内最后获得焦点的元素：断点切换卸载列表或视图切换组时浏览器会把焦点掉回 body，
+  // 用它区分「原控件真的随视图消失」与「本来就没有焦点或故意失焦」。
+  const lastFocusedRef = useRef<Element | null>(null)
+
+  // 备注弹窗由页面统一持有，切换视图或断点时不会被卸载；原触发按钮消失时焦点退回新建按钮。
+  const {
+    target: notesSite,
+    openNotes,
+    closeNotes,
+    restoreNotesFocus,
+  } = useNotesDialog<SiteRow>(createButtonRef)
+
+  const dialogOpen = formOpen || deleteSite !== null || notesSite !== null
+
+  // 断点变化可能卸载当前列表视图或视图切换组；只有原聚焦控件确实消失且焦点已掉回 body 时才兜底，
+  // 初始加载、本来就在 body、焦点仍在其它控件或弹窗内时都不抢焦点。
+  const previousDesktopLayoutRef = useRef(desktopLayout)
+  useEffect(() => {
+    if (previousDesktopLayoutRef.current === desktopLayout) return
+    previousDesktopLayoutRef.current = desktopLayout
+    const activeElement = document.activeElement
+    const focusLost = activeElement === null || activeElement === document.body
+    if (
+      !shouldRestoreLayoutFocus({
+        focusLost,
+        dialogOpen,
+        lastFocused: lastFocusedRef.current,
+      })
+    ) {
+      return
+    }
+    focusFirstVisible(createButtonRef.current)
+  }, [desktopLayout, dialogOpen])
+
+  // 非断点导致的卸载（如加载态、错误态）也可能让已记录的焦点节点断开；
+  // 放在断点兜底之后清掉陈旧引用，避免之后的断点变化误判为原控件随断点消失。
+  useEffect(() => {
+    if (lastFocusedRef.current && !lastFocusedRef.current.isConnected) {
+      lastFocusedRef.current = null
+    }
+  })
+
   const captureOpener = () => {
-    openerRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const activeElement = document.activeElement
+    openerRef.current = isUsableDialogOpener(activeElement) ? activeElement : null
   }
 
   const openCreate = () => {
@@ -89,11 +206,7 @@ export default function SitesPage() {
   }
 
   // 启用开关：请求由页面统一发出；进行中忽略重复切换，结果统一用右下角 toast 提示。
-  const [togglingIds, setTogglingIds] = useState<ReadonlySet<number>>(() => new Set())
-
-  // 进行中的拦截用 ref 同步判断：同一时刻的两次触发都发生在重新渲染之前，
-  // 只看 togglingIds 这个 state 拦不住，ref 的 Set 原地增删则即时生效。
-  const togglingIdsRef = useRef<Set<number>>(new Set())
+  const toggling = usePendingIds()
 
   const toggleMutation = useMutation({
     mutationFn: async ({ site, active }: ToggleActiveVariables) => {
@@ -115,24 +228,170 @@ export default function SitesPage() {
       )
     },
     onSettled: (_data, _error, variables) => {
-      togglingIdsRef.current.delete(variables.site.id)
-      setTogglingIds((prev) => {
-        const next = new Set(prev)
-        next.delete(variables.site.id)
-        return next
-      })
+      toggling.release(variables.site.id)
     },
   })
 
   const handleToggleActive = (site: SiteRow) => {
-    if (togglingIdsRef.current.has(site.id)) return
-    togglingIdsRef.current.add(site.id)
-    setTogglingIds((prev) => new Set(prev).add(site.id))
+    if (toggling.idsRef.current.has(site.id)) return
+    toggling.acquire(site.id)
     toggleMutation.mutate({ site, active: !site.is_active })
   }
 
+  // 常用站点：页面级单实例查询，两个视图的星标共用同一份缓存；
+  // 未知（加载中/失败）时星标不可操作，不把未知当作全未收藏。
+  const favoritesQuery = useSiteFavorites()
+  const favoriteSiteIds = favoritesQuery.data?.siteIds
+  const favoriteIdsSet = useMemo(() => new Set(favoriteSiteIds ?? []), [favoriteSiteIds])
+
+  const favoriting = usePendingIds()
+  // 记录触发收藏操作的星标元素：取消常用使常用分组卡片卸载时，把焦点还给同站点仍存留的星标。
+  const favoriteStarRef = useRef<{ siteId: number; element: Element } | null>(null)
+
+  // 收藏切换：服务端成功后精确失效并等待常用站点查询重取（不直接采用写接口返回
+  // 的快照，避免并发切换或旧 GET 乱序返回时过期快照覆盖新状态）；
+  // 单纯星标变更只改收藏键，不失效站点列表，避免重新拉取整套分页。
+  const favoriteMutation = useMutation({
+    mutationFn: ({ site, favorite }: FavoriteToggleVariables) =>
+      toggleSiteFavorite(queryClient, site.id, favorite),
+    onSuccess: (_data, variables) => {
+      if (variables.favorite) notifySiteFavorited(variables.site.name)
+      else notifySiteUnfavorited(variables.site.name)
+    },
+    onError: (error: unknown, variables) => {
+      notifySiteFavoriteFailed(
+        variables.site.name,
+        variables.favorite,
+        describeSiteError(error, '操作失败'),
+      )
+    },
+    onSettled: (_data, _error, variables) => {
+      favoriting.release(variables.site.id)
+      // 焦点恢复等重渲染完成后再判断：此时常用分组卡片已卸载、同站点星标已重新就位。
+      const recorded = favoriteStarRef.current
+      if (recorded?.siteId !== variables.site.id) return
+      favoriteStarRef.current = null
+      window.setTimeout(() => {
+        if (!shouldRestoreFavoriteStarFocus(recorded.element, document.activeElement)) return
+        document
+          .querySelector<HTMLButtonElement>(`[data-site-favorite="${variables.site.id}"]`)
+          ?.focus()
+      }, 0)
+    },
+  })
+
+  const handleToggleFavorite = (site: SiteRow) => {
+    if (favoriting.idsRef.current.has(site.id)) return
+    // 排序保存期间星标整体不可操作（渲染层已 aria-disabled，这里兜底拦截）。
+    if (orderSaving) return
+    favoriting.acquire(site.id)
+    const activeElement = document.activeElement
+    favoriteStarRef.current = activeElement ? { siteId: site.id, element: activeElement } : null
+    favoriteMutation.mutate({ site, favorite: !favoriteIdsSet.has(site.id) })
+  }
+
+  // ---- 常用站点拖拽排序：乐观顺序 + 服务端校验 ----
+  // 拖动确认后先按新顺序渲染（pendingOrder）。锁与展示分开演进：
+  // - 写请求被拒绝（含 409）：onWriteRejected 在收到 PUT 错误时立即撤下预览并
+  //   提示一次（不等校准），展示回落到缓存里最近可信的服务端顺序；校准 GET 由
+  //   saveFavoriteOrder 继续等待，mutation 结算前 isPending 保持，锁不会提前释放。
+  // - 写成功但校准重取失败：查询保持真实错误态（页面错误行提供只读 GET 重试），
+  //   refreshFailedOrder 按刚保存的顺序临时展示；重试或后台重取一旦成功，查询
+  //   回到成功态，临时顺序随即撤下，期间不允许基于不确定顺序发起新写请求。
+  const [pendingOrder, setPendingOrder] = useState<number[] | null>(null)
+  const [refreshFailedOrder, setRefreshFailedOrder] = useState<number[] | null>(null)
+
+  // 当前筛选下可见的常用站点数：少于完整集合说明有常用站点被隐藏，禁止排序。
+  const displayedFavoriteCount = useMemo(
+    () => pickFavoriteSites(cardSites, favoriteSiteIds ?? []).length,
+    [cardSites, favoriteSiteIds],
+  )
+
+  const reorderMutation = useMutation({
+    mutationFn: ({ expected, next }: { expected: number[]; next: number[] }) =>
+      saveFavoriteOrder(queryClient, expected, next, {
+        // 写请求被拒绝：此刻立即撤下未保存预览并给出对应提示（只提示一次），
+        // 校准在后台继续；mutation 在 saveFavoriteOrder 内等待校准完成才结算，
+        // 锁保持到校准结束。
+        onWriteRejected: (error) => {
+          setPendingOrder(null)
+          if (error instanceof ApiError && error.code === 'favorite_conflict') {
+            notifyFavoriteOrderConflicted()
+          } else {
+            notifyFavoriteOrderFailed(describeFavoriteOrderError(error))
+          }
+        },
+      }),
+    onSuccess: (result) => {
+      // saveFavoriteOrder 返回前已完成失效重取；撤下预览即回到服务端最新顺序。
+      setPendingOrder(null)
+      if (result.outcome === 'refresh-failed') {
+        // 已保存但刷新失败：查询保持错误态（错误行提供只读 GET 重试），界面暂按
+        // 刚保存的顺序展示，不把写请求快照写进缓存——那会把错误态翻回成功态、
+        // 吞掉重试入口；查询回到成功态时由下方 effect 自动撤下临时顺序。
+        setRefreshFailedOrder(result.savedOrder)
+        notifyFavoriteOrderRefreshFailed()
+      } else {
+        notifyFavoriteOrderSaved()
+      }
+    },
+  })
+
+  // 刷新失败期间的临时顺序只保留到查询恢复成功为止：只读重试或后台重取一旦
+  // 成功，服务端数据就位，撤下临时顺序，错误行随 isError 翻转一起消失。
+  const favoritesReady = favoritesQuery.isSuccess
+  useEffect(() => {
+    if (refreshFailedOrder !== null && favoritesReady) setRefreshFailedOrder(null)
+  }, [refreshFailedOrder, favoritesReady])
+
+  // 排序保存全流程（提交 → 校准 → 必要时等待只读重试刷新）完成前，手柄与星标
+  // 整体不可操作：展示顺序还不确定（预览、校准中或仅临时展示）时不得再次写入。
+  const orderSaving =
+    pendingOrder !== null || reorderMutation.isPending || refreshFailedOrder !== null
+
+  const favoriteSortState = useMemo<FavoriteSortState | undefined>(() => {
+    if (!favoriteSiteIds) return undefined
+    return resolveFavoriteSortState({
+      favoriteIds: favoriteSiteIds,
+      displayedCount: displayedFavoriteCount,
+      saving: orderSaving,
+      toggling: favoriting.ids.size > 0,
+    })
+  }, [favoriteSiteIds, orderSaving, displayedFavoriteCount, favoriting.ids])
+
+  // 展示顺序只在集合未变时采用乐观预览或刷新失败的临时顺序；集合有增删（并发
+  // 切换、其他端同步）时退回最新服务端集合与顺序，避免丢新增项、保留已取消的
+  // 实心星或诱发误收藏。刷新失败的临时顺序优先于不会并存的保存预览。
+  const favoriteDisplayIds = useMemo(
+    () => resolveFavoriteDisplayIds(refreshFailedOrder ?? pendingOrder, favoriteSiteIds),
+    [refreshFailedOrder, pendingOrder, favoriteSiteIds],
+  )
+
+  const handleReorderFavorites = (nextIds: number[], expectedIds: number[]) => {
+    // 有星标切换未完成或排序流程未结束（保存、校准、刷新失败重试期）时不开起新
+    // 的保存：展示集合或顺序还不可信。正常路径下手柄已禁用，这里兜底拦截同步
+    // 触发的提交。
+    if (orderSaving || favoriting.idsRef.current.size > 0) return
+    setPendingOrder(nextIds)
+    reorderMutation.mutate({ expected: expectedIds, next: nextIds })
+  }
+
   return (
-    <div className="w-full">
+    <div
+      className="w-full"
+      onFocusCapture={(event) => {
+        if (event.target instanceof Element) {
+          lastFocusedRef.current = event.target
+        }
+      }}
+      onBlurCapture={(event) => {
+        // 用户主动失焦（点到空白、焦点移出页面）时清掉记录；节点随视图卸载时
+        // 浏览器可能不发 blur，即使发了节点也已断开，保留引用给断点兜底判断。
+        if (event.target instanceof Element && event.target.isConnected) {
+          lastFocusedRef.current = null
+        }
+      }}
+    >
       <SiteToolbar
         searchInput={searchInput}
         onSearchChange={setSearchInput}
@@ -142,46 +401,64 @@ export default function SitesPage() {
         onActiveChange={setActive}
         onCreate={openCreate}
         createButtonRef={createButtonRef}
+        view={view}
+        onViewChange={selectView}
+        desktopLayout={desktopLayout}
       />
       <p role="status" aria-live="polite" className="sr-only">
-        {query.data ? `共 ${total} 个站点` : ''}
+        {totalAnnouncement}
       </p>
-      {query.isError ? (
-        <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-          <span>站点列表加载失败。</span>
-          <Button type="button" variant="link" onClick={() => void query.refetch()}>
-            重试
-          </Button>
-        </div>
+      {/* 收藏数据失败不阻塞列表，但星标进入不可操作的未知态；给出可重试的错误行。
+          刷新失败期（顺序已保存）与加载失败共用同一只读 GET 重试入口，文案区分。 */}
+      {favoritesQuery.isError &&
+        listErrorRow(
+          refreshFailedOrder !== null ? '常用站点顺序已保存，但刷新失败。' : '常用站点加载失败。',
+          () => void favoritesQuery.refetch(),
+        )}
+      {view === 'card' ? (
+        cardQuery.isError ? (
+          listErrorRow('站点列表加载失败。', () => void cardQuery.refetch())
+        ) : loading ? (
+          listLoadingBlock
+        ) : (
+          <div className="animate-in fade-in-0 duration-200">
+            <SiteCategoryGroups
+              sites={cardSites}
+              favoriteIds={favoriteSiteIds}
+              favoriteDisplayIds={favoriteDisplayIds}
+              favoriteSort={favoriteSortState}
+              onReorderFavorites={handleReorderFavorites}
+              favoritingIds={favoriting.ids}
+              favoriteDisabled={orderSaving}
+              onToggleFavorite={handleToggleFavorite}
+              filtered={filtered}
+              onClearFilters={clearFilters}
+              onEdit={openEdit}
+              onDelete={openDelete}
+            />
+          </div>
+        )
+      ) : query.isError ? (
+        listErrorRow('站点列表加载失败。', () => void query.refetch())
       ) : loading ? (
-        <div className="min-h-64" aria-busy="true" />
+        listLoadingBlock
       ) : (
         <div className="animate-in fade-in-0 duration-200">
-          {/* 窄于 1024px 用卡片列表，1024px 及以上用表格；两种视图共用同一组分页与操作回调。 */}
-          <div className="lg:hidden">
-            <SiteCardList
-              sites={sites}
-              filtered={filtered}
-              onClearFilters={clearFilters}
-              onToggleActive={handleToggleActive}
-              togglingIds={togglingIds}
-              onEdit={openEdit}
-              onDelete={openDelete}
-              fallbackFocusRef={createButtonRef}
-            />
-          </div>
-          <div className="hidden lg:block">
-            <SiteTable
-              sites={sites}
-              filtered={filtered}
-              onClearFilters={clearFilters}
-              onToggleActive={handleToggleActive}
-              togglingIds={togglingIds}
-              onEdit={openEdit}
-              onDelete={openDelete}
-              fallbackFocusRef={createButtonRef}
-            />
-          </div>
+          <SiteTable
+            sites={sites}
+            filtered={filtered}
+            onClearFilters={clearFilters}
+            onToggleActive={handleToggleActive}
+            togglingIds={toggling.ids}
+            // 收藏数据未就绪时传 undefined：星标进入不可操作的未知态。
+            favoriteIds={favoriteSiteIds === undefined ? undefined : favoriteIdsSet}
+            favoritingIds={favoriting.ids}
+            favoriteDisabled={orderSaving}
+            onToggleFavorite={handleToggleFavorite}
+            onEdit={openEdit}
+            onDelete={openDelete}
+            onOpenNotes={openNotes}
+          />
           {total > 0 && (
             <Pagination
               label="站点列表分页"
@@ -208,6 +485,16 @@ export default function SitesPage() {
           if (!next) setDeleteSite(null)
         }}
         onCloseAutoFocus={restoreFocus}
+      />
+      <NotesDialog
+        open={notesSite !== null}
+        onOpenChange={(next) => {
+          if (!next) closeNotes()
+        }}
+        title={`备注 · ${notesSite?.name ?? ''}`}
+        description="查看该站点的完整备注"
+        content={notesSite?.notes ?? null}
+        onCloseAutoFocus={restoreNotesFocus}
       />
     </div>
   )

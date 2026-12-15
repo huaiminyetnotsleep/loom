@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import type { MouseEvent } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
 import type { SiteRow } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -11,11 +11,11 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { NotesDialog } from '@/components/shared/NotesDialog'
+import { cn } from '@/lib/utils'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
-import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 import { SiteActiveSwitch } from './SiteActiveSwitch'
 import { SiteEmptyState } from './SiteEmptyState'
+import { SiteFavoriteStar } from './SiteFavoriteStar'
 import { SiteIcon } from './SiteIcon'
 
 export interface SiteTableProps {
@@ -27,10 +27,17 @@ export interface SiteTableProps {
   onToggleActive: (site: SiteRow) => void
   /** 启用开关请求进行中的站点 id；对应的开关忽略重复触发并显示为不可用。 */
   togglingIds: ReadonlySet<number>
+  /** 常用站点 id 集合；undefined 表示收藏数据未就绪，星标不可操作（未知不当作未收藏）。 */
+  favoriteIds?: ReadonlySet<number>
+  /** 收藏请求进行中的站点 id；同站点与卡片视图共享进行中状态。 */
+  favoritingIds: ReadonlySet<number>
+  /** 页面级互斥期间（如排序保存）星标整体不可操作；保留焦点，仅拦截点击。 */
+  favoriteDisabled?: boolean
+  onToggleFavorite: (site: SiteRow) => void
   onEdit: (site: SiteRow) => void
   onDelete: (site: SiteRow) => void
-  /** 触发按钮断开或不可见时的焦点兜底，通常是页面顶部的稳定控件。 */
-  fallbackFocusRef?: RefObject<HTMLButtonElement | null>
+  /** 打开某站点备注全文弹窗；弹窗由页面统一持有，切换视图或断点时不会被卸载。 */
+  onOpenNotes: (event: MouseEvent<HTMLButtonElement>, site: SiteRow) => void
 }
 
 /** 站点表格：名称链接在新标签页打开，备注在弹窗中查看全文，启用开关与行操作由页面处理。 */
@@ -40,44 +47,42 @@ export function SiteTable({
   onClearFilters,
   onToggleActive,
   togglingIds,
+  favoriteIds,
+  favoritingIds,
+  favoriteDisabled,
+  onToggleFavorite,
   onEdit,
   onDelete,
-  fallbackFocusRef,
+  onOpenNotes,
 }: SiteTableProps) {
-  const {
-    target: notesSite,
-    openNotes,
-    closeNotes,
-    restoreNotesFocus,
-  } = useNotesDialog<SiteRow>(fallbackFocusRef)
-
   return (
-    <>
-      <div className="overflow-hidden rounded-lg border">
-        <TooltipProvider delayDuration={150}>
-          <Table>
-            <TableHeader>
+    <div className="overflow-hidden rounded-lg border">
+      <TooltipProvider delayDuration={150}>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>站点</TableHead>
+              <TableHead className="min-w-36">分类</TableHead>
+              <TableHead className="w-[30%]">备注</TableHead>
+              <TableHead className="whitespace-nowrap">状态</TableHead>
+              <TableHead className="text-right whitespace-nowrap">操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {sites.length === 0 ? (
               <TableRow>
-                <TableHead>站点</TableHead>
-                <TableHead className="min-w-36">分类</TableHead>
-                <TableHead className="w-[30%]">备注</TableHead>
-                <TableHead className="whitespace-nowrap">状态</TableHead>
-                <TableHead className="text-right whitespace-nowrap">操作</TableHead>
+                <TableCell colSpan={5} className="whitespace-normal">
+                  <SiteEmptyState
+                    filtered={filtered}
+                    onClearFilters={onClearFilters}
+                    className="min-h-36 py-6"
+                  />
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sites.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="whitespace-normal">
-                    <SiteEmptyState
-                      filtered={filtered}
-                      onClearFilters={onClearFilters}
-                      className="min-h-36 py-6"
-                    />
-                  </TableCell>
-                </TableRow>
-              ) : (
-                sites.map((site) => (
+            ) : (
+              sites.map((site) => {
+                const favorite = favoriteIds?.has(site.id)
+                return (
                   <TableRow key={site.id}>
                     <TableCell className="min-w-48 whitespace-normal">
                       <div className="flex items-center gap-2.5">
@@ -114,7 +119,7 @@ export function SiteTable({
                         <NotesPreviewButton
                           label={site.name}
                           notes={site.notes}
-                          onOpen={(event) => openNotes(event, site)}
+                          onOpen={(event) => onOpenNotes(event, site)}
                           className="-my-1 w-full max-w-64"
                         />
                       ) : (
@@ -130,6 +135,26 @@ export function SiteTable({
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <SiteFavoriteStar
+                              site={site}
+                              favorite={favorite}
+                              pending={favoritingIds.has(site.id)}
+                              disabled={favoriteDisabled}
+                              size="icon-sm"
+                              className={cn(
+                                'text-muted-foreground hover:text-foreground',
+                                // 暗色下同样清晰：填充用 amber-400，描边随收藏状态切换。
+                                favorite && 'hover:text-amber-500',
+                              )}
+                              onToggleFavorite={onToggleFavorite}
+                            />
+                          </TooltipTrigger>
+                          <TooltipContent side="top" sideOffset={6}>
+                            {favorite ? '取消常用' : '加入常用'}
+                          </TooltipContent>
+                        </Tooltip>
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
@@ -167,22 +192,12 @@ export function SiteTable({
                       </div>
                     </TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </TooltipProvider>
-      </div>
-      <NotesDialog
-        open={notesSite !== null}
-        onOpenChange={(next) => {
-          if (!next) closeNotes()
-        }}
-        title={`备注 · ${notesSite?.name ?? ''}`}
-        description="查看该站点的完整备注"
-        content={notesSite?.notes ?? null}
-        onCloseAutoFocus={restoreNotesFocus}
-      />
-    </>
+                )
+              })
+            )}
+          </TableBody>
+        </Table>
+      </TooltipProvider>
+    </div>
   )
 }

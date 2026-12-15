@@ -161,3 +161,45 @@ export interface SiteListDto {
 export interface SiteCategoriesDto {
   categories: { name: string; count: number }[]
 }
+
+/**
+ * 常用站点列表：按收藏顺序稳定排列的站点 id（数据库按 `favorite_position`、`id`
+ * 排序）。null（未收藏）不出现；顺序由加入顺序与显式重排共同决定，客户端直接按该顺序展示。
+ */
+export interface SiteFavoritesDto {
+  siteIds: number[]
+}
+
+/** 常用站点单个 id：正整数。重复与集合一致性由服务层结合数据库状态判定。 */
+const favoriteOrderIdSchema = z.number().int('站点 id 必须是整数').positive('站点 id 必须是正整数')
+
+/**
+ * 重排请求单数组的条目上限（`siteIds` 与 `expectedSiteIds` 各自适用）。收藏总数
+ * 本身没有上限；前端在收藏超过该上限时直接禁用排序并提示原因，不发注定 400 的
+ * 请求。上限只为拒绝异常载荷，不限制正常规模（远超常用站点数量）。
+ */
+export const SITE_FAVORITE_ORDER_MAX_ITEMS = 1000
+
+/**
+ * 常用站点重排请求体：`siteIds` 为完整目标顺序，`expectedSiteIds` 为发起时的
+ * 完整原顺序（并发保护）。两者必须是同一集合的重排；数组绑定 JSON 后整批写入，
+ * 上限见 `SITE_FAVORITE_ORDER_MAX_ITEMS`。
+ */
+export const siteFavoriteOrderSchema = z
+  .object({
+    siteIds: z
+      .array(favoriteOrderIdSchema)
+      .min(1, '目标顺序不能为空')
+      .max(SITE_FAVORITE_ORDER_MAX_ITEMS, `目标顺序最多 ${SITE_FAVORITE_ORDER_MAX_ITEMS} 项`),
+    expectedSiteIds: z
+      .array(favoriteOrderIdSchema)
+      .min(1, '预期原顺序不能为空')
+      .max(SITE_FAVORITE_ORDER_MAX_ITEMS, `预期原顺序最多 ${SITE_FAVORITE_ORDER_MAX_ITEMS} 项`),
+  })
+  .refine((value) => value.siteIds.length === value.expectedSiteIds.length, {
+    message: '目标顺序与预期原顺序长度不一致',
+    path: ['siteIds'],
+  })
+
+/** 校验后的常用站点重排输入。 */
+export type SiteFavoriteOrderInput = z.infer<typeof siteFavoriteOrderSchema>

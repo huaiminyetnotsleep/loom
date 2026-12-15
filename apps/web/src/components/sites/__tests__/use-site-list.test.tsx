@@ -10,8 +10,8 @@ vi.mock('@tanstack/react-query', () => ({
   },
 }))
 
-function ListConsumer() {
-  useSiteList()
+function ListConsumer({ enabled = true }: { enabled?: boolean }) {
+  useSiteList({ enabled })
   return null
 }
 
@@ -21,5 +21,15 @@ describe('useSiteList', () => {
     renderToStaticMarkup(<ListConsumer />)
     expect(mocks.options).toBeDefined()
     expect(mocks.options).not.toHaveProperty('placeholderData')
+  })
+
+  it('enables the paged query by default and passes enabled through', () => {
+    mocks.options = undefined
+    renderToStaticMarkup(<ListConsumer />)
+    expect(mocks.options).toMatchObject({ enabled: true })
+
+    mocks.options = undefined
+    renderToStaticMarkup(<ListConsumer enabled={false} />)
+    expect(mocks.options).toMatchObject({ enabled: false })
   })
 })

@@ -2,8 +2,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import { SiteToolbar } from '../SiteToolbar'
+import type { SiteToolbarProps } from '../SiteToolbar'
 
-function renderToolbar(searchInput = '') {
+function renderToolbar(searchInput = '', overrides: Partial<SiteToolbarProps> = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
@@ -15,6 +16,10 @@ function renderToolbar(searchInput = '') {
         active="all"
         onActiveChange={vi.fn()}
         onCreate={vi.fn()}
+        view="card"
+        onViewChange={vi.fn()}
+        desktopLayout={false}
+        {...overrides}
       />
     </QueryClientProvider>,
   )
@@ -46,5 +51,29 @@ describe('SiteToolbar', () => {
     const markup = renderToolbar()
 
     expect(markup).toContain('新建站点')
+  })
+
+  it('hides the view switch on narrow screens but keeps the create entry', () => {
+    const markup = renderToolbar()
+
+    expect(markup).not.toContain('aria-label="站点视图切换"')
+    expect(markup).not.toContain('aria-label="卡片视图"')
+    expect(markup).not.toContain('aria-label="表格视图"')
+    expect(markup).toContain('新建站点')
+  })
+
+  it('renders the desktop view switch right before the create button', () => {
+    const markup = renderToolbar('', { desktopLayout: true, view: 'table' })
+
+    const group = markup.indexOf('aria-label="站点视图切换"')
+    const tableButton = markup.indexOf('aria-label="表格视图"')
+    const createButton = markup.indexOf('新建站点')
+    expect(group).toBeGreaterThanOrEqual(0)
+    expect(group).toBeLessThan(tableButton)
+    expect(tableButton).toBeLessThan(createButton)
+    // 切换组与新建按钮同处工具栏右侧，窄屏时不会占用空间；工具栏允许换行避免溢出。
+    expect(markup).toContain('flex-wrap')
+    expect(markup).toContain('shrink-0')
+    expect(markup).toContain('lg:ml-0')
   })
 })

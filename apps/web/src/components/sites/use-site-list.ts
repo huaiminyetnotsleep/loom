@@ -7,8 +7,9 @@ import type { SiteActiveFilter } from './site-list-query'
 /**
  * 站点列表的查询条件与请求：防抖搜索、参数、查询与页码回落由
  * `useListQuery` 统一处理，这里只提供站点自己的 reducer 与条件 setter。
+ * `enabled` 透传给查询：卡片视图不使用服务端分页时暂停本请求，避免重复拉取。
  */
-export function useSiteList() {
+export function useSiteList({ enabled = true }: { enabled?: boolean } = {}) {
   const [state, dispatch] = useReducer(siteListReducer, initialSiteListState)
   const { searchInput, setSearchInput, query } = useListQuery({
     state,
@@ -16,6 +17,7 @@ export function useSiteList() {
     toParams: toSiteListParams,
     queryKey: siteListQueryKey,
     fetcher: listSites,
+    enabled,
   })
 
   return {

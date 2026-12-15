@@ -22,21 +22,23 @@
 
 ## sites — 站点
 
-| 字段      | 类型    | 约束                                                     | 说明                                  |
-| --------- | ------- | -------------------------------------------------------- | ------------------------------------- |
-| id        | INTEGER | PRIMARY KEY（自增）                                      | 主键                                  |
-| name      | TEXT    | NOT NULL UNIQUE COLLATE NOCASE，`length(trim(name)) > 0` | 站点名称；唯一性对 ASCII 不区分大小写 |
-| url       | TEXT    | NOT NULL，`length(trim(url)) > 0`                        | 网站地址；格式由服务端 Zod 契约校验   |
-| category  | TEXT    | 可空                                                     | 分类；空值一律存 NULL                 |
-| icon_url  | TEXT    | 可空                                                     | 图标地址；空值一律存 NULL             |
-| notes     | TEXT    | 可空                                                     | 备注；空值一律存 NULL                 |
-| is_active | INTEGER | NOT NULL DEFAULT 1，CHECK `is_active IN (0, 1)`          | 启用开关；仓储边界与布尔值互转        |
+| 字段              | 类型    | 约束                                                     | 说明                                                            |
+| ----------------- | ------- | -------------------------------------------------------- | --------------------------------------------------------------- |
+| id                | INTEGER | PRIMARY KEY（自增）                                      | 主键                                                            |
+| name              | TEXT    | NOT NULL UNIQUE COLLATE NOCASE，`length(trim(name)) > 0` | 站点名称；唯一性对 ASCII 不区分大小写                           |
+| url               | TEXT    | NOT NULL，`length(trim(url)) > 0`                        | 网站地址；格式由服务端 Zod 契约校验                             |
+| category          | TEXT    | 可空                                                     | 分类；空值一律存 NULL                                           |
+| icon_url          | TEXT    | 可空                                                     | 图标地址；空值一律存 NULL                                       |
+| notes             | TEXT    | 可空                                                     | 备注；空值一律存 NULL                                           |
+| is_active         | INTEGER | NOT NULL DEFAULT 1，CHECK `is_active IN (0, 1)`          | 启用开关；仓储边界与布尔值互转                                  |
+| favorite_position | INTEGER | 可空                                                     | 常用顺序（迁移 0012 追加）；NULL 表示未收藏，有值即按值升序展示 |
 
 设计要点：
 
 - 名称唯一性由列上的 `COLLATE NOCASE` 兜底（只折叠 ASCII 字母，与标签的口径一致）；API 层先查后插并返回 409，且名称比较同样大小写不敏感。
 - `url` 必填：`http://` 或 `https://` 开头（协议名不区分大小写）、能被 URL 解析器解析且主机名非空；不限制主机名格式，localhost、内网 IP、短主机名与中文域名等自托管地址都能保存，保存值保持输入原样（只去首尾空格）。`category`、`icon_url`、`notes` 可空，创建时空字符串与 null 一律保存为 NULL，编辑时不带表示不改、null 表示清空（`url` 不接受 null）。
 - `is_active` 只取 0 或 1，新建一律为 1（启用）；搜索同时匹配名称、网址与备注（`LOWER(...) LIKE`），列表固定按名称升序、再按 id 升序分页。
+- `favorite_position` 表示常用（收藏）顺序：NULL 为未收藏，有值按值升序、再按 id 升序稳定展示。加入常用用单语句原子更新取 `MAX(favorite_position) + 1` 追加（重复添加不改变原顺序），取消常用置回 NULL（重复取消同样成功）；删除站点时随行清理。整批重排走 `PUT /api/site-favorites/order`：请求携带完整目标顺序 `siteIds` 与发起时的完整原顺序 `expectedSiteIds`，两者必须互为重排（结构问题或借此增删收藏返回 400），预期顺序与服务端当前顺序不一致返回 409；写入由单语句门控保证原子（目标数组绑定 JSON 后用 `json_each` 展开，绑定参数不随条数增长，重排时位置压缩为连续 1..N）。该列是站点行的内部字段，不进入 `SiteRecord`/`SiteDto`，客户端通过 `GET /api/site-favorites` 读取 id 列表。
 
 ## app_user — 管理员凭据（单行）
 

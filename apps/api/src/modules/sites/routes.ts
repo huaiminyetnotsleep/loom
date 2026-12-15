@@ -9,12 +9,15 @@ export function createSiteRoutes(db: Database, requireAuth: MiddlewareHandler) {
   routes.use('/api/sites', requireAuth)
   routes.use('/api/sites/*', requireAuth)
   routes.use('/api/site-categories', requireAuth)
+  routes.use('/api/site-favorites', requireAuth)
+  routes.use('/api/site-favorites/*', requireAuth)
   const service = createSiteService(db)
   const failure = createFailure<SiteServiceError>({
     invalid_input: 400,
     invalid_id: 400,
     not_found: 404,
     duplicate_name: 409,
+    favorite_conflict: 409,
   })
 
   // 站点列表：query 由服务层按共享契约校验，支持搜索、分类与启用筛选及分页。
@@ -44,6 +47,30 @@ export function createSiteRoutes(db: Database, requireAuth: MiddlewareHandler) {
   // 分类列表：非空分类计数，按名称排序。
   routes.get('/api/site-categories', async (c) => {
     const result = await service.listCategories()
+    return result.ok ? c.json(result.value) : failure(result)
+  })
+
+  // 常用站点列表：按加入顺序稳定排序的站点 id。
+  routes.get('/api/site-favorites', async (c) => {
+    const result = await service.listFavorites()
+    return result.ok ? c.json(result.value) : failure(result)
+  })
+
+  // 加入常用：追加到现有顺序末尾；重复添加保持原顺序，站点不存在返回 404。
+  routes.put('/api/sites/:id/favorite', async (c) => {
+    const result = await service.addFavorite(c.req.param('id'))
+    return result.ok ? c.json(result.value) : failure(result)
+  })
+
+  // 取消常用；重复取消同样成功，站点不存在返回 404。
+  routes.delete('/api/sites/:id/favorite', async (c) => {
+    const result = await service.removeFavorite(c.req.param('id'))
+    return result.ok ? c.json(result.value) : failure(result)
+  })
+
+  // 常用站点整批重排：目标是现有收藏集合的重排；预期原顺序过期返回 409。
+  routes.put('/api/site-favorites/order', async (c) => {
+    const result = await service.reorderFavorites(await c.req.json().catch(() => null))
     return result.ok ? c.json(result.value) : failure(result)
   })
 

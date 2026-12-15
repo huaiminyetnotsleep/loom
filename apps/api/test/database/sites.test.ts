@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { createApp } from '../../src/app.js'
-import type { SiteCategoriesDto, SiteListDto, SiteRecord } from '@loom/contracts/sites'
+import type {
+  SiteCategoriesDto,
+  SiteFavoritesDto,
+  SiteListDto,
+  SiteRecord,
+} from '@loom/contracts/sites'
+import { SITE_FAVORITE_ORDER_MAX_ITEMS, siteFavoriteOrderSchema } from '@loom/contracts/sites'
 import {
   applyFixtureMigrations,
   d1Fixture,
@@ -160,6 +166,16 @@ for (const [name, createFixture] of [
       expect(unauthenticatedDelete.status).toBe(401)
       const unauthenticatedCategories = await send(app, '/api/site-categories')
       expect(unauthenticatedCategories.status).toBe(401)
+      const unauthenticatedFavorites = await send(app, '/api/site-favorites')
+      expect(unauthenticatedFavorites.status).toBe(401)
+      const unauthenticatedFavoriteAdd = await send(app, '/api/sites/1/favorite', {
+        method: 'PUT',
+      })
+      expect(unauthenticatedFavoriteAdd.status).toBe(401)
+      const unauthenticatedFavoriteRemove = await send(app, '/api/sites/1/favorite', {
+        method: 'DELETE',
+      })
+      expect(unauthenticatedFavoriteRemove.status).toBe(401)
     })
 
     it('rejects invalid bodies with 400 and details pointing at the field', async () => {
@@ -557,6 +573,252 @@ for (const [name, createFixture] of [
       expect(missingPatch.status).toBe(404)
       const missingDelete = await send(app, '/api/sites/999', { method: 'DELETE' }, cookie)
       expect(missingDelete.status).toBe(404)
+
+      // 收藏路由使用同一套 id 校验与 404。
+      for (const id of ['0', '-1', 'abc', '1.5']) {
+        const added = await send(app, `/api/sites/${id}/favorite`, { method: 'PUT' }, cookie)
+        expect(added.status, id).toBe(400)
+        const removed = await send(app, `/api/sites/${id}/favorite`, { method: 'DELETE' }, cookie)
+        expect(removed.status, id).toBe(400)
+      }
+      const missingAdd = await send(app, '/api/sites/999/favorite', { method: 'PUT' }, cookie)
+      expect(missingAdd.status).toBe(404)
+      const missingRemove = await send(app, '/api/sites/999/favorite', { method: 'DELETE' }, cookie)
+      expect(missingRemove.status).toBe(404)
+    })
+
+    it('manages favorites with join order, idempotence, edit preservation and delete cleanup', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      const favorites = async () => {
+        const response = await send(app, '/api/site-favorites', {}, cookie)
+        expect(response.status).toBe(200)
+        return (await response.json()) as SiteFavoritesDto
+      }
+      const addFavorite = async (id: number) => {
+        const response = await send(app, `/api/sites/${id}/favorite`, { method: 'PUT' }, cookie)
+        expect(response.status).toBe(200)
+        return (await response.json()) as SiteFavoritesDto
+      }
+      const removeFavorite = async (id: number) => {
+        const response = await send(app, `/api/sites/${id}/favorite`, { method: 'DELETE' }, cookie)
+        expect(response.status).toBe(200)
+        return (await response.json()) as SiteFavoritesDto
+      }
+
+      // 空库返回空列表；新站点默认未收藏。
+      expect(await favorites()).toEqual({ siteIds: [] })
+      const a = await createSite(app, cookie, { name: 'a', url: 'https://a.example' })
+      const b = await createSite(app, cookie, { name: 'b', url: 'https://b.example' })
+      const c = await createSite(app, cookie, { name: 'c', url: 'https://c.example' })
+      expect(await favorites()).toEqual({ siteIds: [] })
+
+      // 按加入顺序追加：a、b、c 依次入列。
+      expect(await addFavorite(a.id)).toEqual({ siteIds: [a.id] })
+      expect(await addFavorite(b.id)).toEqual({ siteIds: [a.id, b.id] })
+      expect(await addFavorite(c.id)).toEqual({ siteIds: [a.id, b.id, c.id] })
+      expect(await favorites()).toEqual({ siteIds: [a.id, b.id, c.id] })
+
+      // 重复添加不改变原顺序（幂等成功）。
+      expect(await addFavorite(a.id)).toEqual({ siteIds: [a.id, b.id, c.id] })
+      expect(await favorites()).toEqual({ siteIds: [a.id, b.id, c.id] })
+
+      // 取消常用移出列表；重复取消同样成功。
+      expect(await removeFavorite(b.id)).toEqual({ siteIds: [a.id, c.id] })
+      expect(await removeFavorite(b.id)).toEqual({ siteIds: [a.id, c.id] })
+
+      // 重新收藏按加入顺序追加到末尾，不恢复原位置。
+      expect(await addFavorite(b.id)).toEqual({ siteIds: [a.id, c.id, b.id] })
+
+      // 编辑与启停不影响收藏。
+      await patchSite(app, cookie, c.id, {
+        name: 'c-renamed',
+        url: 'https://c2.example',
+        notes: null,
+        is_active: false,
+      })
+      expect(await favorites()).toEqual({ siteIds: [a.id, c.id, b.id] })
+
+      // 新建站点不进入常用列表。
+      await createSite(app, cookie, { name: 'd', url: 'https://d.example' })
+      expect(await favorites()).toEqual({ siteIds: [a.id, c.id, b.id] })
+
+      // 删除站点随行清理收藏；列表契约不含 favorite_position 字段。
+      const removed = await send(app, `/api/sites/${c.id}`, { method: 'DELETE' }, cookie)
+      expect(removed.status).toBe(204)
+      expect(await favorites()).toEqual({ siteIds: [a.id, b.id] })
+
+      // 对已删除站点的收藏操作返回 404。
+      const deletedSiteFavorite = await send(
+        app,
+        `/api/sites/${c.id}/favorite`,
+        { method: 'PUT' },
+        cookie,
+      )
+      expect(deletedSiteFavorite.status).toBe(404)
+    })
+
+    it('reorders favorites: validates the request, rejects stale order atomically and persists across requests', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      const favorites = async () => {
+        const response = await send(app, '/api/site-favorites', {}, cookie)
+        expect(response.status).toBe(200)
+        return (await response.json()) as SiteFavoritesDto
+      }
+      const reorder = async (body: unknown) =>
+        send(app, '/api/site-favorites/order', { method: 'PUT', body }, cookie)
+
+      const a = await createSite(app, cookie, { name: 'a', url: 'https://a.example' })
+      const b = await createSite(app, cookie, { name: 'b', url: 'https://b.example' })
+      const c = await createSite(app, cookie, { name: 'c', url: 'https://c.example' })
+      const d = await createSite(app, cookie, { name: 'd', url: 'https://d.example' })
+      for (const id of [a.id, b.id, c.id]) {
+        const added = await send(app, `/api/sites/${id}/favorite`, { method: 'PUT' }, cookie)
+        expect(added.status).toBe(200)
+      }
+      expect(await favorites()).toEqual({ siteIds: [a.id, b.id, c.id] })
+
+      // 未认证请求 401：重排路径在收藏路由组内自动受保护。
+      const unauthenticated = await send(app, '/api/site-favorites/order', {
+        method: 'PUT',
+        body: { siteIds: [c.id, a.id, b.id], expectedSiteIds: [a.id, b.id, c.id] },
+      })
+      expect(unauthenticated.status).toBe(401)
+
+      // 结构非法 400：缺体、类型错误、空数组、非正整数 id、数组内重复、
+      // 两数组长度不同、目标不是预期的重排（借此增删收藏同样被拒）。
+      const invalidBodies: unknown[] = [
+        null,
+        'x',
+        {},
+        { siteIds: [], expectedSiteIds: [] },
+        { siteIds: [c.id, 0], expectedSiteIds: [c.id, 0] },
+        { siteIds: [c.id, -1], expectedSiteIds: [c.id, -1] },
+        { siteIds: [c.id, 1.5], expectedSiteIds: [c.id, 1.5] },
+        { siteIds: [c.id, 'b'], expectedSiteIds: [c.id, 'b'] },
+        { siteIds: [a.id, b.id, c.id], expectedSiteIds: [a.id, b.id] },
+        { siteIds: [a.id, b.id, a.id], expectedSiteIds: [a.id, b.id, c.id] },
+        { siteIds: [c.id, c.id, b.id], expectedSiteIds: [c.id, c.id, b.id] },
+        { siteIds: [a.id, b.id, d.id], expectedSiteIds: [a.id, b.id, c.id] },
+        { siteIds: [a.id, b.id], expectedSiteIds: [a.id, b.id, c.id] },
+      ]
+      for (const body of invalidBodies) {
+        const response = await reorder(body)
+        expect(response.status, JSON.stringify(body)).toBe(400)
+      }
+      expect(await favorites()).toEqual({ siteIds: [a.id, b.id, c.id] })
+
+      // 目标与预期互为重排但集合里有非收藏站点（想把 d 混进常用）：
+      // 结构合法，但与服务端当前顺序不符 → 409，常用集合保持不变。
+      const sneakyAdd = await reorder({
+        siteIds: [c.id, a.id, d.id],
+        expectedSiteIds: [a.id, c.id, d.id],
+      })
+      expect(sneakyAdd.status).toBe(409)
+      expect(await favorites()).toEqual({ siteIds: [a.id, b.id, c.id] })
+
+      // 正常重排：200 返回新顺序，且跨请求持久。
+      const reordered = await reorder({
+        siteIds: [c.id, a.id, b.id],
+        expectedSiteIds: [a.id, b.id, c.id],
+      })
+      expect(reordered.status).toBe(200)
+      expect(await reordered.json()).toEqual({ siteIds: [c.id, a.id, b.id] })
+      expect(await favorites()).toEqual({ siteIds: [c.id, a.id, b.id] })
+
+      // 重复提交同一目标：幂等成功，顺序不再变化。
+      const again = await reorder({
+        siteIds: [c.id, a.id, b.id],
+        expectedSiteIds: [c.id, a.id, b.id],
+      })
+      expect(again.status).toBe(200)
+      expect(await again.json()).toEqual({ siteIds: [c.id, a.id, b.id] })
+
+      // 过期的预期顺序：409 拒绝，现有顺序不被部分改写。
+      const stale = await reorder({
+        siteIds: [b.id, a.id, c.id],
+        expectedSiteIds: [a.id, b.id, c.id],
+      })
+      expect(stale.status).toBe(409)
+      expect(await favorites()).toEqual({ siteIds: [c.id, a.id, b.id] })
+
+      // 重排之后加入/取消仍按既有规则：追加到末尾、取消保留其余顺序。
+      const addD = await send(app, `/api/sites/${d.id}/favorite`, { method: 'PUT' }, cookie)
+      expect(addD.status).toBe(200)
+      expect(await addD.json()).toEqual({ siteIds: [c.id, a.id, b.id, d.id] })
+      const removeA = await send(app, `/api/sites/${a.id}/favorite`, { method: 'DELETE' }, cookie)
+      expect(removeA.status).toBe(200)
+      expect(await removeA.json()).toEqual({ siteIds: [c.id, b.id, d.id] })
+      const reAddA = await send(app, `/api/sites/${a.id}/favorite`, { method: 'PUT' }, cookie)
+      expect(reAddA.status).toBe(200)
+      expect(await reAddA.json()).toEqual({ siteIds: [c.id, b.id, d.id, a.id] })
+      expect(await favorites()).toEqual({ siteIds: [c.id, b.id, d.id, a.id] })
+    })
+
+    it('reorders more than 100 favorites in one request without parameter-limit issues', async () => {
+      const setup = await setupApp(createFixture)
+      fixture = setup.fixture
+      const { app, cookie } = setup
+
+      const total = 110
+      const ids: number[] = []
+      for (let index = 0; index < total; index += 1) {
+        const site = await createSite(app, cookie, {
+          name: `s${index}`,
+          url: `https://s${index}.example`,
+        })
+        ids.push(site.id)
+      }
+      for (const id of ids) {
+        const added = await send(app, `/api/sites/${id}/favorite`, { method: 'PUT' }, cookie)
+        expect(added.status).toBe(200)
+      }
+
+      // 整体倒序作为目标顺序：顺序数组整体绑定为一个 JSON 参数，不受逐项
+      // 绑定参数上限影响（D1 单条语句 100 个绑定参数）。
+      const reversed = [...ids].reverse()
+      const reordered = await send(
+        app,
+        '/api/site-favorites/order',
+        { method: 'PUT', body: { siteIds: reversed, expectedSiteIds: ids } },
+        cookie,
+      )
+      expect(reordered.status).toBe(200)
+      expect(await reordered.json()).toEqual({ siteIds: reversed })
+
+      const listed = await send(app, '/api/site-favorites', {}, cookie)
+      expect(await listed.json()).toEqual({ siteIds: reversed })
     })
   })
 }
+
+// 重排契约的规模边界：上限常量同时约束 siteIds 与 expectedSiteIds，前后端共用。
+describe('siteFavoriteOrderSchema boundary', () => {
+  const ids = (count: number) => Array.from({ length: count }, (_, index) => index + 1)
+
+  it(`accepts exactly ${SITE_FAVORITE_ORDER_MAX_ITEMS} items and rejects more`, () => {
+    const atLimit = {
+      siteIds: ids(SITE_FAVORITE_ORDER_MAX_ITEMS),
+      expectedSiteIds: ids(SITE_FAVORITE_ORDER_MAX_ITEMS),
+    }
+    expect(siteFavoriteOrderSchema.safeParse(atLimit).success).toBe(true)
+
+    const overLimit = {
+      siteIds: ids(SITE_FAVORITE_ORDER_MAX_ITEMS + 1),
+      expectedSiteIds: ids(SITE_FAVORITE_ORDER_MAX_ITEMS + 1),
+    }
+    const parsed = siteFavoriteOrderSchema.safeParse(overLimit)
+    expect(parsed.success).toBe(false)
+    if (!parsed.success) {
+      expect(parsed.error.issues.length).toBeGreaterThan(0)
+      for (const issue of parsed.error.issues) {
+        expect(issue.message).toContain(String(SITE_FAVORITE_ORDER_MAX_ITEMS))
+      }
+    }
+  })
+})
