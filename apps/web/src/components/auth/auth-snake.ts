@@ -2,6 +2,8 @@
  * 登录页背景的网格贪吃蛇引擎：纯函数、零 DOM 依赖，random 可注入。
  * 供 AuthBackground.tsx 按 SNAKE_STEP_MS 驱动：蛇在 GRID_SIZE 网格上自动游动，
  * 拐弯去吃高亮点，吃到后变长并刷新新高亮点；被围死时优雅重置，绝不卡死。
+ * 卡片遮挡区可能把棋盘分隔成互不连通的多片（移动端整宽卡片），
+ * 高亮点尽量落在蛇头所在连通片内（片内无空格时按原档位退回，由优雅重置兜底）。
  */
 
 import { GRID_SIZE, isSameGridCell, type GridCell } from './auth-background'
@@ -275,9 +277,31 @@ export function createInitialSnake(
 }
 
 /**
- * 刷新高亮点：优先「内缩 1 格 + 不在蛇身 + 不在遮挡区」，退回「不在蛇身 +
- * 不在遮挡区」，最后才退回「不在蛇身」（仅当遮挡区外全满），全满返回 null。
- * 高亮点不落进卡片遮挡区。
+ * 从蛇头出发、以卡片遮挡区为墙的可达格键集合（调用方仅作成员判断，距离值未用）；
+ * 返回 null 表示不设限：无遮挡区（无墙则全图连通，检查恒通过）、蛇头缺失，
+ * 或蛇头深陷遮挡区内（四周全是墙，可达集除蛇头外为空），交由调用方原有档位
+ * 或优雅重置兜底。蛇头恰好被卡片盖住时把蛇头格视作空闲：可达集即蛇头退出侧的区域。
+ */
+function headReach(
+  bounds: GridBounds,
+  head: GridCell | undefined,
+  avoidRect: GridRect | null,
+): ReadonlyMap<string, number> | null {
+  if (avoidRect === null || head === undefined) return null
+  const walls = rectKeys(bounds, avoidRect)
+  walls.delete(cellKey(head))
+  const reach = bfsDistances(head, bounds, walls)
+  // 蛇头格自身恒在可达集里，除蛇头外没有可去之格时视作不可判定
+  return reach.size > 1 ? reach : null
+}
+
+/**
+ * 刷新高亮点：以蛇头（occupied[0]）为起点、卡片遮挡区为墙做 BFS，优先
+ * 「蛇头可达 + 内缩 1 格 + 不在蛇身 + 不在遮挡区」，退回「蛇头可达 +
+ * 不在遮挡区」——卡片把棋盘分隔成互不连通的多片时（移动端整宽卡片），
+ * 高亮点落在蛇头所在片，蛇才游得到。可达片内没有空格或可达性不设限
+ * （无遮挡区、蛇头缺失或深陷遮挡区内）时，退回「不在蛇身 + 不在遮挡区」，
+ * 最后退回「不在蛇身」（仅当遮挡区外全满），全满返回 null。
  */
 export function spawnFood(
   bounds: GridBounds,
@@ -302,8 +326,20 @@ export function spawnFood(
   )
   const tier1 = inset.filter((cell) => !inRect(cell, avoidRect))
   const tier2 = free.filter((cell) => !inRect(cell, avoidRect))
-  const pool = tier1.length > 0 ? tier1 : tier2.length > 0 ? tier2 : free
-  return pool[Math.floor(random() * pool.length)] ?? null
+  const tiers = [tier1, tier2, free]
+  const reach = headReach(bounds, occupied[0], avoidRect)
+  // 可达集除蛇头自身格外必不含卡片格（蛇头格在蛇身上也不进 free），
+  // free∩reach 与 tier2∩reach 相同，可达档只需前两档
+  const pools =
+    reach !== null
+      ? [
+          tier1.filter((cell) => reach.has(cellKey(cell))),
+          tier2.filter((cell) => reach.has(cellKey(cell))),
+          ...tiers,
+        ]
+      : tiers
+  const pool = pools.find((items) => items.length > 0)
+  return pool ? (pool[Math.floor(random() * pool.length)] ?? null) : null
 }
 
 /**
@@ -430,7 +466,11 @@ export function stepSnake(
   }
 }
 
-/** 点击放点：格子合法、不在蛇身且不在卡片遮挡区时把高亮点移过去，否则原样返回。 */
+/**
+ * 点击放点：格子合法、不在蛇身且不在卡片遮挡区时把高亮点移过去，否则原样返回。
+ * 卡片把棋盘分隔成互不连通的多片时，蛇头不可达的一侧同样拒绝，
+ * 避免把高亮点放到蛇永远游不过去的地方。
+ */
 export function placeFoodAtCell(
   state: SnakeState,
   cell: GridCell,
@@ -442,12 +482,15 @@ export function placeFoodAtCell(
   if (inRect(cell, avoidRect)) return state
   if (state.segments.some((segment) => isSameGridCell(segment, cell))) return state
   if (state.food !== null && isSameGridCell(state.food, cell)) return state
+  const reach = headReach(bounds, state.segments[0], avoidRect)
+  if (reach !== null && !reach.has(cellKey(cell))) return state
   return { ...state, food: { col: cell.col, row: cell.row } }
 }
 
 /**
  * 视口变化时适配：任一边小于 5 格返回 null；
- * 蛇身全部在边界内则保留蛇身并同步 maxLength（食物越界、落入遮挡区或缺失时重新刷点）；
+ * 蛇身全部在边界内则保留蛇身并同步 maxLength（食物越界、落入遮挡区、
+ * 与蛇头不连通或缺失时重新刷点——卡片把棋盘分隔后，高亮点必须留在蛇头一侧）；
  * 蛇身越界则重新初始化。
  */
 export function adaptSnakeToBounds(
@@ -460,12 +503,16 @@ export function adaptSnakeToBounds(
   if (!state.segments.every((cell) => inBounds(cell, bounds))) {
     return createInitialSnake(bounds, avoidRect, random)
   }
+  const reach = headReach(bounds, state.segments[0], avoidRect)
+  const food = state.food
   const foodOk =
-    state.food !== null && inBounds(state.food, bounds) && !inRect(state.food, avoidRect)
-  const food = foodOk ? state.food : spawnFood(bounds, state.segments, avoidRect, random)
+    food !== null &&
+    inBounds(food, bounds) &&
+    !inRect(food, avoidRect) &&
+    (reach === null || reach.has(cellKey(food)))
   return {
     ...state,
-    food,
+    food: foodOk ? food : spawnFood(bounds, state.segments, avoidRect, random),
     maxLength: Math.max(computeMaxLength(bounds), state.segments.length),
   }
 }
