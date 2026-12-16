@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { accountsQueryKey, accountSitesQueryKey, accountTagsQueryKey } from '@/api'
+import { accountsQueryKey, accountSitesQueryKey, accountTagsQueryKey, sitesQueryKey } from '@/api'
 import type { AccountRow } from '@/api'
 import { ApiError } from '@/api/client'
 import { useAccountToggle, shouldRestoreToggleFocus } from '../use-account-toggle'
@@ -153,16 +153,31 @@ describe('useAccountToggle', () => {
     })
   })
 
+  it('leaves site list caches alone on success — active state does not change site counts', async () => {
+    mocks.update.mockResolvedValue({ ...account, is_active: false })
+    renderHook()
+
+    await mocks.mutation.mutationFn?.({ account, active: false })
+
+    // 启停不改站点数（account_count 统计全部关联账号，与启用状态无关）：不重取站点列表。
+    expect(mocks.invalidate).not.toHaveBeenCalledWith({
+      queryKey: sitesQueryKey,
+      refetchType: 'none',
+    })
+  })
+
   it('refreshes list, site and tag caches and moves focus out of the vanished row on 404', async () => {
     stubFocusedRow(account.id)
     renderHook()
 
     mocks.mutation.onError?.(new ApiError(404, 'not_found'), { account, active: false })
 
-    // 账号已被删除：列表与站点、标签候选都要刷新，焦点先移到稳定控件再等行消失。
+    // 账号已被删除：列表与站点、标签候选都要刷新，焦点先移到稳定控件再等行消失；
+    // 其站点关联随之消失，站点列表账号数也一并标记过期。
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountsQueryKey })
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountTagsQueryKey })
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountSitesQueryKey })
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: sitesQueryKey, refetchType: 'none' })
     expect(focusSpy).toHaveBeenCalledTimes(1)
     expect(mocks.toastError).toHaveBeenCalledWith('停用「GitHub 工作号」失败', {
       description: '该账号不存在或已被删除',
@@ -176,7 +191,7 @@ describe('useAccountToggle', () => {
 
     mocks.mutation.onError?.(new ApiError(404, 'not_found'), { account, active: false })
 
-    expect(mocks.invalidate).toHaveBeenCalledTimes(3)
+    expect(mocks.invalidate).toHaveBeenCalledTimes(4)
     expect(focusSpy).not.toHaveBeenCalled()
   })
 

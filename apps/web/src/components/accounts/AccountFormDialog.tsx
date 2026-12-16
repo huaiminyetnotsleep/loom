@@ -29,6 +29,7 @@ import { confirmPendingTag } from '@/components/shared/tag-input'
 import { AccountTagInput } from './AccountTagInput'
 import { AccountSitePicker } from './AccountSitePicker'
 import { describeAccountError } from './account-errors'
+import { invalidateSiteCounts } from './invalidate-site-counts'
 import { notifyAccountCreated, notifyAccountUpdated } from './account-toast'
 import {
   addTag,
@@ -41,6 +42,16 @@ import type { AccountFormField, AccountFormErrors, AccountFormValues } from './a
 
 /** 字段顺序；提交校验失败时按此顺序聚焦第一个出错的输入框。 */
 const FIELD_ORDER: AccountFormField[] = ['name', 'identifier', 'email', 'passwordLocation', 'notes']
+
+/**
+ * 本次提交会不会改动站点列表实时统计的账号数：新建带了站点（提交体缺省按未关联
+ * 处理），或编辑 PATCH 显式携带 site_ids——增量 diff 只在站点列表真正变化时才
+ * 带上它，清空的空数组也算变化。
+ */
+function changesSiteCounts(variables: AccountFormSubmit): boolean {
+  if (variables.mode === 'create') return (variables.input.site_ids?.length ?? 0) > 0
+  return variables.input.site_ids !== undefined
+}
 
 /**
  * 单次提交冻结的目标与载荷：回调只读 variables，不读组件闭包，
@@ -149,6 +160,9 @@ export function AccountFormDialog({
       void queryClient.invalidateQueries({ queryKey: accountsQueryKey })
       void queryClient.invalidateQueries({ queryKey: accountTagsQueryKey })
       void queryClient.invalidateQueries({ queryKey: accountSitesQueryKey })
+      // 站点关联变化会让站点列表的账号数过期：标记 sites 前缀，回到站点页即重取；
+      // refetchType 'none' 不触发立即取数，不给正打开的表单（订阅整表站点候选）添请求。
+      if (changesSiteCounts(variables)) void invalidateSiteCounts(queryClient)
       if (variables.round !== roundRef.current) return
       if (variables.mode === 'edit') {
         notifyAccountUpdated(row)
@@ -159,11 +173,13 @@ export function AccountFormDialog({
     },
     onError: (error: unknown, variables) => {
       if (variables.round !== roundRef.current) return
-      // 404 说明目标账号已被删除：刷新列表、标签候选与站点候选；草稿保留、弹窗不关，可直接修改后重试。
+      // 404 说明目标账号已被删除：刷新列表、标签候选与站点候选；其站点关联也随之消失，
+      // 站点列表的账号数一并标记过期；草稿保留、弹窗不关，可直接修改后重试。
       if (error instanceof ApiError && error.status === 404) {
         void queryClient.invalidateQueries({ queryKey: accountsQueryKey })
         void queryClient.invalidateQueries({ queryKey: accountTagsQueryKey })
         void queryClient.invalidateQueries({ queryKey: accountSitesQueryKey })
+        void invalidateSiteCounts(queryClient)
       }
       // 401 由全局会话过期处理接管，不再叠加表单内的业务失败提示。
       if (error instanceof ApiError && error.status === 401) return

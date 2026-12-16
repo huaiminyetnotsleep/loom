@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { accountSitesQueryKey, accountTagsQueryKey, accountsQueryKey } from '@/api'
+import { accountSitesQueryKey, accountTagsQueryKey, accountsQueryKey, sitesQueryKey } from '@/api'
 import type { AccountRow } from '@/api'
 import { ApiError } from '@/api/client'
 import { AccountFormDialog } from '../AccountFormDialog'
@@ -287,6 +287,91 @@ describe('AccountFormDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
+  it('marks site list caches stale when a create carries site associations', async () => {
+    const onOpenChange = vi.fn()
+    renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
+
+    mocks.onSuccess?.(
+      { ...account, id: 9, site_ids: [3, 7] },
+      {
+        mode: 'create',
+        input: {
+          name: null,
+          identifier: '007-Dev',
+          email: null,
+          tags: [],
+          site_ids: [3, 7],
+          password_location: null,
+          notes: null,
+          is_active: true,
+        },
+        round: currentRound,
+      },
+    )
+
+    // 新建带站点：站点卡片与表格实时统计的账号数已变化。refetchType 'none' 只标记
+    // sites 前缀过期，不给正打开的表单（订阅整表站点候选）触发多余请求，关窗不被等待。
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: sitesQueryKey, refetchType: 'none' })
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('leaves site list caches alone when a create has no site associations', async () => {
+    const onOpenChange = vi.fn()
+    renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
+
+    mocks.onSuccess?.(
+      { ...account, id: 9 },
+      {
+        mode: 'create',
+        input: {
+          name: null,
+          identifier: '007-Dev',
+          email: null,
+          tags: [],
+          site_ids: [],
+          password_location: null,
+          notes: null,
+          is_active: true,
+        },
+        round: currentRound,
+      },
+    )
+
+    // 新建不带站点：各站点的账号数都不变，不重取站点列表。
+    expect(mocks.invalidate).not.toHaveBeenCalledWith({
+      queryKey: sitesQueryKey,
+      refetchType: 'none',
+    })
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('marks site list caches stale when the edit patch changes site associations', async () => {
+    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
+
+    // PATCH 携带 site_ids 即代表关联变了（清空的空数组也是变化）：站点账号数需要重取。
+    mocks.onSuccess?.(
+      { ...account },
+      { mode: 'edit', accountId: 5, input: { site_ids: [] }, round: currentRound },
+    )
+
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: sitesQueryKey, refetchType: 'none' })
+  })
+
+  it('keeps site list caches on text-only edits that do not touch associations', async () => {
+    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
+
+    mocks.onSuccess?.(
+      { ...account },
+      { mode: 'edit', accountId: 5, input: { notes: '新备注' }, round: currentRound },
+    )
+
+    // 纯文本修改不改账号数：不为它重取整表站点列表。
+    expect(mocks.invalidate).not.toHaveBeenCalledWith({
+      queryKey: sitesQueryKey,
+      refetchType: 'none',
+    })
+  })
+
   it('ignores a late response from an earlier round without touching the new dialog', async () => {
     const onOpenChange = vi.fn()
     renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
@@ -326,6 +411,8 @@ describe('AccountFormDialog', () => {
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountTagsQueryKey })
     // 编辑把某站点的最后一个账号挪走时站点候选也要更新，404 后一并失效。
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountSitesQueryKey })
+    // 404 表示目标已被别处删除：其站点关联随之消失，站点列表账号数也一并标记过期。
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: sitesQueryKey, refetchType: 'none' })
     // 草稿保留：弹窗不关，用户可修改后原地重试。
     expect(onOpenChange).not.toHaveBeenCalled()
   })

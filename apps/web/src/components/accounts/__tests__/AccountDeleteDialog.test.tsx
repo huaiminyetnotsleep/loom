@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { accountsQueryKey, accountSitesQueryKey, accountTagsQueryKey } from '@/api'
+import { accountsQueryKey, accountSitesQueryKey, accountTagsQueryKey, sitesQueryKey } from '@/api'
 import { ApiError } from '@/api/client'
 import { AccountDeleteDialog, accountDeleteSummary } from '../AccountDeleteDialog'
 import { makeAccount } from './account-fixture'
@@ -144,15 +144,40 @@ describe('AccountDeleteDialog', () => {
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountSitesQueryKey })
   })
 
+  it('marks site list caches stale when deleting an account that had site associations', async () => {
+    const linked = makeAccount({ site_ids: [3, 7] })
+    renderToStaticMarkup(<AccountDeleteDialog open onOpenChange={vi.fn()} account={linked} />)
+
+    await mocks.mutation.mutationFn?.(linked.id)
+
+    // 删除带站点的账号：相关站点的账号数变了。refetchType 'none' 只标记 sites 前缀
+    // 过期，账号页没有活跃订阅，这里不会为重取列表增加关窗等待。
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: sitesQueryKey, refetchType: 'none' })
+  })
+
+  it('leaves site list caches alone when the deleted account had no associations', async () => {
+    renderToStaticMarkup(<AccountDeleteDialog open onOpenChange={vi.fn()} account={account} />)
+
+    await mocks.mutation.mutationFn?.(account.id)
+
+    // 删除不带站点的账号：各站点的账号数都不变，不重取站点列表。
+    expect(mocks.invalidate).not.toHaveBeenCalledWith({
+      queryKey: sitesQueryKey,
+      refetchType: 'none',
+    })
+  })
+
   it('refreshes the list, tag and site candidates when the target was already deleted elsewhere', async () => {
     mocks.invalidate.mockClear()
     renderToStaticMarkup(<AccountDeleteDialog open onOpenChange={vi.fn()} account={account} />)
 
     mocks.mutation.onError?.(new ApiError(404, 'not_found'))
-    // 被外部删除的唯一标签也要从候选里消失，站点候选同理，三处缓存都要刷新。
+    // 被外部删除的唯一标签也要从候选里消失，站点候选同理，三处缓存都要刷新；
+    // 该账号的站点关联随之消失，站点列表账号数也一并标记过期。
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountsQueryKey })
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountTagsQueryKey })
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountSitesQueryKey })
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: sitesQueryKey, refetchType: 'none' })
   })
 
   it('leaves the state untouched for retryable errors', () => {

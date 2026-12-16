@@ -4,6 +4,7 @@ import type { AccountRow } from '@/api'
 import { accountsQueryKey, removeAccount, accountTagsQueryKey, accountSitesQueryKey } from '@/api'
 import { ApiError } from '@/api/client'
 import { describeAccountError } from './account-errors'
+import { invalidateSiteCounts } from './invalidate-site-counts'
 import { accountDisplayLabel } from './account-label'
 import { notifyAccountDeleted } from './account-toast'
 import {
@@ -62,11 +63,15 @@ export function AccountDeleteDialog({
       await removeAccount(id)
       // 列表、账号标签与站点候选刷新完成后再关闭对话框，焦点才能稳定退回工具栏的新建按钮；
       // 站点候选决定工具栏「全部站点」下拉，删掉某站点的唯一账号后它不能再显示该站点。
-      await Promise.all([
+      // 删除带站点的账号还会改动站点列表实时统计的账号数：refetchType 'none' 只标记
+      // sites 前缀过期，账号页没有活跃订阅，这里不会为重取列表增加关窗等待。
+      const refreshes = [
         queryClient.invalidateQueries({ queryKey: accountsQueryKey }),
         queryClient.invalidateQueries({ queryKey: accountTagsQueryKey }),
         queryClient.invalidateQueries({ queryKey: accountSitesQueryKey }),
-      ])
+      ]
+      if (target && target.site_ids.length > 0) refreshes.push(invalidateSiteCounts(queryClient))
+      await Promise.all(refreshes)
     },
     onSuccess: () => {
       if (target) notifyAccountDeleted(target)
@@ -78,12 +83,14 @@ export function AccountDeleteDialog({
       // 401 由全局会话过期处理接管：跳过删除失败提示，也不写入框内错误。
       if (error instanceof ApiError && error.status === 401) return
       setMessage(describeAccountError(error, '删除失败'))
-      // 404 说明这行已经不存在了：列表、标签候选与站点候选都要刷新，外部删除带走唯一标签或站点账号时它们才会消失。
+      // 404 说明这行已经不存在了：列表、标签候选与站点候选都要刷新，外部删除带走唯一标签或站点账号时它们才会消失；
+      // 该账号的站点关联随之消失，站点列表的账号数一并标记过期。
       if (error instanceof ApiError && error.status === 404) {
         void Promise.all([
           queryClient.invalidateQueries({ queryKey: accountsQueryKey }),
           queryClient.invalidateQueries({ queryKey: accountTagsQueryKey }),
           queryClient.invalidateQueries({ queryKey: accountSitesQueryKey }),
+          invalidateSiteCounts(queryClient),
         ])
       }
     },
