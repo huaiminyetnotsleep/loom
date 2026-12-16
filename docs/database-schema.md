@@ -4,18 +4,18 @@
 
 ## domains — 域名
 
-| 字段                 | 类型    | 约束                                              | 说明                                                                             |
-| -------------------- | ------- | ------------------------------------------------- | -------------------------------------------------------------------------------- |
-| id                   | INTEGER | PRIMARY KEY（自增）                               | 主键                                                                             |
-| name                 | TEXT    | NOT NULL UNIQUE，`length(trim(name)) > 0`         | 规范化域名（小写、去空格）；规范化由服务端契约强制                               |
-| expires_on           | TEXT    | NOT NULL，长度必须为 10                           | 到期日期 `YYYY-MM-DD`；格式与真实日期由服务端 Zod 契约校验                       |
-| notes                | TEXT    | 可空                                              | 备注（迁移 0002 追加）                                                           |
-| tags                 | TEXT    | NOT NULL DEFAULT `'[]'`，CHECK `json_valid(tags)` | JSON 字符串数组（迁移 0008 追加）；已有数据升级后为 `[]`                         |
-| registered_on        | TEXT    | 可空，长度必须为 10                               | 注册日期 `YYYY-MM-DD`（迁移 0009 追加）；升级后为 NULL，与到期日的先后关系不校验 |
-| registrar_site_id    | INTEGER | 可空，REFERENCES sites(id) ON DELETE SET NULL     | 注册商站点（迁移 0015 追加）；删除被引用的站点时自动置空                         |
-| registrar_account_id | INTEGER | 可空，REFERENCES accounts(id) ON DELETE SET NULL  | 注册商账号（迁移 0016 追加）；删除被引用的账号时自动置空                         |
-| dns_site_id          | INTEGER | 可空，REFERENCES sites(id) ON DELETE SET NULL     | DNS 站点（迁移 0017 追加）；删除行为同注册商站点                                 |
-| dns_account_id       | INTEGER | 可空，REFERENCES accounts(id) ON DELETE SET NULL  | DNS 账号（迁移 0018 追加）；删除行为同注册商账号                                 |
+| 字段                 | 类型    | 约束                                              | 说明                                                                                       |
+| -------------------- | ------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| id                   | INTEGER | PRIMARY KEY（自增）                               | 主键                                                                                       |
+| name                 | TEXT    | NOT NULL UNIQUE，`length(trim(name)) > 0`         | 规范化域名（小写、去空格）；规范化由服务端契约强制                                         |
+| expires_on           | TEXT    | NOT NULL，长度必须为 10                           | 到期日期 `YYYY-MM-DD`；格式与真实日期由服务端 Zod 契约校验                                 |
+| notes                | TEXT    | 可空                                              | 备注（迁移 0002 追加）                                                                     |
+| tags                 | TEXT    | NOT NULL DEFAULT `'[]'`，CHECK `json_valid(tags)` | JSON 字符串数组（迁移 0008 追加）；已有数据升级后为 `[]`                                   |
+| registered_on        | TEXT    | 可空，长度必须为 10                               | 注册日期 `YYYY-MM-DD`（迁移 0009 追加）；升级后为 NULL，与到期日的先后关系不校验           |
+| registrar_site_id    | INTEGER | 可空，REFERENCES sites(id) ON DELETE SET NULL     | 注册商站点（迁移 0015 追加）；删除被引用的站点时自动置空                                   |
+| registrar_account_id | INTEGER | 可空，REFERENCES accounts(id) ON DELETE SET NULL  | 注册商账号（迁移 0016 追加）；删除被引用的账号时自动置空；配对站点被删除时一并清空（见下） |
+| dns_site_id          | INTEGER | 可空，REFERENCES sites(id) ON DELETE SET NULL     | DNS 站点（迁移 0017 追加）；删除行为同注册商站点                                           |
+| dns_account_id       | INTEGER | 可空，REFERENCES accounts(id) ON DELETE SET NULL  | DNS 账号（迁移 0018 追加）；删除行为同注册商账号                                           |
 
 设计要点：
 
@@ -23,7 +23,7 @@
 - 名称唯一性由数据库 UNIQUE 约束兜底；API 层先查后插并返回 409。
 - 标签不建独立表：项目约定所有写入都是单条语句、不依赖事务，JSON 数组列避免了写入标签时的多表联动。入库与筛选前都由服务端契约规范化（去首尾空格、英文转小写、去重保序，单个 ≤ 20 字符、每个域名 ≤ 10 个），因此按标签筛选用 `json_each` 等值比较即可精确且大小写不敏感；`CHECK (json_valid(tags))` 保证列内容始终是合法 JSON，仓储读到非数组时直接报错而非静默降级。
 - `registered_on` 与 `notes` 同一约定：创建时缺省或 null 保存为 NULL，编辑时不带表示不改、null 表示清空；真实日期校验由服务端 Zod 契约完成，数据库只约束长度。
-- 四个关联列（迁移 0015–0018）：注册商与 DNS 各一对站点、账号，全部选填。服务端搭配规则按组判断：填了站点必须存在、填了账号必须存在且必须先填站点、两组都填时账号须挂了该站点（或账号一个站点都没挂，视为通用账号），不满足返回 400 且不写入。真实外键兜底：往关联列写不存在的编号会被数据库拒绝；预检查与写入之间引用被并发删除时（外键拒绝写入抛错），服务层重新核对四个引用，确实有引用已不在就返回同一明细的 400，否则原样抛出。删除被引用的站点或账号（单条或批量）时 `ON DELETE SET NULL` 自动置空对应列，域名本身不受影响；删除域名不影响站点与账号。
+- 四个关联列（迁移 0015–0018）：注册商与 DNS 各一对站点、账号，全部选填。服务端搭配规则按组判断：填了站点必须存在、填了账号必须存在且必须先填站点、两组都填时账号须挂了该站点（或账号一个站点都没挂，视为通用账号），不满足返回 400 且不写入。真实外键兜底：往关联列写不存在的编号会被数据库拒绝；预检查与写入之间引用被并发删除时（外键拒绝写入抛错），服务层重新核对四个引用，确实有引用已不在就返回同一明细的 400，否则原样抛出。删除被引用的账号（单条或批量）时 `ON DELETE SET NULL` 只置空对应账号列，站点列保留——「有站点、没账号」是合法状态。删除被引用的站点（单条或批量）时，外键置空站点列，触发器 `domains_clear_deleted_site_accounts`（迁移 0019，`BEFORE DELETE ON sites`）把同一组的账号列一并置空：站点与账号必须成对，只清站点会留下「有账号、没站点」的非法组合，之后这条域名的任何编辑都会被搭配规则以 400 拒绝。两种删除都不影响域名本身；删除域名不影响站点与账号。
 - 列表接口（`GET /api/domains`）支持 `site` 查询参数筛选「注册商或 DNS 是该站点」的域名，可与状态、搜索、标签、排序、分页叠加；每条返回项除四个关联编号外，还带按外键实时 JOIN 出的概要：`registrar_site`/`dns_site`（id 与名称）与 `registrar_account`/`dns_account`（id、identifier 与可空名称），未关联时为 null。`GET /api/domain-sites` 返回至少被一个域名当作注册商或 DNS 的站点及域名数（同一域名把同一站点同时用在两组时只算一条），按站点名称排序（NOCASE，英文不区分大小写）。
 
 ## sites — 站点

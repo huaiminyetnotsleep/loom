@@ -586,42 +586,55 @@ for (const [name, createFixture] of [
       })
     })
 
-    it('nulls domain link columns when the referenced site or account is deleted', async () => {
+    it('clears the paired account of a deleted site along with the link, keeping the other group intact', async () => {
       const alpha = await createSite({ name: 'alpha', url: 'https://alpha.example' })
       const beta = await createSite({ name: 'beta', url: 'https://beta.example' })
       const onAlpha = await createAccount({ identifier: 'A1', site_ids: [alpha.id] })
-      const dnsOnly = await createAccount({ identifier: 'A2' })
+      const free = await createAccount({ identifier: 'A2' })
 
       await createDomain({
         name: 'single.example',
         expires_on: '2030-01-01',
         registrar_site_id: alpha.id,
         registrar_account_id: onAlpha.id,
-        dns_site_id: alpha.id,
-        dns_account_id: dnsOnly.id,
+        dns_site_id: beta.id,
+        dns_account_id: free.id,
       })
       await createDomain({
         name: 'mixed.example',
         expires_on: '2030-01-01',
         registrar_site_id: beta.id,
+        registrar_account_id: free.id,
         dns_site_id: alpha.id,
+        dns_account_id: onAlpha.id,
       })
 
-      // 单条删除站点：两组 DNS/注册商里指向它的列都置空，另一组不受影响；
-      // 账号本身还在，所以账号列保留。
+      // 单条删除站点：指向它的那一组整体清空（站点列由外键置空，同组账号列由
+      // 触发器清空），另一组不受影响。
       const removedSite = await send(app, `/api/sites/${alpha.id}`, { method: 'DELETE' }, cookie)
       expect(removedSite.status).toBe(204)
       const afterSiteDelete = await getDomain(1)
       expect(afterSiteDelete.registrar_site_id).toBeNull()
       expect(afterSiteDelete.registrar_site).toBeNull()
-      expect(afterSiteDelete.registrar_account_id).toBe(onAlpha.id)
-      expect(afterSiteDelete.dns_site_id).toBeNull()
-      expect(afterSiteDelete.dns_account_id).toBe(dnsOnly.id)
+      expect(afterSiteDelete.registrar_account_id).toBeNull()
+      expect(afterSiteDelete.registrar_account).toBeNull()
+      expect(afterSiteDelete.dns_site_id).toBe(beta.id)
+      expect(afterSiteDelete.dns_account_id).toBe(free.id)
       const mixed = await getDomain(2)
-      expect(mixed.registrar_site_id).toBe(beta.id)
       expect(mixed.dns_site_id).toBeNull()
+      expect(mixed.dns_account_id).toBeNull()
+      expect(mixed.registrar_site_id).toBe(beta.id)
+      expect(mixed.registrar_account_id).toBe(free.id)
 
-      // 批量删除站点：同样置空（beta 上还挂着 mixed.example 的注册商）。
+      // 残留组合已不存在：只改备注也能成功（缺陷原本会以 400 拒绝一切修改）。
+      const noted = await patchDomain(1, { notes: '只改备注' })
+      expect(noted.notes).toBe('只改备注')
+      expect(noted.dns_site_id).toBe(beta.id)
+      expect(noted.dns_account_id).toBe(free.id)
+      const mixedNoted = await patchDomain(2, { notes: '只改备注' })
+      expect(mixedNoted.notes).toBe('只改备注')
+
+      // 批量删除站点：同样整组清空（beta 上还挂着两条域名的另一组）。
       const batch = await post(
         app,
         '/api/sites/batch-delete',
@@ -630,22 +643,34 @@ for (const [name, createFixture] of [
       )
       expect(batch.status).toBe(200)
       expect(await batch.json()).toEqual({ deletedCount: 1 })
-      expect((await getDomain(2)).registrar_site_id).toBeNull()
+      const afterBatch = await getDomain(1)
+      expect(afterBatch.dns_site_id).toBeNull()
+      expect(afterBatch.dns_account_id).toBeNull()
+      const afterBatchMixed = await getDomain(2)
+      expect(afterBatchMixed.registrar_site_id).toBeNull()
+      expect(afterBatchMixed.registrar_account_id).toBeNull()
 
-      // 删除账号：对应的账号列置空，站点列不受影响。
+      // 删除账号：只有账号列置空，站点列保留（原来的行为）。
+      const gamma = await createSite({ name: 'gamma', url: 'https://gamma.example' })
+      const holder = await createAccount({ identifier: 'A3', site_ids: [gamma.id] })
+      await createDomain({
+        name: 'acct.example',
+        expires_on: '2030-01-01',
+        registrar_site_id: gamma.id,
+        registrar_account_id: holder.id,
+      })
       const removedAccount = await send(
         app,
-        `/api/accounts/${onAlpha.id}`,
+        `/api/accounts/${holder.id}`,
         { method: 'DELETE' },
         cookie,
       )
       expect(removedAccount.status).toBe(204)
-      const afterAccountDelete = await getDomain(1)
+      const afterAccountDelete = await getDomain(3)
       expect(afterAccountDelete.registrar_account_id).toBeNull()
       expect(afterAccountDelete.registrar_account).toBeNull()
-      expect(afterAccountDelete.registrar_site_id).toBeNull()
-      expect(afterAccountDelete.dns_account_id).toBe(dnsOnly.id)
-      expect(afterAccountDelete.dns_site_id).toBeNull()
+      expect(afterAccountDelete.registrar_site_id).toBe(gamma.id)
+      expect(afterAccountDelete.registrar_site).toEqual({ id: gamma.id, name: 'gamma' })
 
       // 删除域名不影响站点与账号。
       const sitesBefore = await send(app, '/api/sites', {}, cookie)

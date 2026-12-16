@@ -63,6 +63,27 @@ async function checkUpgrade(
   await expect(
     db.run('UPDATE domains SET registrar_account_id = 1, dns_account_id = 1'),
   ).resolves.toBeDefined()
+
+  // 迁移 0019 的触发器已创建且生效：删除站点时，域名上同组的账号一并清空
+  //（站点列由外键置空，账号列由触发器清空）。
+  expect(
+    await db.all(
+      "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = 'domains_clear_deleted_site_accounts'",
+    ),
+  ).toEqual([{ name: 'domains_clear_deleted_site_accounts' }])
+  await db.run('DELETE FROM sites WHERE id = 1')
+  expect(
+    await db.all(
+      'SELECT registrar_site_id, registrar_account_id, dns_site_id, dns_account_id FROM domains',
+    ),
+  ).toEqual([
+    {
+      registrar_site_id: null,
+      registrar_account_id: null,
+      dns_site_id: null,
+      dns_account_id: null,
+    },
+  ])
 }
 
 it('upgrades existing SQLite data with nullable domain link columns and foreign keys', async () => {

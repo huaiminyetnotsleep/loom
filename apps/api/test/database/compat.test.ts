@@ -217,6 +217,55 @@ for (const [name, createFixture] of [
       ).resolves.toBeDefined()
     })
 
+    it('clears the paired domain account when a site row is deleted directly', async () => {
+      const current = await createFixture()
+      fixture = current
+      await applyFixtureMigrations(current.db)
+      const timestamp = '2030-01-01T00:00:00.000Z'
+      // 绕过接口直接造数据：两个站点、一个账号、一条域名，两组关联都填满。
+      await current.db.run(
+        `INSERT INTO sites (name, url, is_active) VALUES ('Registrar', 'https://registrar.example', 1)`,
+      )
+      await current.db.run(
+        `INSERT INTO sites (name, url, is_active) VALUES ('Dns', 'https://dns.example', 1)`,
+      )
+      await current.db.run(
+        `INSERT INTO accounts (identifier, created_at, updated_at) VALUES ('001', ?, ?)`,
+        [timestamp, timestamp],
+      )
+      await current.db.run(
+        `INSERT INTO domains (name, expires_on) VALUES ('trigger.example', '2030-01-01')`,
+      )
+      await current.db.run(
+        `UPDATE domains SET registrar_site_id = 1, registrar_account_id = 1, dns_site_id = 2, dns_account_id = 1 WHERE id = 1`,
+      )
+
+      // 直接 DELETE 也生效：注册商一组（站点列 + 同组账号列）整体清空，DNS 组不受影响。
+      await current.db.run('DELETE FROM sites WHERE id = 1')
+      expect(
+        await current.db.all(
+          'SELECT registrar_site_id, registrar_account_id, dns_site_id, dns_account_id FROM domains',
+        ),
+      ).toEqual([
+        { registrar_site_id: null, registrar_account_id: null, dns_site_id: 2, dns_account_id: 1 },
+      ])
+
+      // 删掉第二个站点：DNS 一组同样整体清空。
+      await current.db.run('DELETE FROM sites WHERE id = 2')
+      expect(
+        await current.db.all(
+          'SELECT registrar_site_id, registrar_account_id, dns_site_id, dns_account_id FROM domains',
+        ),
+      ).toEqual([
+        {
+          registrar_site_id: null,
+          registrar_account_id: null,
+          dns_site_id: null,
+          dns_account_id: null,
+        },
+      ])
+    })
+
     it('enforces database-level account site_ids constraints', async () => {
       const current = await createFixture()
       fixture = current
