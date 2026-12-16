@@ -60,7 +60,7 @@ import { isUsableDialogOpener, shouldRestoreLayoutFocus } from '@/components/sit
 import { NotesDialog } from '@/components/shared/NotesDialog'
 import { Pagination } from '@/components/shared/Pagination'
 import { useNotesDialog } from '@/components/shared/use-notes-dialog'
-import { listPageLoading } from '@/components/shared/use-list-query'
+import { listPageLoading, searchDebouncePending } from '@/components/shared/use-list-query'
 import { focusFirstVisible } from '@/lib/focus'
 import { useMediaQuery } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
@@ -173,6 +173,9 @@ export default function SitesPage() {
   }
   const selectedItems = resolveSelection(selection, selectionConditions)
   const selectedIds = useMemo(() => new Set(selectedItems.map((item) => item.id)), [selectedItems])
+  // 防抖间隙里列表还是旧结果：忽略行勾选与表头全选，让选择保持为空，避免勾出
+  // 一份绑定到未提交搜索词、防抖提交后被勾的行已不在新结果里的选择。
+  const searchGap = searchDebouncePending(searchInput, state.q)
   // 表格视图是否可见：窄屏或手动切卡片时在渲染期强制清空勾选（见下方判断）。
   const tableVisible = view === 'table'
   // 表头勾选框；「取消选择」后焦点回到这里。
@@ -264,11 +267,15 @@ export default function SitesPage() {
   // ---- 表格多选与批量删除 ----
 
   const handleToggleSite = (site: SiteRow) => {
-    setSelection((current) => toggleSite(current, site, selectionConditions))
+    setSelection((current) =>
+      toggleSite(current, site, selectionConditions, { allowNew: !searchGap }),
+    )
   }
 
   const handleTogglePage = (select: boolean) => {
-    setSelection((current) => togglePage(current, sites, select, selectionConditions))
+    setSelection((current) =>
+      togglePage(current, sites, select, selectionConditions, { allowNew: !searchGap }),
+    )
   }
 
   const clearSelected = () => {

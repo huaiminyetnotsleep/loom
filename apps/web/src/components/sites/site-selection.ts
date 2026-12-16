@@ -29,6 +29,12 @@ export interface SiteSelection {
 /** 表头勾选框的状态：`partial` 渲染为半选。 */
 export type PageSelectionState = 'all' | 'partial' | 'none'
 
+/** 新建勾选的闸门：搜索防抖间隙里传 `allowNew: false`，勾选只减不增。 */
+export interface ToggleOptions {
+  /** false = 间隙里忽略新建勾选，让选择保持为空；缺省 true 维持原有行为。 */
+  allowNew?: boolean
+}
+
 /** 新建一份勾选状态。 */
 export function createSelection(
   conditions: SiteSelectionConditions,
@@ -65,12 +71,15 @@ export function toggleSite(
   selection: SiteSelection,
   site: SiteRow,
   conditions: SiteSelectionConditions,
+  { allowNew = true }: ToggleOptions = {},
 ): SiteSelection {
   const items = resolveSelection(selection, conditions)
-  const next = items.some((item) => item.id === site.id)
-    ? items.filter((item) => item.id !== site.id)
-    : [...items, { id: site.id, name: site.name, url: site.url }]
-  return { conditions, items: next }
+  if (!items.some((item) => item.id === site.id)) {
+    // 防抖间隙里列表还是旧结果：忽略新建勾选，不把它绑到尚未提交的搜索词上。
+    if (!allowNew) return selection
+    return { conditions, items: [...items, { id: site.id, name: site.name, url: site.url }] }
+  }
+  return { conditions, items: items.filter((item) => item.id !== site.id) }
 }
 
 /** 表头全选：加入当前页全部记录；取消全选：只移除当前页的记录，不影响其他页的勾选。 */
@@ -79,17 +88,20 @@ export function togglePage(
   sites: SiteRow[],
   select: boolean,
   conditions: SiteSelectionConditions,
+  { allowNew = true }: ToggleOptions = {},
 ): SiteSelection {
   const items = resolveSelection(selection, conditions)
-  if (select) {
-    const known = new Set(items.map((item) => item.id))
-    const additions = sites
-      .filter((site) => !known.has(site.id))
-      .map((site) => ({ id: site.id, name: site.name, url: site.url }))
-    return { conditions, items: [...items, ...additions] }
+  if (!select) {
+    const pageIds = new Set(sites.map((site) => site.id))
+    return { conditions, items: items.filter((item) => !pageIds.has(item.id)) }
   }
-  const pageIds = new Set(sites.map((site) => site.id))
-  return { conditions, items: items.filter((item) => !pageIds.has(item.id)) }
+  // 防抖间隙里列表还是旧结果：忽略全选，不把旧结果的整页绑到尚未提交的搜索词上。
+  if (!allowNew) return selection
+  const known = new Set(items.map((item) => item.id))
+  const additions = sites
+    .filter((site) => !known.has(site.id))
+    .map((site) => ({ id: site.id, name: site.name, url: site.url }))
+  return { conditions, items: [...items, ...additions] }
 }
 
 /** 表头勾选框状态：当前页全部已选为 all，部分为 partial，没有勾选或当前页为空为 none。 */

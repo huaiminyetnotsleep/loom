@@ -53,6 +53,21 @@ describe('resolveSelection', () => {
     expect(resolveSelection(selection, conditions({ q: 'gith' }))).toEqual([])
     expect(reconcileSelection(selection, conditions({ q: 'gith' })).items).toEqual([])
   })
+
+  it('ignores row toggles and select-all in the debounce gap so the selection stays empty', () => {
+    // 已提交 q='git' 的整页勾选；用户开始输入 'gith' 的 300ms 间隙里列表仍是旧
+    // 结果。行勾选与表头全选被忽略，不让新勾选绑定到尚未提交的搜索词上——否则
+    // 防抖提交后条件吻合，这份勾选会存活，被勾的行却可能已不在新结果里。
+    const committed = conditions({ q: 'git' })
+    let selection = togglePage(createSelection(committed), pageOne, true, committed)
+    const pending = conditions({ q: 'gith' })
+    expect(resolveSelection(selection, pending)).toEqual([])
+    selection = toggleSite(selection, row(1), pending, { allowNew: false })
+    selection = togglePage(selection, pageOne, true, pending, { allowNew: false })
+    // 防抖提交后条件与待提交词一致，仍保持为空。
+    expect(reconcileSelection(selection, pending).items).toEqual([])
+    expect(resolveSelection(selection, pending)).toEqual([])
+  })
 })
 
 describe('reconcileSelection', () => {
