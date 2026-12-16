@@ -13,10 +13,20 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
+import { TABLE_STICKY_HEAD_CLASS } from '@/components/shared/list-layout'
 import { SiteActiveSwitch } from './SiteActiveSwitch'
 import { SiteEmptyState } from './SiteEmptyState'
 import { SiteFavoriteStar } from './SiteFavoriteStar'
 import { SiteIcon } from './SiteIcon'
+
+/** 表格骨架屏的列占位宽度，与真实表格的列一一对应（顺序与宽度大致相当）。 */
+export const SITE_TABLE_SKELETON_COLUMNS = [
+  'flex-1', // 站点
+  'w-36', // 分类
+  'w-[30%]', // 备注
+  'w-16', // 状态
+  'w-24', // 操作
+] as const
 
 export interface SiteTableProps {
   sites: SiteRow[]
@@ -55,17 +65,24 @@ export function SiteTable({
   onDelete,
   onOpenNotes,
 }: SiteTableProps) {
+  // lg 表格视图由页面套用 list-layout 的填满高度：本容器成为滚动容器（含横向），
+  // shadcn Table 自带的 table-container 不再滚动，表头 sticky 相对本容器生效。
+  // 不套填满布局时（空列表、加载失败）容器按内容取自然高度。
   return (
-    <div className="overflow-hidden rounded-lg border">
+    <div className="overflow-hidden rounded-lg border lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-auto [&_[data-slot=table-container]]:overflow-visible">
       <TooltipProvider delayDuration={150}>
         <Table>
-          <TableHeader>
+          <TableHeader className="[&_tr]:border-b-0">
             <TableRow>
-              <TableHead>站点</TableHead>
-              <TableHead className="min-w-36">分类</TableHead>
-              <TableHead className="w-[30%]">备注</TableHead>
-              <TableHead className="whitespace-nowrap">状态</TableHead>
-              <TableHead className="text-right whitespace-nowrap">操作</TableHead>
+              <TableHead className={TABLE_STICKY_HEAD_CLASS}>站点</TableHead>
+              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-36')}>分类</TableHead>
+              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'w-[30%]')}>备注</TableHead>
+              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
+                状态
+              </TableHead>
+              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'text-right whitespace-nowrap')}>
+                操作
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

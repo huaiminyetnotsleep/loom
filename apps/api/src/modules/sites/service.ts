@@ -39,7 +39,7 @@ export function createSiteService(db: Database) {
   const repo = sites(db)
 
   return {
-    /** 按查询参数筛选、搜索并分页；`total` 为筛选后总数，每页默认 50 条。 */
+    /** 按查询参数筛选、搜索并分页；`total` 为筛选后总数，每页默认 20 条。 */
     async list(query: Record<string, string>): Promise<SiteServiceResult<SiteListDto>> {
       const parsed = siteListQuerySchema.safeParse(query)
       if (!parsed.success)

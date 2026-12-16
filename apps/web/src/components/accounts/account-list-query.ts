@@ -3,7 +3,7 @@ import { clampPage } from '@/components/shared/clamp-page'
 import { LIST_PAGE_SIZE_OPTIONS, withPageSize } from '@/components/shared/list-pagination'
 
 /** 列表每页条数的默认值，与服务端默认值一致；不持久化，每次进入页面用它。 */
-export const ACCOUNTS_DEFAULT_PAGE_SIZE = 50
+export const ACCOUNTS_DEFAULT_PAGE_SIZE = 20
 
 /** 每页条数的可选项。 */
 export const ACCOUNTS_PAGE_SIZE_OPTIONS = LIST_PAGE_SIZE_OPTIONS

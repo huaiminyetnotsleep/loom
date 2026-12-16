@@ -27,7 +27,7 @@ function BrandLink({
       onClick={onNavigate}
       aria-label={collapsed ? 'Loom' : undefined}
       className={cn(
-        'flex h-14 shrink-0 items-center border-b border-sidebar-border/75 text-sm font-semibold tracking-tight',
+        'flex h-(--loom-header-height) shrink-0 items-center border-b border-sidebar-border/75 text-sm font-semibold tracking-tight',
         collapsed ? 'justify-center px-0' : 'gap-2.5 px-4',
       )}
     >
@@ -57,9 +57,12 @@ export function AppLayout() {
   return (
     // 侧栏宽度在本元素单点定义（--sidebar-width），aside 宽度与 main 左缩进都引用它，
     // 调整宽度时不会出现两处类名失配。
+    // --loom-header-height、--loom-header-flow 与 --loom-content-padding 同理：
+    // 列表页的表格视图（components/shared/list-layout.ts）用它们计算「视口减去外壳」的
+    // 可用高度。header 自身带 1px border-b，文档流里占 3.5rem + 1px，故另派生 --loom-header-flow。
     <div
       data-collapsed={collapsed || undefined}
-      className="min-h-dvh bg-background text-foreground [--sidebar-width:14rem] data-[collapsed=true]:[--sidebar-width:5rem]"
+      className="min-h-dvh bg-background text-foreground [--sidebar-width:14rem] [--loom-header-height:3.5rem] [--loom-header-flow:calc(var(--loom-header-height)_+_1px)] [--loom-content-padding:1.5rem] data-[collapsed=true]:[--sidebar-width:5rem]"
     >
       <aside className="fixed inset-y-0 left-0 hidden w-(--sidebar-width) flex-col border-r border-sidebar-border/75 bg-sidebar/90 backdrop-blur-xl transition-[width] duration-200 lg:flex">
         <BrandLink collapsed={collapsed} />
@@ -69,7 +72,7 @@ export function AppLayout() {
       </aside>
       <main className="transition-[padding] duration-200 lg:pl-(--sidebar-width)">
         <header className="sticky top-0 z-20 border-b border-border/75 bg-background/85 backdrop-blur-xl">
-          <div className="flex h-14 items-center justify-between gap-4 px-4 md:px-8">
+          <div className="flex h-(--loom-header-height) items-center justify-between gap-4 px-4 md:px-8">
             <div className="flex min-w-0 items-center gap-2.5">
               <Button
                 variant="ghost"
@@ -108,7 +111,7 @@ export function AppLayout() {
             </div>
           </div>
         </header>
-        <div className="w-full px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-8 md:py-6">
+        <div className="w-full px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-8 md:py-(--loom-content-padding)">
           <Outlet />
         </div>
       </main>

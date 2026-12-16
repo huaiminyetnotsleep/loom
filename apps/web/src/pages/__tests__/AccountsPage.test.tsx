@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AccountRow } from '@/api'
+import { TABLE_FILL_PAGE_CLASS } from '@/components/shared/list-layout'
 import AccountsPage from '../AccountsPage'
 import { makeAccount } from '@/components/accounts/__tests__/account-fixture'
 
@@ -31,7 +32,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/components/accounts/use-account-list', () => ({
   useAccountList: () => ({
-    state: { tag: null, active: 'all', q: '', page: 2, pageSize: 50 },
+    state: { tag: null, active: 'all', q: '', page: 2, pageSize: 20 },
     searchInput: '',
     setSearchInput: mocks.list.setSearchInput,
     setTag: mocks.list.setTag,
@@ -62,7 +63,7 @@ const oldData = {
   accounts: [account],
   total: 60,
   page: 2,
-  pageSize: 50,
+  pageSize: 20,
 }
 
 function renderPage() {
@@ -89,11 +90,12 @@ describe('AccountsPage list states', () => {
     expect(markup).not.toContain('007-Dev@example.com')
   })
 
-  it('keeps rows hidden and marks busy while the next page is pending for global loading', () => {
+  it('keeps rows hidden behind a skeleton while the next page is pending', () => {
     mocks.query.data = undefined
     mocks.query.isPending = true
     const markup = renderPage()
     expect(markup).toContain('aria-busy="true"')
+    expect(markup).toContain('data-slot="skeleton"')
     expect(markup).not.toContain('007-Dev@example.com')
     expect(markup).not.toContain('没有符合条件的账号')
   })
@@ -103,9 +105,9 @@ describe('AccountsPage list states', () => {
     expect(markup).toContain('共 60 个账号')
     expect(markup).toContain('007-Dev@example.com')
     expect(markup).toContain('aria-label="账号列表分页"')
-    expect(markup).toContain('第 2 / 2 页')
+    expect(markup).toContain('第 2 / 3 页')
     expect(markup).toContain('aria-label="每页条数"')
-    expect(markup).toContain('每页 50 条')
+    expect(markup).toContain('每页 20 条')
   })
 
   it('renders row actions with the create entry living in the toolbar', () => {
@@ -121,11 +123,42 @@ describe('AccountsPage list states', () => {
   })
 
   it('hides the pagination when the filtered list has no rows', () => {
-    mocks.query.data = { accounts: [], total: 0, page: 1, pageSize: 50 }
+    mocks.query.data = { accounts: [], total: 0, page: 1, pageSize: 20 }
     const markup = renderPage()
 
     expect(markup).toContain('还没有账号')
     expect(markup).not.toContain('账号列表分页')
+  })
+})
+
+describe('AccountsPage fill layout', () => {
+  beforeEach(() => {
+    mocks.query.data = oldData
+    mocks.query.isError = false
+    mocks.query.isPending = false
+  })
+
+  it('applies the fill layout while rows are ready and mirrors the content with skeletons while loading', () => {
+    expect(renderPage()).toContain(TABLE_FILL_PAGE_CLASS)
+
+    mocks.query.data = undefined
+    mocks.query.isPending = true
+    const loading = renderPage()
+    expect(loading).toContain(TABLE_FILL_PAGE_CLASS)
+    expect(loading).toContain('data-slot="skeleton"')
+    // 结构与真实内容对应：填满槽位里是表格骨架框架，其后是分页占位；不再是空白占位块。
+    const slotAt = loading.indexOf('lg:flex lg:flex-1 lg:min-h-40')
+    const frameAt = loading.indexOf('lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-hidden')
+    const pagerAt = loading.indexOf('aria-hidden="true"')
+    expect(slotAt).toBeGreaterThan(-1)
+    expect(frameAt).toBeGreaterThan(slotAt)
+    expect(pagerAt).toBeGreaterThan(frameAt)
+    expect(loading).not.toContain('min-h-64')
+  })
+
+  it('does not apply the fill layout on error', () => {
+    mocks.query.isError = true
+    expect(renderPage()).not.toContain(TABLE_FILL_PAGE_CLASS)
   })
 })
 
@@ -150,12 +183,15 @@ describe('AccountsPage responsive wiring', () => {
     const markup = renderPage()
 
     expect(markup).toContain('lg:hidden')
-    expect(markup).toContain('hidden lg:block')
+    // 填满布局下表格层在 lg 及以上是 flex（tailwind-merge 以 lg:flex 收敛 lg:block），
+    // narrow 屏仍由 hidden 隐藏整层。
+    expect(markup).toContain('hidden lg:flex lg:flex-1 lg:min-h-40')
     // 两套视图都挂载，但隐藏的一方只是 display:none，不会抢焦点。
     expect(markup.match(/data-account-row="1"/g)).toHaveLength(2)
     expect(markup.match(/aria-label="编辑 GitHub 工作号"/g)).toHaveLength(2)
     expect(markup).toContain('md:grid-cols-2')
-    expect(markup).toContain('overflow-x-auto')
+    // 桌面填满布局里，横向滚动收在表格框架本体的 lg:overflow-auto 上。
+    expect(markup).toContain('lg:overflow-auto')
   })
 
   it('gives the toolbar a handler that clears only the facet filters', () => {

@@ -1,0 +1,26 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import { SITE_CARD_GRID_CLASS } from '../SiteCard'
+import { SiteGroupsSkeleton } from '../SiteGroupsSkeleton'
+
+describe('SiteGroupsSkeleton', () => {
+  it('renders two category groups with title bars and card placeholders', () => {
+    const markup = renderToStaticMarkup(<SiteGroupsSkeleton />)
+
+    expect(markup.match(/data-slot="site-group-skeleton"/g)).toHaveLength(2)
+    // 每组 4 张占位卡片，排布沿用真实站点卡片网格。
+    expect(markup.match(/data-slot="site-card-skeleton"/g)).toHaveLength(8)
+    expect(markup).toContain(SITE_CARD_GRID_CLASS)
+  })
+
+  it('keeps the busy status accessible without pagination', () => {
+    const markup = renderToStaticMarkup(<SiteGroupsSkeleton />)
+
+    expect(markup).toContain('role="status"')
+    expect(markup).toContain('aria-busy="true"')
+    expect(markup).toContain('加载中…')
+    expect(markup).toContain('motion-reduce:animate-none')
+    // 卡片视图没有分页栏，骨架也不带分页占位。
+    expect(markup).not.toContain('aria-label')
+  })
+})

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import type { AccountRow } from '@/api'
 import { AccountCardList } from '@/components/accounts/AccountCardList'
-import { AccountTable } from '@/components/accounts/AccountTable'
+import { AccountTable, ACCOUNT_TABLE_SKELETON_COLUMNS } from '@/components/accounts/AccountTable'
 import { AccountToolbar } from '@/components/accounts/AccountToolbar'
 import { AccountDeleteDialog } from '@/components/accounts/AccountDeleteDialog'
 import { AccountFormDialog } from '@/components/accounts/AccountFormDialog'
@@ -13,10 +13,17 @@ import {
 } from '@/components/accounts/account-list-query'
 import { useAccountList } from '@/components/accounts/use-account-list'
 import { Pagination } from '@/components/shared/Pagination'
+import { ListFillSkeleton } from '@/components/shared/ListFillSkeleton'
+import {
+  TABLE_FILL_BODY_CLASS,
+  TABLE_FILL_PAGE_CLASS,
+  TABLE_FILL_SLOT_CLASS,
+  tableFillsViewport,
+} from '@/components/shared/list-layout'
 import { listPageLoading } from '@/components/shared/use-list-query'
 import { focusFirstVisible } from '@/lib/focus'
+import { cn } from '@/lib/utils'
 import { useMediaQuery } from '@/lib/use-media-query'
-import { useGlobalLoading } from '@/stores/loading'
 import { Button } from '@/components/ui/button'
 
 /** 与 Tailwind 的 lg 断点一致（64rem = 1024px）：以下用卡片列表，及以上用表格。 */
@@ -42,7 +49,13 @@ export default function AccountsPage() {
   const pageSize = query.data?.pageSize ?? ACCOUNTS_DEFAULT_PAGE_SIZE
   const filtered = hasActiveFilters(state)
   const loading = listPageLoading(query, accounts, total)
-  useGlobalLoading(loading)
+  // 桌面表格视图加载中或有数据时启用填满视口的布局（见 list-layout.ts）。
+  const fill = tableFillsViewport({
+    isError: query.isError,
+    loading,
+    total: query.data?.total,
+    tableView: true,
+  })
 
   // 表单为谁打开：null + 关闭 = 没打开；null + 打开 = 新建（可带模板）；某个账号 = 编辑。
   const [formAccount, setFormAccount] = useState<AccountRow | null>(null)
@@ -107,7 +120,7 @@ export default function AccountsPage() {
   }
 
   return (
-    <div className="w-full">
+    <div className={cn('w-full', fill && TABLE_FILL_PAGE_CLASS)}>
       <AccountToolbar
         searchInput={searchInput}
         onSearchChange={setSearchInput}
@@ -131,9 +144,10 @@ export default function AccountsPage() {
           </Button>
         </div>
       ) : loading ? (
-        <div className="min-h-64" aria-busy="true" />
+        // 列表加载骨架屏：镜像真实内容的结构（窄屏卡片、桌面表格、分页各就各位）。
+        <ListFillSkeleton columns={ACCOUNT_TABLE_SKELETON_COLUMNS} cardList />
       ) : (
-        <div className="animate-in fade-in-0 duration-200">
+        <div className={cn('animate-in fade-in-0 duration-200', fill && TABLE_FILL_BODY_CLASS)}>
           {/* 窄于 lg（64rem）用卡片列表，lg 及以上用表格；两套视图共用同一组筛选、分页与操作回调。 */}
           <div className="lg:hidden">
             <AccountCardList
@@ -149,7 +163,7 @@ export default function AccountsPage() {
               viewVisible={!desktopLayout}
             />
           </div>
-          <div className="hidden lg:block">
+          <div className={cn('hidden lg:block', fill && TABLE_FILL_SLOT_CLASS)}>
             <AccountTable
               accounts={accounts}
               filtered={filtered}
@@ -172,6 +186,7 @@ export default function AccountsPage() {
               onPageChange={setPage}
               pageSizeOptions={ACCOUNTS_PAGE_SIZE_OPTIONS}
               onPageSizeChange={setPageSize}
+              className="shrink-0"
             />
           )}
         </div>

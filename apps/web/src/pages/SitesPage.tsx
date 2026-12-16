@@ -6,7 +6,8 @@ import { ApiError } from '@/api/client'
 import { SiteCategoryGroups } from '@/components/sites/SiteCategoryGroups'
 import { SiteDeleteDialog } from '@/components/sites/SiteDeleteDialog'
 import { SiteFormDialog } from '@/components/sites/SiteFormDialog'
-import { SiteTable } from '@/components/sites/SiteTable'
+import { SiteGroupsSkeleton } from '@/components/sites/SiteGroupsSkeleton'
+import { SiteTable, SITE_TABLE_SKELETON_COLUMNS } from '@/components/sites/SiteTable'
 import { SiteToolbar } from '@/components/sites/SiteToolbar'
 import { describeFavoriteOrderError, describeSiteError } from '@/components/sites/site-errors'
 import { shouldRestoreFavoriteStarFocus } from '@/components/sites/site-focus'
@@ -43,11 +44,18 @@ import { usePendingIds } from '@/components/sites/use-pending-ids'
 import { isUsableDialogOpener, shouldRestoreLayoutFocus } from '@/components/sites/site-focus'
 import { NotesDialog } from '@/components/shared/NotesDialog'
 import { Pagination } from '@/components/shared/Pagination'
+import { ListFillSkeleton } from '@/components/shared/ListFillSkeleton'
+import {
+  TABLE_FILL_BODY_CLASS,
+  TABLE_FILL_PAGE_CLASS,
+  TABLE_FILL_SLOT_CLASS,
+  tableFillsViewport,
+} from '@/components/shared/list-layout'
 import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 import { listPageLoading } from '@/components/shared/use-list-query'
 import { focusFirstVisible } from '@/lib/focus'
+import { cn } from '@/lib/utils'
 import { useMediaQuery } from '@/lib/use-media-query'
-import { useGlobalLoading } from '@/stores/loading'
 import { Button } from '@/components/ui/button'
 
 /** 与 Tailwind 的 lg 断点一致（64rem = 1024px）：以下只显示卡片，及以上显示所选视图。 */
@@ -78,9 +86,6 @@ function listErrorRow(message: string, onRetry: () => void) {
     </div>
   )
 }
-
-/** 两个视图共用的加载占位。 */
-const listLoadingBlock = <div className="min-h-64" aria-busy="true" />
 
 export default function SitesPage() {
   const queryClient = useQueryClient()
@@ -113,7 +118,14 @@ export default function SitesPage() {
   const filtered = hasActiveFilters(state)
   // 卡片视图只在首次整表加载期间显示加载态；表格沿用页码回落前的加载判定。
   const loading = view === 'card' ? cardQuery.isPending : listPageLoading(query, sites, total)
-  useGlobalLoading(loading)
+  // 桌面表格视图加载中或有数据时启用填满视口的布局（见 list-layout.ts）；
+  // 卡片视图（含站点页的桌面卡片）保持整页滚动，不受影响。
+  const fill = tableFillsViewport({
+    isError: query.isError,
+    loading,
+    total: query.data?.total,
+    tableView: view === 'table',
+  })
 
   // 只播报当前视图已取到数据的总数，尚未取到时保持为空，避免读出另一视图的旧值。
   const totalAnnouncement =
@@ -378,7 +390,7 @@ export default function SitesPage() {
 
   return (
     <div
-      className="w-full"
+      className={cn('w-full', fill && TABLE_FILL_PAGE_CLASS)}
       onFocusCapture={(event) => {
         if (event.target instanceof Element) {
           lastFocusedRef.current = event.target
@@ -419,7 +431,8 @@ export default function SitesPage() {
         cardQuery.isError ? (
           listErrorRow('站点列表加载失败。', () => void cardQuery.refetch())
         ) : loading ? (
-          listLoadingBlock
+          // 卡片视图加载骨架：分类分组的样子，没有分页占位。
+          <SiteGroupsSkeleton />
         ) : (
           <div className="animate-in fade-in-0 duration-200">
             <SiteCategoryGroups
@@ -441,24 +454,27 @@ export default function SitesPage() {
       ) : query.isError ? (
         listErrorRow('站点列表加载失败。', () => void query.refetch())
       ) : loading ? (
-        listLoadingBlock
+        // 表格视图加载骨架：只在桌面出现，没有窄屏卡片占位。
+        <ListFillSkeleton columns={SITE_TABLE_SKELETON_COLUMNS} />
       ) : (
-        <div className="animate-in fade-in-0 duration-200">
-          <SiteTable
-            sites={sites}
-            filtered={filtered}
-            onClearFilters={clearFilters}
-            onToggleActive={handleToggleActive}
-            togglingIds={toggling.ids}
-            // 收藏数据未就绪时传 undefined：星标进入不可操作的未知态。
-            favoriteIds={favoriteSiteIds === undefined ? undefined : favoriteIdsSet}
-            favoritingIds={favoriting.ids}
-            favoriteDisabled={orderSaving}
-            onToggleFavorite={handleToggleFavorite}
-            onEdit={openEdit}
-            onDelete={openDelete}
-            onOpenNotes={openNotes}
-          />
+        <div className={cn('animate-in fade-in-0 duration-200', fill && TABLE_FILL_BODY_CLASS)}>
+          <div className={cn(fill && TABLE_FILL_SLOT_CLASS)}>
+            <SiteTable
+              sites={sites}
+              filtered={filtered}
+              onClearFilters={clearFilters}
+              onToggleActive={handleToggleActive}
+              togglingIds={toggling.ids}
+              // 收藏数据未就绪时传 undefined：星标进入不可操作的未知态。
+              favoriteIds={favoriteSiteIds === undefined ? undefined : favoriteIdsSet}
+              favoritingIds={favoriting.ids}
+              favoriteDisabled={orderSaving}
+              onToggleFavorite={handleToggleFavorite}
+              onEdit={openEdit}
+              onDelete={openDelete}
+              onOpenNotes={openNotes}
+            />
+          </div>
           {total > 0 && (
             <Pagination
               label="站点列表分页"
@@ -468,6 +484,7 @@ export default function SitesPage() {
               onPageChange={setPage}
               pageSizeOptions={SITES_PAGE_SIZE_OPTIONS}
               onPageSizeChange={setPageSize}
+              className="shrink-0"
             />
           )}
         </div>

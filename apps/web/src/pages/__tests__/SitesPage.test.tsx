@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SiteToolbarProps } from '@/components/sites/SiteToolbar'
+import { TABLE_FILL_PAGE_CLASS, TABLE_FILL_SLOT_CLASS } from '@/components/shared/list-layout'
 import SitesPage from '../SitesPage'
 
 interface SiteListStateMock {
@@ -87,7 +88,7 @@ const mocks: PageMocks = vi.hoisted(() => ({
     active: 'all',
     q: '',
     page: 2,
-    pageSize: 50,
+    pageSize: 20,
   },
   listCalls: 0,
   list: {
@@ -212,7 +213,7 @@ const oldData = {
   sites: [listRow(1)],
   total: 60,
   page: 2,
-  pageSize: 50,
+  pageSize: 20,
 }
 
 const cardData = {
@@ -291,7 +292,7 @@ beforeEach(() => {
   mocks.buttonsByText = {}
   mocks.desktopLayout = false
   mocks.queriedMedia = undefined
-  mocks.listState = { category: null, active: 'all', q: '', page: 2, pageSize: 50 }
+  mocks.listState = { category: null, active: 'all', q: '', page: 2, pageSize: 20 }
   mocks.listCalls = 0
   mocks.toolbar = undefined
   mocks.favorites.data = undefined
@@ -344,6 +345,10 @@ describe('SitesPage card view', () => {
     const markup = renderPage()
 
     expect(markup).toContain('aria-busy="true"')
+    // 卡片视图加载骨架是分类分组的样子，且不启用填满布局。
+    expect(markup).toContain('data-slot="site-group-skeleton"')
+    expect(markup).toContain('data-slot="site-card-skeleton"')
+    expect(markup).not.toContain(TABLE_FILL_PAGE_CLASS)
     expect(markup).not.toContain('site-1.example')
     expect(markup).not.toContain('没有符合条件的站点')
   })
@@ -534,8 +539,8 @@ describe('SitesPage table view', () => {
 
     expectTableView(markup)
     expect(markup).toContain('aria-label="站点列表分页"')
-    expect(markup).toContain('第 2 / 2 页')
-    expect(markup).toContain('每页 50 条')
+    expect(markup).toContain('第 2 / 3 页')
+    expect(markup).toContain('每页 20 条')
     expect(markup).toContain('aria-label="启用 site-1.example"')
     expect(markup).toContain('aria-label="查看 site-1.example 的完整备注"')
     // 表格视图不再触发卡片整表查询。
@@ -552,6 +557,7 @@ describe('SitesPage table view', () => {
     const markup = renderPage()
 
     expect(markup).toContain('aria-busy="true"')
+    expect(markup).toContain('data-slot="skeleton"')
     expect(markup).not.toContain('site-1.example')
   })
 
@@ -569,6 +575,37 @@ describe('SitesPage table view', () => {
     retry()
     expect(mocks.query.refetch).toHaveBeenCalledTimes(1)
     expect(mocks.card.refetch).not.toHaveBeenCalled()
+  })
+
+  it('fills the viewport in the table view and keeps card view and errors on the plain layout', () => {
+    // 表格视图（有数据）：根元素带填满布局类。
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    expect(renderPage()).toContain(TABLE_FILL_PAGE_CLASS)
+
+    // 表格视图（加载中）：同样启用，表格骨架放进填满槽位，其后是分页占位。
+    mocks.query.data = undefined
+    mocks.query.isPending = true
+    const loading = renderPage()
+    expect(loading).toContain(TABLE_FILL_PAGE_CLASS)
+    expect(loading).toContain('data-slot="skeleton"')
+    const slotAt = loading.indexOf(TABLE_FILL_SLOT_CLASS)
+    const frameAt = loading.indexOf('lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-hidden')
+    const pagerAt = loading.indexOf('aria-hidden="true"')
+    expect(slotAt).toBeGreaterThan(-1)
+    expect(frameAt).toBeGreaterThan(slotAt)
+    expect(pagerAt).toBeGreaterThan(frameAt)
+
+    // 表格视图（失败）：回到普通布局。
+    mocks.query.isPending = false
+    mocks.query.isError = true
+    expect(renderPage()).not.toContain(TABLE_FILL_PAGE_CLASS)
+
+    // 桌面卡片视图：保持整页滚动，不启用填满布局。
+    mocks.query.isError = false
+    mocks.query.data = oldData
+    mocks.desktopLayout = false
+    expect(renderPage()).not.toContain(TABLE_FILL_PAGE_CLASS)
   })
 })
 
@@ -631,7 +668,7 @@ describe('SitesPage view preference', () => {
 
   it('persists a desktop selection and keeps filters, pagination, actions and query intact', () => {
     mocks.desktopLayout = true
-    mocks.listState = { category: '工具', active: 'active', q: 'nas', page: 2, pageSize: 50 }
+    mocks.listState = { category: '工具', active: 'active', q: 'nas', page: 2, pageSize: 20 }
     const storage = stubStorage()
     const markup = renderPage()
 
@@ -671,8 +708,8 @@ describe('SitesPage view preference', () => {
       category: '工具',
       active: 'active',
     })
-    expect(afterReload).toContain('第 2 / 2 页')
-    expect(afterReload).toContain('每页 50 条')
+    expect(afterReload).toContain('第 2 / 3 页')
+    expect(afterReload).toContain('每页 20 条')
     expect(afterReload).toContain('aria-label="启用 site-1.example"')
     expect(afterReload).toContain('aria-label="编辑 site-1.example"')
     expect(afterReload).toContain('aria-label="删除 site-1.example"')
