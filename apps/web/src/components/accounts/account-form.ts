@@ -17,6 +17,8 @@ export interface AccountFormValues {
   email: string
   tags: string[]
   tagInput: string
+  /** 关联站点的编号列表，保持选择的顺序。 */
+  siteIds: number[]
   passwordLocation: string
   notes: string
   isActive: boolean
@@ -45,6 +47,7 @@ export function initialFormValues(
       email: account.email ?? '',
       tags: account.tags,
       tagInput: '',
+      siteIds: account.site_ids,
       passwordLocation: account.password_location ?? '',
       notes: account.notes ?? '',
       isActive: account.is_active,
@@ -56,6 +59,7 @@ export function initialFormValues(
     email: template?.email ?? '',
     tags: template?.tags ?? [],
     tagInput: '',
+    siteIds: template?.site_ids ?? [],
     passwordLocation: template?.password_location ?? '',
     notes: '',
     isActive: true,
@@ -97,6 +101,10 @@ const nullableText = (value: string) => {
   return result.length > 0 ? result : null
 }
 
+/** 两个列表按长度与逐项顺序比较；不完全一致时为 true（tags 与 site_ids 的增量判断共用）。 */
+const listChanged = (next: readonly unknown[], original: readonly unknown[]): boolean =>
+  next.length !== original.length || next.some((item, index) => item !== original[index])
+
 /**
  * 表单值转请求体：登录账号只去首尾空格，保留大小写与前导零；
  * 其余文本去空格、为空时传 null 表示清空；备注与后端一致保留原文；
@@ -108,6 +116,7 @@ export function toAccountInput(values: AccountFormValues): CreateAccountInput {
     identifier: values.identifier.trim(),
     email: nullableText(values.email),
     tags: values.tags,
+    site_ids: values.siteIds,
     password_location: nullableText(values.passwordLocation),
     notes: values.notes.length > 0 ? values.notes : null,
     is_active: values.isActive,
@@ -134,12 +143,10 @@ export function diffAccountPatch(
   const email = nullableText(next.email)
   if (email !== (original.email ?? null)) patch.email = email
 
-  if (
-    next.tags.length !== original.tags.length ||
-    next.tags.some((tag, index) => tag !== original.tags[index])
-  ) {
-    patch.tags = next.tags
-  }
+  if (listChanged(next.tags, original.tags)) patch.tags = next.tags
+
+  // 站点列表按编号与顺序比较：变了才放进 PATCH，缺省表示不改。
+  if (listChanged(next.siteIds, original.site_ids)) patch.site_ids = next.siteIds
 
   const passwordLocation = nullableText(next.passwordLocation)
   if (passwordLocation !== (original.password_location ?? null)) {

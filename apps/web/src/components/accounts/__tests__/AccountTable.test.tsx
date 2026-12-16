@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type { AccountRow } from '@/api'
 import { accountDisplayLabel } from '../account-label'
-import { AccountTable } from '../AccountTable'
+import { ACCOUNT_TABLE_SKELETON_COLUMNS, AccountTable } from '../AccountTable'
 import { makeAccount } from './account-fixture'
 
 const account = makeAccount({
@@ -41,6 +41,19 @@ vi.mock('@/components/ui/dropdown-menu', () => {
   }
 })
 
+// Tooltip 的内容同样经 Portal 挂载；用透传替身展开悬浮提示文案。
+vi.mock('@/components/ui/tooltip', () => {
+  const passthrough =
+    (tag: string) =>
+    ({ children }: { children?: ReactNode }) => <div data-stub={tag}>{children}</div>
+  return {
+    Tooltip: passthrough('tooltip'),
+    TooltipTrigger: passthrough('tooltip-trigger'),
+    TooltipContent: passthrough('tooltip-content'),
+    TooltipProvider: passthrough('tooltip-provider'),
+  }
+})
+
 const noop = vi.fn()
 
 function renderTable(
@@ -70,12 +83,19 @@ describe('accountDisplayLabel', () => {
 })
 
 describe('AccountTable columns', () => {
-  it('renders the seven columns in order, with actions last', () => {
+  it('renders the eight columns in order, with actions last', () => {
     const markup = renderTable()
 
-    const headerOrder = ['账号', '绑定邮箱', '标签', '密码库位置', '备注', '状态', '操作'].map(
-      (label) => markup.indexOf(`${label}</th>`),
-    )
+    const headerOrder = [
+      '账号',
+      '绑定邮箱',
+      '站点',
+      '标签',
+      '密码库位置',
+      '备注',
+      '状态',
+      '操作',
+    ].map((label) => markup.indexOf(`${label}</th>`))
     expect(headerOrder.every((idx) => idx >= 0)).toBe(true)
     expect([...headerOrder].sort((a, b) => a - b)).toEqual(headerOrder)
   })
@@ -175,11 +195,42 @@ describe('AccountTable optional columns', () => {
     expect(markup).toContain('truncate')
   })
 
-  it('renders placeholders for missing email, tags and password location', () => {
+  it('renders placeholders for missing email, sites, tags and password location', () => {
     const markup = renderTable({}, { ...account, email: null, tags: [], password_location: null })
 
-    expect((markup.match(/—/g) ?? []).length).toBe(3)
+    expect((markup.match(/—/g) ?? []).length).toBe(4)
     expect(markup).not.toContain('aria-label="GitHub 工作号 的标签"')
+    expect(markup).not.toContain('aria-label="GitHub 工作号 的站点"')
+  })
+
+  it('renders site chips capped at two with an overflow count tooltip', () => {
+    const row = makeAccount({
+      sites: [
+        { id: 1, name: 'GitHub' },
+        { id: 2, name: 'Vercel' },
+        { id: 3, name: 'Cloudflare' },
+        { id: 4, name: 'Netlify' },
+      ],
+    })
+    const markup = renderTable({}, row)
+
+    expect(markup).toContain('aria-label="GitHub 工作号 的站点"')
+    expect(markup).toContain('>GitHub</span>')
+    expect(markup).toContain('>Vercel</span>')
+    // 最多显示 2 个，其余收进 +N，完整名单在悬浮提示里。
+    expect(markup).not.toContain('>Cloudflare</span>')
+    expect(markup).toContain('>+2</span>')
+    expect(markup).toContain('GitHub、Vercel、Cloudflare、Netlify')
+    expect(markup).toContain('aria-label="GitHub 工作号 还有 2 个站点"')
+  })
+
+  it('keeps site names reachable through the title attribute', () => {
+    const row = makeAccount({ sites: [{ id: 1, name: '很长的站点名称'.repeat(6) }] })
+    const markup = renderTable({}, row)
+
+    expect(markup).toContain(
+      'title="很长的站点名称很长的站点名称很长的站点名称很长的站点名称很长的站点名称很长的站点名称"',
+    )
   })
 
   it('renders tag chips with full content reachable and an aria label', () => {
@@ -335,7 +386,8 @@ describe('AccountTable rows', () => {
     // 边框模式把单元格边框画在表格网格线上，不跟着吸顶走，单元格不带 border-b。
     // `<th` 后必须跟空白或 `>`，避免把 `<thead>` 也算进表头单元格。
     const heads = markup.match(/<th[\s>][^>]*>/g) ?? []
-    expect(heads).toHaveLength(7)
+    expect(heads).toHaveLength(8)
+    expect(ACCOUNT_TABLE_SKELETON_COLUMNS).toHaveLength(heads.length)
     for (const head of heads) {
       expect(head).toContain('sticky top-0 z-10 bg-background')
       expect(head).toContain(

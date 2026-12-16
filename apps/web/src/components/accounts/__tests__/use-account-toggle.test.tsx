@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { accountTagsQueryKey, accountsQueryKey } from '@/api'
+import { accountsQueryKey, accountSitesQueryKey, accountTagsQueryKey } from '@/api'
 import type { AccountRow } from '@/api'
 import { ApiError } from '@/api/client'
 import { useAccountToggle, shouldRestoreToggleFocus } from '../use-account-toggle'
@@ -153,15 +153,16 @@ describe('useAccountToggle', () => {
     })
   })
 
-  it('refreshes list and tag caches and moves focus out of the vanished row on 404', async () => {
+  it('refreshes list, site and tag caches and moves focus out of the vanished row on 404', async () => {
     stubFocusedRow(account.id)
     renderHook()
 
     mocks.mutation.onError?.(new ApiError(404, 'not_found'), { account, active: false })
 
-    // 账号已被删除：列表与标签候选都要刷新，焦点先移到稳定控件再等行消失。
+    // 账号已被删除：列表与站点、标签候选都要刷新，焦点先移到稳定控件再等行消失。
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountsQueryKey })
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountTagsQueryKey })
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountSitesQueryKey })
     expect(focusSpy).toHaveBeenCalledTimes(1)
     expect(mocks.toastError).toHaveBeenCalledWith('停用「GitHub 工作号」失败', {
       description: '该账号不存在或已被删除',
@@ -175,7 +176,7 @@ describe('useAccountToggle', () => {
 
     mocks.mutation.onError?.(new ApiError(404, 'not_found'), { account, active: false })
 
-    expect(mocks.invalidate).toHaveBeenCalledTimes(2)
+    expect(mocks.invalidate).toHaveBeenCalledTimes(3)
     expect(focusSpy).not.toHaveBeenCalled()
   })
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  accountSitesQueryKey,
   accountTagsQueryKey,
   accountsQueryKey,
   createAccount,
@@ -26,6 +27,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { confirmPendingTag } from '@/components/shared/tag-input'
 import { AccountTagInput } from './AccountTagInput'
+import { AccountSitePicker } from './AccountSitePicker'
 import { describeAccountError } from './account-errors'
 import { notifyAccountCreated, notifyAccountUpdated } from './account-toast'
 import {
@@ -142,9 +144,11 @@ export function AccountFormDialog({
         ? updateAccount(variables.accountId, variables.input)
         : createAccount(variables.input),
     onSuccess: (row, variables) => {
-      // 写成功即并行刷新列表与标签候选；不等刷新完成再关窗，刷新断网也不会把弹窗锁在提交态。
+      // 写成功即并行刷新列表、标签候选与站点候选（账号挂的站点决定「全部站点」下拉内容）；
+      // 不等刷新完成再关窗，刷新断网也不会把弹窗锁在提交态。
       void queryClient.invalidateQueries({ queryKey: accountsQueryKey })
       void queryClient.invalidateQueries({ queryKey: accountTagsQueryKey })
+      void queryClient.invalidateQueries({ queryKey: accountSitesQueryKey })
       if (variables.round !== roundRef.current) return
       if (variables.mode === 'edit') {
         notifyAccountUpdated(row)
@@ -155,10 +159,11 @@ export function AccountFormDialog({
     },
     onError: (error: unknown, variables) => {
       if (variables.round !== roundRef.current) return
-      // 404 说明目标账号已被删除：刷新列表与标签候选；草稿保留、弹窗不关，可直接修改后重试。
+      // 404 说明目标账号已被删除：刷新列表、标签候选与站点候选；草稿保留、弹窗不关，可直接修改后重试。
       if (error instanceof ApiError && error.status === 404) {
         void queryClient.invalidateQueries({ queryKey: accountsQueryKey })
         void queryClient.invalidateQueries({ queryKey: accountTagsQueryKey })
+        void queryClient.invalidateQueries({ queryKey: accountSitesQueryKey })
       }
       // 401 由全局会话过期处理接管，不再叠加表单内的业务失败提示。
       if (error instanceof ApiError && error.status === 401) return
@@ -237,7 +242,7 @@ export function AccountFormDialog({
           <DialogHeader className="pr-8">
             <DialogTitle>{editing ? '编辑账号' : '新建账号'}</DialogTitle>
             <DialogDescription className="sr-only">
-              填写账号名称、登录账号、绑定邮箱、标签、密码库位置与备注
+              填写账号名称、登录账号、绑定邮箱、所属站点、标签、密码库位置与备注
             </DialogDescription>
           </DialogHeader>
         </div>
@@ -313,6 +318,23 @@ export function AccountFormDialog({
                 </p>
               )}
             </div>
+            <AccountSitePicker
+              siteIds={values.siteIds}
+              open={open}
+              onAdd={(siteId) =>
+                setValues((prev) =>
+                  prev.siteIds.includes(siteId)
+                    ? prev
+                    : { ...prev, siteIds: [...prev.siteIds, siteId] },
+                )
+              }
+              onRemove={(siteId) =>
+                setValues((prev) => ({
+                  ...prev,
+                  siteIds: prev.siteIds.filter((id) => id !== siteId),
+                }))
+              }
+            />
             <AccountTagInput
               tags={values.tags}
               tagInput={values.tagInput}

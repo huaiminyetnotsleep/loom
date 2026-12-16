@@ -204,6 +204,29 @@ describe('AccountCardList fields', () => {
     expect(markup).toContain('font-mono text-[15px]')
   })
 
+  it('shows the sites line joined with dots and the full list as the title', () => {
+    const row = makeAccount({
+      sites: [
+        { id: 1, name: 'GitHub' },
+        { id: 2, name: 'Vercel' },
+        { id: 3, name: 'Cloudflare' },
+      ],
+    })
+    const markup = renderList({}, row)
+
+    expect(markup).toContain('>站点</span>')
+    expect(markup).toContain('GitHub · Vercel · Cloudflare')
+    expect(markup).toContain('title="GitHub · Vercel · Cloudflare"')
+    // 超长时整行截断，完整内容靠 title 提示。
+    expect(markup).toContain('truncate text-foreground/85')
+  })
+
+  it('hides the sites line when the account has no sites', () => {
+    const markup = renderList({}, { ...account, sites: [] })
+
+    expect(markup).not.toContain('>站点</span>')
+  })
+
   it('hides optional fields instead of showing placeholders', () => {
     const markup = renderList(
       {},

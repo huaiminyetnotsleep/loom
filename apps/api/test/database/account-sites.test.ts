@@ -85,23 +85,50 @@ for (const [name, createFixture] of [
     }
 
     /**
-     * 包一层共享 Database：accounts 的写语句执行前删掉指定站点，确定性复现
-     * 「预检查通过、写入时站点已不在」的并发时序；闩一次性生效，其余语句
-     * 原样透传。返回的 Database 供临时 app 使用，会话与数据仍在同一夹具库里。
+     * 包一层共享 Database：accounts 的写语句（run 与 all 两个通道都拦）执行前
+     * 删掉指定站点，确定性复现「预检查通过、写入时站点已不在」的并发时序；
+     * 闩一次性生效，其余语句原样透传。返回的 Database 供临时 app 使用，
+     * 会话与数据仍在同一夹具库里；`intercepted()` 供用例断言拦截确实发生过，
+     * 写语句换了通道时用例会明确失败而不是悄悄通过。
      */
-    const dbDeletingSiteBeforeAccountWrite = (statement: string, siteId: number): Database => {
+    const dbDeletingSiteBeforeAccountWrite = (
+      statement: string,
+      siteId: number,
+    ): Database & { intercepted: () => boolean } => {
       let armed: number | null = siteId
+      let intercepted = 0
+      const maybeSabotage = async (sql: string) => {
+        if (armed !== null && sql.includes(statement)) {
+          armed = null
+          intercepted += 1
+          await fixture.db.run('DELETE FROM sites WHERE id = ?', [siteId])
+        }
+      }
       return {
-        run: (sql, parameters) => fixture.db.run(sql, parameters),
+        intercepted: () => intercepted > 0,
+        run: async (sql, parameters) => {
+          await maybeSabotage(sql)
+          return fixture.db.run(sql, parameters)
+        },
         all: async <T>(sql: string, parameters?: SqlValue[]) => {
-          if (armed !== null && sql.includes(statement)) {
-            armed = null
-            await fixture.db.run('DELETE FROM sites WHERE id = ?', [siteId])
-          }
+          await maybeSabotage(sql)
           return fixture.db.all<T>(sql, parameters)
         },
       }
     }
+
+    /**
+     * 包一层共享 Database：账号读取结果里的 sites_json 原始列被替换成损坏内容，
+     * 确定性复现存储内容损坏；其余语句原样透传。
+     */
+    const dbWithCorruptedSitesJson = (corrupted: string): Database => ({
+      run: (sql, parameters) => fixture.db.run(sql, parameters),
+      all: async <T>(sql: string, parameters?: SqlValue[]) => {
+        const rows = await fixture.db.all<T & { sites_json?: string }>(sql, parameters)
+        if (!sql.includes('sites_json')) return rows
+        return rows.map((row) => ({ ...row, sites_json: corrupted })) as T[]
+      },
+    })
 
     it('creates accounts with deduplicated ordered site_ids and matching site names', async () => {
       const alpha = await createSite({ name: 'alpha', url: 'https://alpha.example' })
@@ -142,6 +169,7 @@ for (const [name, createFixture] of [
         ['1'],
         [null],
         ['not-an-array'],
+        [[1]],
         Array.from({ length: 101 }, (_, index) => index + 1),
       ]
       for (const siteIds of invalidBodies) {
@@ -363,8 +391,9 @@ for (const [name, createFixture] of [
 
       // 预检查在请求处理中通过后、写入语句执行前站点被删：写入门槛应拦下
       // 整条语句并返回 400，不留账号行（否则 site_ids 留下失效编号）。
+      const proxy = dbDeletingSiteBeforeAccountWrite('INSERT INTO accounts', gamma.id)
       const sabotagedApp = createApp({
-        db: dbDeletingSiteBeforeAccountWrite('INSERT INTO accounts', gamma.id),
+        db: proxy,
         secureCookies: false,
         setupToken,
       })
@@ -380,6 +409,8 @@ for (const [name, createFixture] of [
         details: [{ path: 'site_ids', message: '所选站点不存在' }],
       })
       expect(await listAccounts()).toMatchObject({ accounts: [], total: 0 })
+      // 拦截确实发生过：账号写入语句确实经过代理（换通道时用例会失败暴露）。
+      expect(proxy.intercepted()).toBe(true)
     })
 
     it('rejects patching an account whose site disappears between check and write', async () => {
@@ -387,8 +418,9 @@ for (const [name, createFixture] of [
       const gamma = await createSite({ name: 'gamma', url: 'https://gamma.example' })
       const created = await createAccount({ identifier: 'A1', site_ids: [beta.id] })
 
+      const proxy = dbDeletingSiteBeforeAccountWrite('UPDATE accounts', gamma.id)
       const sabotagedApp = createApp({
-        db: dbDeletingSiteBeforeAccountWrite('UPDATE accounts', gamma.id),
+        db: proxy,
         secureCookies: false,
         setupToken,
       })
@@ -403,10 +435,37 @@ for (const [name, createFixture] of [
         error: 'invalid_input',
         details: [{ path: 'site_ids', message: '所选站点不存在' }],
       })
+      // 拦截确实发生过：账号更新语句确实经过代理。
+      expect(proxy.intercepted()).toBe(true)
       // 编辑时账号行不变：仍挂着 beta，gamma 没有写进去。
       const after = await listAccounts()
       expect(after.accounts[0].site_ids).toEqual([beta.id])
       expect(after.accounts[0].sites).toEqual([{ id: beta.id, name: 'beta' }])
+    })
+
+    it('fails the account reads instead of returning empty sites when storage is corrupted', async () => {
+      const alpha = await createSite({ name: 'alpha', url: 'https://alpha.example' })
+      await createAccount({ identifier: 'A1', site_ids: [alpha.id] })
+
+      // 不是 JSON 的 sites_json 或缺字段的引用数组：读取抛错，接口不能返回 200，
+      // 更不能把站点伪装成空列表的成功响应（错误体形状由框架决定，这里只验内容）。
+      for (const corrupted of ['not-json', JSON.stringify([{ id: alpha.id }])]) {
+        const sabotagedApp = createApp({
+          db: dbWithCorruptedSitesJson(corrupted),
+          secureCookies: false,
+          setupToken,
+        })
+        const response = await send(sabotagedApp, accountsBase, {}, cookie)
+        expect(response.status, corrupted).not.toBe(200)
+        const raw = await response.text()
+        expect(raw, corrupted).not.toContain('"accounts"')
+        expect(raw, corrupted).not.toContain('"sites"')
+      }
+
+      // 正常读取不受影响：站点引用完整带出。
+      expect(await listAccounts()).toMatchObject({
+        accounts: [{ sites: [{ id: alpha.id, name: 'alpha' }] }],
+      })
     })
 
     it('batch-deletes sites with linked accounts and updates every account', async () => {

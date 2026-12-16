@@ -15,6 +15,8 @@ export type AccountActiveFilter = 'all' | 'active' | 'inactive'
 export interface AccountListState {
   q: string
   tag: string | null
+  /** 按站点筛选的站点编号；null 表示不筛选。 */
+  site: number | null
   active: AccountActiveFilter
   page: number
   pageSize: number
@@ -23,6 +25,7 @@ export interface AccountListState {
 export const initialAccountListState: AccountListState = {
   q: '',
   tag: null,
+  site: null,
   active: 'all',
   page: 1,
   pageSize: ACCOUNTS_DEFAULT_PAGE_SIZE,
@@ -31,6 +34,7 @@ export const initialAccountListState: AccountListState = {
 export type AccountListAction =
   | { type: 'search'; q: string }
   | { type: 'tag'; tag: string | null }
+  | { type: 'site'; site: number | null }
   | { type: 'active'; active: AccountActiveFilter }
   | { type: 'page'; page: number }
   | { type: 'pageSize'; pageSize: number }
@@ -49,6 +53,8 @@ export function accountListReducer(
     }
     case 'tag':
       return action.tag === state.tag ? state : { ...state, tag: action.tag, page: 1 }
+    case 'site':
+      return action.site === state.site ? state : { ...state, site: action.site, page: 1 }
     case 'active':
       return action.active === state.active ? state : { ...state, active: action.active, page: 1 }
     case 'page': {
@@ -58,7 +64,7 @@ export function accountListReducer(
     case 'pageSize':
       return withPageSize(state, action.pageSize)
     case 'resetFilters':
-      return { ...state, q: '', tag: null, active: 'all', page: 1 }
+      return { ...state, q: '', tag: null, site: null, active: 'all', page: 1 }
     case 'clampPage': {
       const page = clampPage(state.page, action.total, action.pageSize)
       return page === state.page ? state : { ...state, page }
@@ -66,9 +72,9 @@ export function accountListReducer(
   }
 }
 
-/** 是否存在搜索、标签或状态筛选；用于区分两类空状态。 */
+/** 是否存在搜索、标签、站点或状态筛选；用于区分两类空状态。 */
 export function hasActiveFilters(state: AccountListState): boolean {
-  return state.q !== '' || state.tag !== null || state.active !== 'all'
+  return state.q !== '' || state.tag !== null || state.site !== null || state.active !== 'all'
 }
 
 /** 把查询条件转换为请求参数；空筛选值不发送。 */
@@ -76,6 +82,7 @@ export function toAccountListParams(state: AccountListState): AccountListParams 
   return {
     q: state.q || undefined,
     tag: state.tag ?? undefined,
+    site: state.site ?? undefined,
     active: state.active === 'all' ? undefined : state.active === 'active',
     page: state.page,
     pageSize: state.pageSize,

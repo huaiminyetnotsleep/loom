@@ -1,10 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
-import { accountTagsQueryKey } from '@/api'
+import { accountSitesQueryKey, accountTagsQueryKey } from '@/api'
 import {
   AccountToolbar,
   accountFiltersPanelClassName,
+  accountFiltersPanelOrder,
   accountToolbarOrder,
   countActiveFilters,
   describeActiveFilters,
@@ -19,13 +20,13 @@ interface CapturedQueryOptions {
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
-  options: undefined as CapturedQueryOptions | undefined,
+  optionsList: [] as CapturedQueryOptions[],
   result: { data: undefined } as unknown,
 }))
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-query')>()),
   useQuery: (options: CapturedQueryOptions) => {
-    mocks.options = options
+    mocks.optionsList.push(options)
     return mocks.result
   },
 }))
@@ -47,6 +48,8 @@ function renderToolbar(
         onSearchChange={vi.fn()}
         tag={tag}
         onTagChange={vi.fn()}
+        site={null}
+        onSiteChange={vi.fn()}
         active="all"
         onActiveChange={vi.fn()}
         onCreate={vi.fn()}
@@ -58,16 +61,18 @@ function renderToolbar(
 }
 
 describe('AccountToolbar controls', () => {
-  it('exposes accessible names for search, tag and status controls', () => {
+  it('exposes accessible names for search, tag, site and status controls', () => {
     const markup = renderToolbar()
 
     expect(markup).toContain('for="account-search"')
     expect(markup).toContain('搜索名称、登录账号、邮箱或备注')
     expect(markup).toContain('aria-label="标签筛选"')
+    expect(markup).toContain('aria-label="站点筛选"')
     expect(markup).toContain('aria-label="状态筛选"')
     expect(markup).toContain('[&amp;&gt;span]:min-w-0 [&amp;&gt;span]:truncate')
     // 下拉选项挂在 Portal 里，静态标记看不到。
     expect(markup).not.toContain('全部标签')
+    expect(markup).not.toContain('全部站点')
   })
 
   it('shows the clear-search action only when there is input', () => {
@@ -95,29 +100,40 @@ describe('AccountToolbar mobile filters', () => {
     expect(markup).toContain('id="account-filters"')
     expect(markup).toContain('hidden')
     expect(markup).toContain('lg:contents')
-    // 收起只是 display:none：两个下拉仍各挂载一次，展开不会重置或重建控件。
+    // 收起只是 display:none：三个下拉仍各挂载一次，展开不会重置或重建控件。
     expect(markup.match(/aria-label="标签筛选"/g)).toHaveLength(1)
+    expect(markup.match(/aria-label="站点筛选"/g)).toHaveLength(1)
     expect(markup.match(/aria-label="状态筛选"/g)).toHaveLength(1)
   })
 
   it('switches the panel between collapsed and expanded classes', () => {
     expect(accountFiltersPanelClassName(false)).toContain('hidden')
     expect(accountFiltersPanelClassName(false)).toContain('lg:contents')
-    expect(accountFiltersPanelClassName(true)).toContain('flex')
+    expect(accountFiltersPanelClassName(false)).toContain('flex-wrap')
     expect(accountFiltersPanelClassName(true)).not.toContain('hidden')
+    expect(accountFiltersPanelClassName(true)).toContain('flex')
   })
 
-  it('counts only the tag and status facets on the collapsed toggle', () => {
-    expect(countActiveFilters(null, 'all')).toBe(0)
-    expect(countActiveFilters('work', 'all')).toBe(1)
-    expect(countActiveFilters(null, 'inactive')).toBe(1)
-    expect(countActiveFilters('work', 'active')).toBe(2)
+  it('lays the collapsed panel out as two rows: tag and status, then the site row', () => {
+    const markup = renderToolbar()
+
+    // 第一行标签与状态各占一半，站点独占一行（w-full 覆盖默认的半宽）。
+    expect(markup).toContain('order-3 w-full sm:w-44 lg:order-3')
+    expect(markup).toContain('flex-wrap')
+  })
+
+  it('counts the tag, site and status facets on the collapsed toggle', () => {
+    expect(countActiveFilters(null, null, 'all')).toBe(0)
+    expect(countActiveFilters('work', null, 'all')).toBe(1)
+    expect(countActiveFilters(null, 3, 'all')).toBe(1)
+    expect(countActiveFilters(null, null, 'inactive')).toBe(1)
+    expect(countActiveFilters('work', 3, 'active')).toBe(3)
 
     const none = renderToolbar()
     expect(none).toContain('aria-label="筛选"')
-    const filtered = renderToolbar('search', 'work', { active: 'inactive' })
-    expect(filtered).toContain('aria-label="筛选，2 项已生效"')
-    expect(filtered).toContain('>2</span>')
+    const filtered = renderToolbar('search', 'work', { site: 3, active: 'inactive' })
+    expect(filtered).toContain('aria-label="筛选，3 项已生效"')
+    expect(filtered).toContain('>3</span>')
   })
 
   it('gives the clear action a 40px touch target on mobile', () => {
@@ -136,15 +152,20 @@ describe('AccountToolbar keyboard order', () => {
     expect(accountToolbarOrder(false)).toEqual(['search', 'toggle', 'create', 'panel', 'summary'])
   })
 
-  it('puts the tag and status filters before create on desktop', () => {
+  it('puts the tag, site and status filters before create on desktop', () => {
     expect(accountToolbarOrder(true)).toEqual(['search', 'toggle', 'panel', 'summary', 'create'])
   })
 
-  it('renders the desktop DOM in visual order', () => {
+  it('renders the desktop DOM in visual order with the site facet after the tag', () => {
     const markup = renderToolbar('', null, { desktopLayout: true })
 
-    // 桌面视觉是搜索 → 标签 → 状态 → 新建，Tab 顺序必须与 DOM 顺序一致。
-    expect(markup.indexOf('aria-label="标签筛选"')).toBeLessThan(markup.indexOf('新建账号'))
+    // 桌面视觉是搜索 → 标签 → 站点 → 状态 → 新建，Tab 顺序必须与 DOM 顺序一致。
+    expect(markup.indexOf('aria-label="标签筛选"')).toBeLessThan(
+      markup.indexOf('aria-label="站点筛选"'),
+    )
+    expect(markup.indexOf('aria-label="站点筛选"')).toBeLessThan(
+      markup.indexOf('aria-label="状态筛选"'),
+    )
     expect(markup.indexOf('aria-label="状态筛选"')).toBeLessThan(markup.indexOf('新建账号'))
   })
 
@@ -153,21 +174,55 @@ describe('AccountToolbar keyboard order', () => {
 
     expect(markup.indexOf('新建账号')).toBeLessThan(markup.indexOf('aria-label="标签筛选"'))
   })
+
+  it('orders the narrow panel DOM as tag, status, site to match the visual rows', () => {
+    expect(accountFiltersPanelOrder(false)).toEqual(['tag', 'status', 'site'])
+  })
+
+  it('orders the desktop panel DOM as tag, site, status to match the visual row', () => {
+    expect(accountFiltersPanelOrder(true)).toEqual(['tag', 'site', 'status'])
+  })
+
+  it('renders the narrow panel DOM in visual order with the status facet after the tag', () => {
+    const markup = renderToolbar()
+
+    // 窄屏第一行是标签与状态、站点独占第二行；Tab 顺序跟随 DOM，必须与之一致。
+    expect(markup.indexOf('aria-label="标签筛选"')).toBeLessThan(
+      markup.indexOf('aria-label="状态筛选"'),
+    )
+    expect(markup.indexOf('aria-label="状态筛选"')).toBeLessThan(
+      markup.indexOf('aria-label="站点筛选"'),
+    )
+  })
+
+  it('renders the desktop panel DOM in visual order with the site facet after the tag', () => {
+    const markup = renderToolbar('', null, { desktopLayout: true })
+
+    // 桌面三个下拉同一行，顺序是标签、站点、状态。
+    expect(markup.indexOf('aria-label="标签筛选"')).toBeLessThan(
+      markup.indexOf('aria-label="站点筛选"'),
+    )
+    expect(markup.indexOf('aria-label="站点筛选"')).toBeLessThan(
+      markup.indexOf('aria-label="状态筛选"'),
+    )
+  })
 })
 
 describe('AccountToolbar breakpoint focus', () => {
   it('moves focus from a collapsing filter control to the filter toggle', () => {
-    expect(
-      resolveToolbarFocusFallback({ desktopLayout: false, filtersOpen: false, focused: 'tag' }),
-    ).toBe('toggle')
-    expect(
-      resolveToolbarFocusFallback({ desktopLayout: false, filtersOpen: false, focused: 'status' }),
-    ).toBe('toggle')
+    for (const focused of ['tag', 'site', 'status'] as const) {
+      expect(
+        resolveToolbarFocusFallback({ desktopLayout: false, filtersOpen: false, focused }),
+      ).toBe('toggle')
+    }
   })
 
   it('keeps the filter control when the panel stays open', () => {
     expect(
       resolveToolbarFocusFallback({ desktopLayout: false, filtersOpen: true, focused: 'tag' }),
+    ).toBeNull()
+    expect(
+      resolveToolbarFocusFallback({ desktopLayout: false, filtersOpen: true, focused: 'site' }),
     ).toBeNull()
   })
 
@@ -188,11 +243,16 @@ describe('AccountToolbar breakpoint focus', () => {
 })
 
 describe('AccountToolbar active filter summary', () => {
-  it('describes only the tag and status facets, never the search term', () => {
-    expect(describeActiveFilters(null, 'all')).toBeNull()
-    expect(describeActiveFilters('work', 'all')).toBe('已筛选：标签「work」')
-    expect(describeActiveFilters(null, 'inactive')).toBe('已筛选：已停用')
-    expect(describeActiveFilters('work', 'active')).toBe('已筛选：标签「work」 · 启用')
+  it('describes only the tag, site and status facets, never the search term', () => {
+    expect(describeActiveFilters(null, null, 'all')).toBeNull()
+    expect(describeActiveFilters('work', null, 'all')).toBe('已筛选：标签「work」')
+    expect(describeActiveFilters(null, '站点「GitHub」', 'all')).toBe('已筛选：站点「GitHub」')
+    expect(describeActiveFilters(null, null, 'inactive')).toBe('已筛选：已停用')
+    expect(describeActiveFilters('work', '站点「GitHub」', 'active')).toBe(
+      '已筛选：标签「work」 · 站点「GitHub」 · 启用',
+    )
+    // 选中的站点已无账号时按固定文案显示，不再包一层「站点「」」。
+    expect(describeActiveFilters(null, '站点（已无账号）', 'all')).toBe('已筛选：站点（已无账号）')
   })
 
   it('shows the summary and a clear entry only when a facet filter is active', () => {
@@ -220,20 +280,63 @@ describe('AccountToolbar active filter summary', () => {
   })
 })
 
-describe('AccountToolbar tag source', () => {
-  it('queries the account-specific full tag list', async () => {
-    mocks.result = { data: { tags: [{ name: 'work', count: 2 }] } }
-    mocks.request.mockResolvedValue({ tags: [{ name: 'work', count: 2 }] })
+describe('AccountToolbar site facet', () => {
+  const queryData = {
+    tags: [{ name: 'work', count: 2 }],
+    sites: [
+      { id: 11, name: 'GitHub', count: 3 },
+      { id: 4, name: 'Vercel', count: 1 },
+    ],
+  }
+
+  it('queries the account-sites candidates alongside the tag list', async () => {
+    mocks.result = { data: queryData }
+    mocks.request.mockResolvedValue(queryData)
     renderToolbar()
 
-    expect(mocks.options).toBeDefined()
-    expect(mocks.options?.queryKey).toEqual(accountTagsQueryKey)
-    await expect(mocks.options?.queryFn()).resolves.toEqual({
-      tags: [{ name: 'work', count: 2 }],
-    })
+    expect(mocks.optionsList.length).toBeGreaterThanOrEqual(2)
+    const sitesOptions = mocks.optionsList.find((options) =>
+      options.queryKey.includes('account-sites'),
+    )
+    expect(sitesOptions?.queryKey).toEqual(accountSitesQueryKey)
+    await expect(sitesOptions?.queryFn()).resolves.toBe(queryData)
+    expect(mocks.request).toHaveBeenCalledWith('/api/accounts/sites')
+
+    const tagsOptions = mocks.optionsList.find((options) =>
+      options.queryKey.includes('account-tags'),
+    )
+    expect(tagsOptions?.queryKey).toEqual(accountTagsQueryKey)
+    await expect(tagsOptions?.queryFn()).resolves.toBe(queryData)
     expect(mocks.request).toHaveBeenCalledWith('/api/accounts/tags')
   })
 
+  it('shows the selected site name in the summary and counts it as a facet', () => {
+    mocks.result = { data: queryData }
+    const markup = renderToolbar('', null, { site: 11, onClearFilters: vi.fn() })
+
+    expect(markup).toContain('已筛选：站点「GitHub」')
+    expect(markup).toContain('aria-label="筛选，1 项已生效"')
+  })
+
+  it('marks a selected site missing from the candidates in the trigger and summary', () => {
+    mocks.result = { data: queryData }
+    // 编号 99 不在候选里：该站点已无账号或已被删除。
+    const markup = renderToolbar('', null, { site: 99, onClearFilters: vi.fn() })
+
+    expect(markup).toContain('已筛选：站点（已无账号）')
+    expect(markup).toContain('清除筛选')
+  })
+
+  it('offers a retry when the site list fails to load', () => {
+    mocks.result = { data: { tags: [{ name: 'work', count: 2 }] }, isError: true, refetch: vi.fn() }
+    const markup = renderToolbar()
+
+    expect(markup).toContain('站点列表加载失败')
+    expect(markup).toContain('重试')
+  })
+})
+
+describe('AccountToolbar tag source', () => {
   it('offers a retry when the tag list fails to load', () => {
     mocks.result = { data: undefined, isError: true, refetch: vi.fn() }
     const markup = renderToolbar()

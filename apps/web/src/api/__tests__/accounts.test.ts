@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { tagsQueryKey } from '../domains'
 import {
   accountListQueryKey,
+  accountSitesQueryKey,
   accountTagsQueryKey,
   accountsQueryKey,
   buildAccountListSearchParams,
   createAccount,
+  listAccountSites,
   listAccountTags,
   listAccounts,
   removeAccount,
@@ -24,12 +26,13 @@ describe('buildAccountListSearchParams', () => {
     const search = buildAccountListSearchParams({
       q: 'github',
       tag: 'work',
+      site: 3,
       active: false,
       page: 2,
       pageSize: 50,
     })
 
-    expect(search.toString()).toBe('q=github&tag=work&active=false&page=2&pageSize=50')
+    expect(search.toString()).toBe('q=github&tag=work&site=3&active=false&page=2&pageSize=50')
     expect(buildAccountListSearchParams({ active: true }).toString()).toBe('active=true')
   })
 
@@ -37,6 +40,7 @@ describe('buildAccountListSearchParams', () => {
     const search = buildAccountListSearchParams({
       q: '   ',
       tag: undefined,
+      site: undefined,
       active: undefined,
       page: undefined,
       pageSize: undefined,
@@ -69,9 +73,9 @@ describe('listAccounts', () => {
   it('appends the serialized filters to the request path', async () => {
     mocks.request.mockResolvedValue({ accounts: [], total: 0, page: 1, pageSize: 50 })
 
-    await listAccounts({ q: 'git', tag: 'work', active: false, page: 3, pageSize: 20 })
+    await listAccounts({ q: 'git', tag: 'work', site: 5, active: false, page: 3, pageSize: 20 })
     expect(mocks.request).toHaveBeenCalledWith(
-      '/api/accounts?q=git&tag=work&active=false&page=3&pageSize=20',
+      '/api/accounts?q=git&tag=work&site=5&active=false&page=3&pageSize=20',
     )
   })
 })
@@ -82,6 +86,17 @@ describe('listAccountTags', () => {
 
     await expect(listAccountTags()).resolves.toEqual({ tags: [{ name: 'work', count: 2 }] })
     expect(mocks.request).toHaveBeenCalledWith('/api/accounts/tags')
+  })
+})
+
+describe('listAccountSites', () => {
+  it('requests the account-sites endpoint with site counts', async () => {
+    mocks.request.mockResolvedValue({ sites: [{ id: 3, name: 'GitHub', count: 2 }] })
+
+    await expect(listAccountSites()).resolves.toEqual({
+      sites: [{ id: 3, name: 'GitHub', count: 2 }],
+    })
+    expect(mocks.request).toHaveBeenCalledWith('/api/accounts/sites')
   })
 })
 
@@ -98,6 +113,12 @@ describe('query keys', () => {
     expect(accountTagsQueryKey).not.toEqual(tagsQueryKey)
     expect(accountTagsQueryKey[0]).not.toBe(accountsQueryKey[0])
   })
+
+  it('keeps account site candidates on their own key', () => {
+    expect(accountSitesQueryKey).toEqual(['account-sites'])
+    expect(accountSitesQueryKey[0]).not.toBe(accountsQueryKey[0])
+    expect(accountSitesQueryKey[0]).not.toBe(accountTagsQueryKey[0])
+  })
 })
 
 describe('createAccount', () => {
@@ -108,6 +129,7 @@ describe('createAccount', () => {
       identifier: '007-Dev@example.com',
       email: null,
       tags: ['work'],
+      site_ids: [],
       password_location: null,
       notes: null,
       is_active: true,

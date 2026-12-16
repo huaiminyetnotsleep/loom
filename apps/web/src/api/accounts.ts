@@ -5,6 +5,7 @@ import type {
   AccountInput,
   AccountListDto,
   AccountPatch,
+  AccountSitesDto,
   AccountTagsDto,
 } from '@loom/contracts/accounts'
 
@@ -15,6 +16,7 @@ export type CreateAccountInput = AccountInput
 export interface AccountListParams {
   q?: string
   tag?: string
+  site?: number
   active?: boolean
   page?: number
   pageSize?: number
@@ -30,6 +32,14 @@ export const accountTagsQueryKey = ['account-tags'] as const
 
 export const listAccountTags = () => request<AccountTagsDto>('/api/accounts/tags')
 
+/**
+ * 账号页「有账号的站点」候选的缓存键；至少挂了一个账号的站点及账号数，
+ * 与账号列表、账号标签相互独立。
+ */
+export const accountSitesQueryKey = ['account-sites'] as const
+
+export const listAccountSites = () => request<AccountSitesDto>('/api/accounts/sites')
+
 /** 账号列表的 React Query 缓存键前缀；增删改后用该前缀失效所有参数组合。 */
 export const accountsQueryKey = ['accounts'] as const
 
@@ -42,6 +52,7 @@ export function buildAccountListSearchParams(params: AccountListParams): URLSear
   return buildSearchParams({
     q: params.q,
     tag: params.tag,
+    site: params.site,
     active: params.active,
     page: params.page,
     pageSize: params.pageSize,

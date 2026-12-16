@@ -63,7 +63,7 @@ export function createAccountService(db: Database, now: () => Date = () => new D
       const parsed = accountCreateSchema.safeParse(body)
       if (!parsed.success)
         return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
-      if (!(await ensureSitesExist(parsed.data.site_ids ?? [])))
+      if (!(await ensureSitesExist(parsed.data.site_ids)))
         return { ok: false, error: 'invalid_input', issues: [SITES_NOT_FOUND] }
       // 写入语句自带存在性门槛：预检查通过后站点又被并发删除时，写入一行都
       // 不生效，这里按同一明细返回 400，不留下失效编号。

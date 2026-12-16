@@ -26,6 +26,7 @@ import { accountDisplayLabel, accountRowLabel } from './account-label'
 export const ACCOUNT_TABLE_SKELETON_COLUMNS = [
   'w-44', // 账号
   'w-36', // 绑定邮箱
+  'w-24', // 站点
   'w-24', // 标签
   'w-24', // 密码库位置
   'w-[30%]', // 备注
@@ -119,6 +120,38 @@ function AccountTableRow({
               field="email"
               label={`复制 ${rowLabel} 的绑定邮箱`}
             />
+          </div>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </TableCell>
+      <TableCell className="min-w-24 max-w-56 whitespace-normal">
+        {account.sites.length > 0 ? (
+          <div className="flex min-w-0 flex-wrap gap-1" aria-label={`${rowLabel} 的站点`}>
+            {account.sites.slice(0, 2).map((site) => (
+              <span
+                key={site.id}
+                title={site.name}
+                className="max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
+              >
+                {site.name}
+              </span>
+            ))}
+            {account.sites.length > 2 && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span
+                    className="rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
+                    aria-label={`${rowLabel} 还有 ${account.sites.length - 2} 个站点`}
+                  >
+                    +{account.sites.length - 2}
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent side="top" sideOffset={6}>
+                  {account.sites.map((site) => site.name).join('、')}
+                </TooltipContent>
+              </Tooltip>
+            )}
           </div>
         ) : (
           <span className="text-muted-foreground">—</span>
@@ -239,6 +272,7 @@ export function AccountTable({
               <TableRow>
                 <TableHead className={TABLE_STICKY_HEAD_CLASS}>账号</TableHead>
                 <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-32')}>绑定邮箱</TableHead>
+                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-24')}>站点</TableHead>
                 <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-24')}>标签</TableHead>
                 <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-20')}>
                   密码库位置
@@ -255,7 +289,7 @@ export function AccountTable({
             <TableBody>
               {accounts.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="whitespace-normal">
+                  <TableCell colSpan={8} className="whitespace-normal">
                     <AccountEmptyState
                       filtered={filtered}
                       onClearFilters={onClearFilters}

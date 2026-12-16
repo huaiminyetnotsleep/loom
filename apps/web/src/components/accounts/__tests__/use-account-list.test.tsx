@@ -30,6 +30,7 @@ describe('useAccountList', () => {
       {
         q: undefined,
         tag: undefined,
+        site: undefined,
         active: undefined,
         page: initialAccountListState.page,
         pageSize: initialAccountListState.pageSize,

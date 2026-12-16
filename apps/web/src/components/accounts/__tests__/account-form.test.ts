@@ -15,6 +15,11 @@ const account = makeAccount({
   id: 3,
   email: 'dev@example.com',
   tags: ['work', '代码托管'],
+  site_ids: [5, 9],
+  sites: [
+    { id: 5, name: 'GitHub' },
+    { id: 9, name: 'Vercel' },
+  ],
   password_location: '1Password / 工作保险库',
   notes: '第一行备注\n第二行备注',
   is_active: false,
@@ -26,6 +31,7 @@ const validValues: AccountFormValues = {
   email: '',
   tags: [],
   tagInput: '',
+  siteIds: [],
   passwordLocation: '',
   notes: '',
   isActive: true,
@@ -39,6 +45,7 @@ describe('initialFormValues', () => {
       email: '',
       tags: [],
       tagInput: '',
+      siteIds: [],
       passwordLocation: '',
       notes: '',
       isActive: true,
@@ -52,6 +59,7 @@ describe('initialFormValues', () => {
       email: 'dev@example.com',
       tags: ['work', '代码托管'],
       tagInput: '',
+      siteIds: [5, 9],
       passwordLocation: '1Password / 工作保险库',
       notes: '第一行备注\n第二行备注',
       isActive: false,
@@ -67,6 +75,8 @@ describe('initialFormValues', () => {
         password_location: null,
         notes: null,
         tags: [],
+        site_ids: [],
+        sites: [],
       }),
     ).toEqual({
       name: '',
@@ -74,18 +84,20 @@ describe('initialFormValues', () => {
       email: '',
       tags: [],
       tagInput: '',
+      siteIds: [],
       passwordLocation: '',
       notes: '',
       isActive: false,
     })
   })
 
-  it('keeps login account, email, tags and password location from the template', () => {
+  it('keeps login account, email, tags, sites and password location from the template', () => {
     const values = initialFormValues(null, account)
 
     expect(values.identifier).toBe('007-Dev@example.com')
     expect(values.email).toBe('dev@example.com')
     expect(values.tags).toEqual(['work', '代码托管'])
+    expect(values.siteIds).toEqual([5, 9])
     expect(values.passwordLocation).toBe('1Password / 工作保险库')
   })
 
@@ -104,6 +116,8 @@ describe('initialFormValues', () => {
         email: null,
         password_location: null,
         tags: [],
+        site_ids: [],
+        sites: [],
       }),
     ).toEqual({
       name: '',
@@ -111,6 +125,7 @@ describe('initialFormValues', () => {
       email: '',
       tags: [],
       tagInput: '',
+      siteIds: [],
       passwordLocation: '',
       notes: '',
       isActive: true,
@@ -224,6 +239,7 @@ describe('toAccountInput', () => {
       identifier: 'dev@example.com',
       email: 'dev@example.com',
       tags: [],
+      site_ids: [],
       password_location: null,
       notes: '  第一行\n第二行  ',
       is_active: true,
@@ -243,6 +259,12 @@ describe('toAccountInput', () => {
     expect(input.tags).toEqual(['work', '代码'])
     expect(input.is_active).toBe(false)
   })
+
+  it('passes the selected site ids through in selection order', () => {
+    const input = toAccountInput({ ...validValues, siteIds: [9, 5, 9] })
+
+    expect(input.site_ids).toEqual([9, 5, 9])
+  })
 })
 
 describe('diffAccountPatch', () => {
@@ -256,6 +278,7 @@ describe('diffAccountPatch', () => {
       name: '  新名字  ',
       email: 'ops@example.com',
       tags: ['work'],
+      siteIds: [5],
       passwordLocation: 'Bitwarden',
     }
 
@@ -263,8 +286,26 @@ describe('diffAccountPatch', () => {
       name: '新名字',
       email: 'ops@example.com',
       tags: ['work'],
+      site_ids: [5],
       password_location: 'Bitwarden',
     })
+  })
+
+  it('sends site_ids only when the list or its order changed', () => {
+    // 顺序不同也算变化：PATCH 会带上新的顺序。
+    const reordered = diffAccountPatch(account, {
+      ...initialFormValues(account),
+      siteIds: [9, 5],
+    })
+    expect(reordered).toEqual({ site_ids: [9, 5] })
+
+    // 完全一致时不带该字段。
+    const same = diffAccountPatch(account, initialFormValues(account))
+    expect(same ?? {}).not.toHaveProperty('site_ids')
+
+    // 清空成空数组要发送，表示清空关联。
+    const cleared = diffAccountPatch(account, { ...initialFormValues(account), siteIds: [] })
+    expect(cleared).toEqual({ site_ids: [] })
   })
 
   it('sends is_active only when the switch changed', () => {

@@ -60,6 +60,8 @@ function AccountCard({
 }: AccountCardProps) {
   const displayName = accountDisplayLabel(account)
   const rowLabel = accountRowLabel(account)
+  // 卡片里的站点行：名称串既做内容也做 title，只在这里拼一次。
+  const siteSummary = account.sites.map((site) => site.name).join(' · ')
 
   return (
     // data-account-row 与表格行一致：启停后按筛选消失时，焦点兜底逻辑靠它判断当前行。
@@ -130,6 +132,17 @@ function AccountCard({
                 label={`复制 ${rowLabel} 的绑定邮箱`}
                 className="size-8 -mr-1.5"
               />
+            </div>
+          </div>
+        )}
+
+        {account.sites.length > 0 && (
+          <div className="mt-2 min-w-0 text-xs">
+            <div className="flex min-w-0 items-center gap-0.5">
+              <span className="shrink-0 text-muted-foreground">站点</span>
+              <span className="min-w-0 flex-1 truncate text-foreground/85" title={siteSummary}>
+                {siteSummary}
+              </span>
             </div>
           </div>
         )}

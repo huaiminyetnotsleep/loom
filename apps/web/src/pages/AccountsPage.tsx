@@ -35,6 +35,7 @@ export default function AccountsPage() {
     searchInput,
     setSearchInput,
     setTag,
+    setSite,
     setActive,
     setPage,
     setPageSize,
@@ -113,9 +114,10 @@ export default function AccountsPage() {
     focusFirstVisible(openerRef.current, createButtonRef.current)
   }
 
-  // 窄屏工具栏的「清除筛选」只清标签与状态，保留用户正在输入的搜索词。
+  // 窄屏工具栏的「清除筛选」只清标签、站点与状态，保留用户正在输入的搜索词。
   const clearFacetFilters = () => {
     setTag(null)
+    setSite(null)
     setActive('all')
   }
 
@@ -126,6 +128,8 @@ export default function AccountsPage() {
         onSearchChange={setSearchInput}
         tag={state.tag}
         onTagChange={setTag}
+        site={state.site}
+        onSiteChange={setSite}
         active={state.active}
         onActiveChange={setActive}
         onClearFilters={clearFacetFilters}

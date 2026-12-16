@@ -80,8 +80,8 @@ const accountFields = z.strictObject({
     .max(ACCOUNT_IDENTIFIER_MAX_LENGTH, `登录账号最多 ${ACCOUNT_IDENTIFIER_MAX_LENGTH} 个字符`),
   email: optionalText('邮箱', ACCOUNT_EMAIL_MAX_LENGTH).pipe(emailSchema.nullable()),
   tags: tagsSchema('账号').refine((tags) => tags.every(isSafeText), tagError),
-  // 站点选择界面尚未实现：请求体可选（缺省表示不关联任何站点），服务层按 [] 处理。
-  site_ids: siteIdsSchema.optional(),
+  // 不带 site_ids 时按不关联任何站点处理：创建走 schema 默认值 []。
+  site_ids: siteIdsSchema,
   password_location: optionalText('密码位置', ACCOUNT_PASSWORD_LOCATION_MAX_LENGTH),
   // 与站点备注相同：保留原始空格和换行，空字符串表示清空。
   notes: text
@@ -94,6 +94,7 @@ const accountFields = z.strictObject({
 // 默认值只用于创建；PATCH 缺省字段不参与写入。
 export const accountCreateSchema = accountFields.extend({
   tags: accountFields.shape.tags.default([]),
+  site_ids: accountFields.shape.site_ids.default([]),
   is_active: accountFields.shape.is_active.default(true),
 })
 export const accountPatchSchema = accountFields
@@ -108,12 +109,11 @@ export interface AccountSiteRef {
   name: string
 }
 
-// 请求体里 site_ids 可选，但库里的记录始终有具体数组：记录类型覆盖为必有。
-export interface AccountRecord extends Omit<AccountInput, 'site_ids'> {
+/** 库里的账号记录：创建请求体的解析结果（site_ids 缺省时解析为 []）加上 id、时间与站点引用。 */
+export interface AccountRecord extends AccountInput {
   id: number
   created_at: string
   updated_at: string
-  site_ids: number[]
   /** 关联站点的引用列表（按 site_ids 顺序），由服务端按当前站点实时带出。 */
   sites: AccountSiteRef[]
 }

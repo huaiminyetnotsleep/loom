@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { accountTagsQueryKey, accountsQueryKey } from '@/api'
+import { accountSitesQueryKey, accountTagsQueryKey, accountsQueryKey } from '@/api'
 import type { AccountRow } from '@/api'
 import { ApiError } from '@/api/client'
 import { AccountFormDialog } from '../AccountFormDialog'
@@ -17,13 +17,18 @@ const mocks = vi.hoisted(() => ({
   mutationFn: undefined as ((variables: unknown) => Promise<unknown>) | undefined,
   onSuccess: undefined as ((row: AccountRow, variables: unknown) => void) | undefined,
   onError: undefined as ((error: unknown, variables: unknown) => void) | undefined,
-  queryOptions: undefined as { enabled?: boolean } | undefined,
+  queryOptionsList: [] as { queryKey?: readonly unknown[]; enabled?: boolean }[],
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   dialogProps: undefined as Record<string, unknown> | undefined,
   contentProps: undefined as Record<string, unknown> | undefined,
+  errorRowProps: undefined as Record<string, unknown> | undefined,
   tags: { tags: [{ name: 'work', count: 2 }] } as
     { tags: { name: string; count: number }[] } | undefined,
+  sites: undefined as
+    { sites: { id: number; name: string; is_active: boolean }[]; total: number } | undefined,
+  sitesError: false,
+  sitesRefetch: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('@tanstack/react-query', () => ({
@@ -40,8 +45,12 @@ vi.mock('@tanstack/react-query', () => ({
     mocks.onError = options.onError
     return { isPending: mocks.isPending, mutate: mocks.mutate }
   },
-  useQuery: (options: { enabled?: boolean }) => {
-    mocks.queryOptions = options
+  // 标签候选与整表站点共用一个 mock 的 useQuery：按缓存键里是否含 'sites' 区分结果。
+  useQuery: (options: { queryKey?: readonly unknown[]; enabled?: boolean }) => {
+    mocks.queryOptionsList.push(options)
+    if (options.queryKey?.includes('sites')) {
+      return { data: mocks.sites, isError: mocks.sitesError, refetch: mocks.sitesRefetch }
+    }
     return { data: mocks.tags, isError: false, refetch: vi.fn() }
   },
 }))
@@ -52,6 +61,13 @@ vi.mock('@/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api')>()),
   createAccount: mocks.create,
   updateAccount: mocks.update,
+}))
+
+vi.mock('@/components/shared/ListQueryErrorRow', () => ({
+  ListQueryErrorRow: (props: { message?: string } & Record<string, unknown>) => {
+    mocks.errorRowProps = props
+    return <div data-stub="list-query-error-row">{props.message}</div>
+  },
 }))
 
 // Radix 的 Portal 在静态渲染下不渲染内容；用透传替身验证文案与结构，并记录根级与内容的 props。
@@ -87,6 +103,7 @@ beforeEach(() => {
   mocks.mutate.mockClear()
   mocks.toastSuccess.mockClear()
   mocks.toastError.mockClear()
+  mocks.sitesRefetch.mockClear()
   mocks.isPending = false
   mocks.networkMode = undefined
   mocks.mutationFn = undefined
@@ -94,6 +111,10 @@ beforeEach(() => {
   mocks.onError = undefined
   mocks.dialogProps = undefined
   mocks.contentProps = undefined
+  mocks.errorRowProps = undefined
+  mocks.queryOptionsList = []
+  mocks.sites = undefined
+  mocks.sitesError = false
 })
 
 /**
@@ -141,12 +162,40 @@ describe('AccountFormDialog', () => {
     expect(markup).toContain('aria-label="启用该账号"')
   })
 
-  it('requests account tag candidates only while the dialog is open', () => {
+  it('requests tag candidates and the site table only while the dialog is open', () => {
     renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
-    expect(mocks.queryOptions?.enabled).toBe(true)
+    const openOptions = mocks.queryOptionsList.slice()
+
+    expect(openOptions.length).toBeGreaterThanOrEqual(2)
+    expect(openOptions.every((options) => options.enabled === true)).toBe(true)
+    // 站点候选按缓存键区分：整表站点走 sites 前缀。
+    expect(openOptions.some((options) => options.queryKey?.includes('sites'))).toBe(true)
 
     renderToStaticMarkup(<AccountFormDialog open={false} onOpenChange={vi.fn()} />)
-    expect(mocks.queryOptions?.enabled).toBe(false)
+    const closedOptions = mocks.queryOptionsList.slice(openOptions.length)
+
+    expect(closedOptions.length).toBeGreaterThanOrEqual(1)
+    expect(closedOptions.every((options) => options.enabled === false)).toBe(true)
+  })
+
+  it('renders the site picker with the site field label', () => {
+    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+
+    expect(markup).toContain('所属站点')
+    expect(markup).toContain('aria-label="添加站点"')
+    // 新建初始没有已选站点。
+    expect(markup).not.toContain('移除站点')
+  })
+
+  it('shows a retry row when the site table fails to load', () => {
+    mocks.sitesError = true
+    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+
+    expect(markup).toContain('站点列表加载失败。')
+    expect(mocks.errorRowProps?.onRetry).toBeDefined()
+    // 重试入口重新请求整表站点。
+    ;(mocks.errorRowProps?.onRetry as () => void)()
+    expect(mocks.sitesRefetch).toHaveBeenCalledTimes(1)
   })
 
   it('sends only the create write, reading everything from the frozen variables', async () => {
@@ -159,6 +208,7 @@ describe('AccountFormDialog', () => {
         identifier: '007Dev@Example.com',
         email: null,
         tags: ['work'],
+        site_ids: [3, 7],
         password_location: null,
         notes: null,
         is_active: true,
@@ -171,6 +221,7 @@ describe('AccountFormDialog', () => {
       identifier: '007Dev@Example.com',
       email: null,
       tags: ['work'],
+      site_ids: [3, 7],
       password_location: null,
       notes: null,
       is_active: true,
@@ -180,7 +231,7 @@ describe('AccountFormDialog', () => {
     expect(mocks.invalidate).not.toHaveBeenCalled()
   })
 
-  it('updates the account from the variables snapshot instead of the closure account', async () => {
+  it('forwards the edit patch as-is, including site_ids only when changed', async () => {
     renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
     await mocks.mutationFn?.({
       mode: 'edit',
@@ -188,9 +239,16 @@ describe('AccountFormDialog', () => {
       input: { notes: '新备注' },
       round: currentRound,
     })
-
-    // 渲染时的闭包里是 id 5，实际目标只看 variables 冻结的 42。
     expect(mocks.update).toHaveBeenCalledWith(42, { notes: '新备注' })
+
+    // 站点列表变化时 PATCH 携带完整的新列表（清空也要发送空数组）。
+    await mocks.mutationFn?.({
+      mode: 'edit',
+      accountId: 42,
+      input: { site_ids: [] },
+      round: currentRound,
+    })
+    expect(mocks.update).toHaveBeenLastCalledWith(42, { site_ids: [] })
     expect(mocks.create).not.toHaveBeenCalled()
   })
 
@@ -220,10 +278,12 @@ describe('AccountFormDialog', () => {
 
     mocks.onSuccess?.(created, { mode: 'create', input: {}, round: currentRound })
 
-    // 无名称的新账号用登录账号作为提示名；列表与标签缓存并行刷新后立即关窗。
+    // 无名称的新账号用登录账号作为提示名；列表、标签与站点候选缓存并行刷新后立即关窗。
     expect(mocks.toastSuccess).toHaveBeenCalledWith('已新建账号「007-Dev」', { duration: 4000 })
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountsQueryKey })
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountTagsQueryKey })
+    // 新账号挂的站点要进入工具栏「全部站点」候选：站点候选缓存一并失效。
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountSitesQueryKey })
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
@@ -236,7 +296,7 @@ describe('AccountFormDialog', () => {
       { ...account, id: 9 },
       { mode: 'edit', accountId: 9, input: {}, round: staleRound },
     )
-    expect(mocks.invalidate).toHaveBeenCalledTimes(2)
+    expect(mocks.invalidate).toHaveBeenCalledTimes(3)
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
     expect(onOpenChange).not.toHaveBeenCalled()
 
@@ -247,11 +307,11 @@ describe('AccountFormDialog', () => {
       input: {},
       round: staleRound,
     })
-    expect(mocks.invalidate).toHaveBeenCalledTimes(2)
+    expect(mocks.invalidate).toHaveBeenCalledTimes(3)
     expect(onOpenChange).not.toHaveBeenCalled()
   })
 
-  it('refreshes list and tag caches on a 404 while keeping the draft dialog open', async () => {
+  it('refreshes list, tag and site caches on a 404 while keeping the draft dialog open', async () => {
     const onOpenChange = vi.fn()
     renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} account={account} />)
 
@@ -264,6 +324,8 @@ describe('AccountFormDialog', () => {
 
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountsQueryKey })
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountTagsQueryKey })
+    // 编辑把某站点的最后一个账号挪走时站点候选也要更新，404 后一并失效。
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountSitesQueryKey })
     // 草稿保留：弹窗不关，用户可修改后原地重试。
     expect(onOpenChange).not.toHaveBeenCalled()
   })
