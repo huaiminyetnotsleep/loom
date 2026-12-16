@@ -69,6 +69,13 @@ function cellInRect(cell: GridCell, rect: GridRect): boolean {
   )
 }
 
+/** 卡片横贯所有列时棋盘分成上下两片互不连通：两格同片即连通（本组 fixture 下的闭式解）。 */
+function sameSideOfCard(a: GridCell, b: GridCell, rect: GridRect): boolean {
+  return (
+    (a.row < rect.minRow && b.row < rect.minRow) || (a.row > rect.maxRow && b.row > rect.maxRow)
+  )
+}
+
 describe('computeGridBounds', () => {
   it('按网格尺寸向下取整换算', () => {
     expect(computeGridBounds(1280, 800)).toEqual({ cols: 35, rows: 22 })
@@ -602,5 +609,173 @@ describe('连续游动模拟', () => {
       current = result.state
     }
     expect(eats).toBeGreaterThan(0)
+  })
+})
+
+describe('移动端分隔棋盘（Bug 回归）', () => {
+  // 移动端布局：卡片横贯所有列（10 列全被遮挡），把棋盘分成上下两片互不连通的区域
+  const bounds: GridBounds = { cols: 10, rows: 22 }
+  const avoid: GridRect = { minCol: 0, maxCol: 9, minRow: 6, maxRow: 17 }
+  /** 上半片区游动的蛇：蛇头在 (4,3)。 */
+  const topSnake = snakeAt(
+    [
+      { col: 4, row: 3 },
+      { col: 3, row: 3 },
+      { col: 2, row: 3 },
+    ],
+    'right',
+  )
+  /** 下半片区游动的蛇：蛇头在 (5,20)。 */
+  const bottomSnake = snakeAt(
+    [
+      { col: 5, row: 20 },
+      { col: 4, row: 20 },
+    ],
+    'right',
+  )
+
+  it('spawnFood 只落在蛇头可达的一侧（上半片区）', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const food = spawnFood(bounds, topSnake.segments, avoid, createRng(seed))
+      expect(food).not.toBeNull()
+      if (!food) continue
+      expect(cellInRect(food, avoid)).toBe(false)
+      expect(food.row).toBeLessThan(avoid.minRow)
+    }
+  })
+
+  it('spawnFood 只落在蛇头可达的一侧（下半片区）', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const food = spawnFood(bounds, bottomSnake.segments, avoid, createRng(seed))
+      expect(food).not.toBeNull()
+      if (!food) continue
+      expect(cellInRect(food, avoid)).toBe(false)
+      expect(food.row).toBeGreaterThan(avoid.maxRow)
+    }
+  })
+
+  it('点击放点拒绝蛇头不可达的一侧，可达侧照常生效', () => {
+    // 下半片区点不到
+    expect(placeFoodAtCell(topSnake, { col: 5, row: 20 }, bounds, avoid)).toBe(topSnake)
+    expect(placeFoodAtCell(topSnake, { col: 0, row: 18 }, bounds, avoid)).toBe(topSnake)
+    // 上半片区照常挪动
+    const next = placeFoodAtCell(topSnake, { col: 1, row: 1 }, bounds, avoid)
+    expect(next).not.toBe(topSnake)
+    expect(next.food).toEqual({ col: 1, row: 1 })
+  })
+
+  it('视口变化后卡片分隔棋盘：不可达一侧的食物重新刷点', () => {
+    const state: SnakeState = {
+      segments: topSnake.segments,
+      direction: 'right',
+      // 食物留在下半片区（界内且不在卡片内，但与蛇头不连通）
+      food: { col: 5, row: 20 },
+      maxLength: 24,
+    }
+    const adapted = adaptSnakeToBounds(state, bounds, avoid, createRng(4))
+    expect(adapted).not.toBeNull()
+    if (!adapted) return
+    expect(adapted.segments).toEqual(state.segments)
+    const food = adapted.food
+    expect(food).not.toBeNull()
+    if (!food) return
+    expect(cellInRect(food, avoid)).toBe(false)
+    expect(food.row).toBeLessThan(avoid.minRow)
+  })
+
+  it('视口变化后食物仍在蛇头可达一侧时保留', () => {
+    const state: SnakeState = {
+      segments: topSnake.segments,
+      direction: 'right',
+      food: { col: 2, row: 2 },
+      maxLength: 24,
+    }
+    const adapted = adaptSnakeToBounds(state, bounds, avoid, createRng(4))
+    expect(adapted).not.toBeNull()
+    if (!adapted) return
+    expect(adapted.food).toEqual({ col: 2, row: 2 })
+  })
+
+  it('连续游动 400 步：高亮点始终与蛇头连通且至少吃到一次', () => {
+    const rng = createRng(77)
+    const first = createInitialSnake(bounds, avoid, rng)
+    expect(first).not.toBeNull()
+    if (!first) return
+    let current: SnakeState = first
+    let eats = 0
+    for (let step = 0; step < 400; step++) {
+      const result = stepSnake(current, bounds, avoid, rng)
+      expectValidSnake(result.state.segments, bounds)
+      const head = result.state.segments[0]
+      if (!head) return
+      expect(cellInRect(head, avoid)).toBe(false)
+      const food = result.state.food
+      if (food) {
+        expect(cellInRect(food, avoid)).toBe(false)
+        expect(result.state.segments.some((c) => c.col === food.col && c.row === food.row)).toBe(
+          false,
+        )
+        expect(sameSideOfCard(head, food, avoid)).toBe(true)
+      }
+      if (result.ateCell) eats += 1
+      current = result.state
+    }
+    expect(eats).toBeGreaterThan(0)
+  })
+})
+
+describe('蛇头被卡片盖住（可达性退化）', () => {
+  const bounds: GridBounds = { cols: 10, rows: 22 }
+
+  it('蛇头贴在卡片边内时，可达性按蛇头退出侧计算', () => {
+    const avoid: GridRect = { minCol: 0, maxCol: 9, minRow: 5, maxRow: 17 }
+    const state = snakeAt(
+      [
+        { col: 5, row: 5 },
+        { col: 4, row: 5 },
+      ],
+      'right',
+    )
+    // 蛇头 (5,5) 被长大的卡片盖住，退出方向朝上：下半片区点不到
+    expect(placeFoodAtCell(state, { col: 5, row: 20 }, bounds, avoid)).toBe(state)
+    // 上方退出侧照常生效
+    const next = placeFoodAtCell(state, { col: 1, row: 1 }, bounds, avoid)
+    expect(next.food).toEqual({ col: 1, row: 1 })
+  })
+
+  it('蛇头深陷卡片内部时不设限，交由后续步进优雅重置兜底', () => {
+    const avoid: GridRect = { minCol: 0, maxCol: 9, minRow: 4, maxRow: 17 }
+    const state = snakeAt(
+      [
+        { col: 5, row: 10 },
+        { col: 5, row: 9 },
+      ],
+      'up',
+    )
+    // 四周全是卡片格，可达性算不出：不因连通性拒绝放点
+    const next = placeFoodAtCell(state, { col: 5, row: 20 }, bounds, avoid)
+    expect(next.food).toEqual({ col: 5, row: 20 })
+  })
+
+  it('视口变化后蛇头被卡片盖住：食物重刷到蛇头退出侧', () => {
+    const avoid: GridRect = { minCol: 0, maxCol: 9, minRow: 5, maxRow: 17 }
+    const state: SnakeState = {
+      segments: [
+        { col: 5, row: 5 },
+        { col: 4, row: 5 },
+      ],
+      direction: 'right',
+      food: { col: 5, row: 20 },
+      maxLength: 24,
+    }
+    const adapted = adaptSnakeToBounds(state, bounds, avoid, createRng(4))
+    expect(adapted).not.toBeNull()
+    if (!adapted) return
+    expect(adapted.segments).toEqual(state.segments)
+    const food = adapted.food
+    expect(food).not.toBeNull()
+    if (!food) return
+    expect(cellInRect(food, avoid)).toBe(false)
+    expect(food.row).toBeLessThan(avoid.minRow)
   })
 })
