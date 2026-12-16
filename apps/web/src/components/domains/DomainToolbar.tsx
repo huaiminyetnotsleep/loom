@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
-import { listTags, tagsQueryKey } from '@/api'
+import { domainSitesQueryKey, listDomainSites, listTags, tagsQueryKey } from '@/api'
 import type { Ref } from 'react'
 import type { DomainListOrder, DomainListSort } from '@loom/contracts/domains'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,7 @@ import {
 import { ListSearchInput } from '@/components/shared/ListSearchInput'
 import { ListStatusSelect } from '@/components/shared/ListStatusSelect'
 import { ListQueryErrorRow } from '@/components/shared/ListQueryErrorRow'
+import { ListFacetSelect } from '@/components/shared/ListFacetSelect'
 import type { DomainStatusFilter } from './domain-list-query'
 
 const STATUS_OPTIONS: { value: DomainStatusFilter; label: string }[] = [
@@ -46,6 +47,9 @@ export interface DomainToolbarProps {
   onStatusChange: (status: DomainStatusFilter) => void
   tag: string | null
   onTagChange: (tag: string | null) => void
+  /** 站点筛选（注册商或 DNS 是该站点的域名）；null 表示「全部站点」。 */
+  site: number | null
+  onSiteChange: (site: number | null) => void
   sort: DomainListSort
   order: DomainListOrder
   onSortChange: (sort: DomainListSort, order: DomainListOrder) => void
@@ -54,7 +58,7 @@ export interface DomainToolbarProps {
   createButtonRef?: Ref<HTMLButtonElement>
 }
 
-/** 域名页工具栏：搜索、状态筛选、排序与新建入口。 */
+/** 域名页工具栏：搜索、状态筛选、标签与站点筛选、排序与新建入口。 */
 export function DomainToolbar({
   searchInput,
   onSearchChange,
@@ -62,6 +66,8 @@ export function DomainToolbar({
   onStatusChange,
   tag,
   onTagChange,
+  site,
+  onSiteChange,
   sort,
   order,
   onSortChange,
@@ -70,6 +76,15 @@ export function DomainToolbar({
 }: DomainToolbarProps) {
   const sortValue = sortOptionValue({ sort, order })
   const tagsQuery = useQuery({ queryKey: tagsQueryKey, queryFn: listTags })
+  const domainSitesQuery = useQuery({
+    queryKey: domainSitesQueryKey,
+    queryFn: listDomainSites,
+  })
+  const siteOptions = (domainSitesQuery.data?.sites ?? []).map((item) => ({
+    name: item.name,
+    count: item.count,
+    value: String(item.id),
+  }))
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -102,8 +117,24 @@ export function DomainToolbar({
           ))}
         </SelectContent>
       </Select>
+      <ListFacetSelect
+        prefix="site:"
+        options={siteOptions}
+        value={site === null ? null : String(site)}
+        onChange={(value) => onSiteChange(value === null ? null : Number(value))}
+        allLabel="全部站点"
+        ariaLabel="站点筛选"
+        missingLabel="站点（已无域名）"
+        className="sm:w-40"
+      />
       {tagsQuery.isError && (
         <ListQueryErrorRow message="标签列表加载失败。" onRetry={() => void tagsQuery.refetch()} />
+      )}
+      {domainSitesQuery.isError && (
+        <ListQueryErrorRow
+          message="站点筛选加载失败。"
+          onRetry={() => void domainSitesQuery.refetch()}
+        />
       )}
 
       <div className="flex w-full items-center gap-2 sm:contents">

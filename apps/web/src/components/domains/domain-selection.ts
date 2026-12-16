@@ -38,6 +38,7 @@ function sameConditions(a: SelectionConditions, b: SelectionConditions): boolean
     a.q === b.q &&
     a.status === b.status &&
     a.tag === b.tag &&
+    a.site === b.site &&
     a.sort === b.sort &&
     a.order === b.order
   )
@@ -103,9 +104,10 @@ export function togglePage(
 /**
  * 编辑成功后同步勾选：更新名称快照（批量删除靠它防误删）。记录已退出当前筛选时
  * 移出勾选——状态筛选按到期日推导的状态精确判断，标签筛选按存储的规范化标签
- * 精确匹配（服务端同为等值比较）；搜索词同时匹配名称与备注，无法在前端逐字
- * 复刻服务端 LIKE 口径，因此有搜索词时一律移出，宁可让用户多勾一次，也不把
- * 可能已不可见的记录留在勾选里。排序方向不隐藏行，不在判断之列。
+ * 精确匹配，站点筛选按两组关联的站点编号精确匹配（服务端同为等值比较）；搜索词
+ * 同时匹配名称与备注，无法在前端逐字复刻服务端 LIKE 口径，因此有搜索词时一律
+ * 移出，宁可让用户多勾一次，也不把可能已不可见的记录留在勾选里。排序方向不隐藏
+ * 行，不在判断之列。
  */
 export function updateSelectedAfterEdit(
   selection: DomainSelection,
@@ -117,6 +119,9 @@ export function updateSelectedAfterEdit(
   const exited =
     (conditions.status !== 'all' && domain.status !== conditions.status) ||
     (conditions.tag !== null && !domain.tags.includes(conditions.tag)) ||
+    (conditions.site !== null &&
+      domain.registrar_site_id !== conditions.site &&
+      domain.dns_site_id !== conditions.site) ||
     conditions.q !== ''
   if (exited) return { conditions, items: items.filter((item) => item.id !== domain.id) }
   return {

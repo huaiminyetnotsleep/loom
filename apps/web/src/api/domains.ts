@@ -8,6 +8,7 @@ import type {
   DomainListDto,
   DomainListOrder,
   DomainListSort,
+  DomainSitesDto,
   DomainStatus,
   DomainTagsDto,
 } from '@loom/contracts/domains'
@@ -25,6 +26,8 @@ export interface DomainListParams {
   page?: number
   pageSize?: number
   tag?: string
+  /** 按站点筛选：注册商或 DNS 是该站点的域名都算。 */
+  site?: number
 }
 
 export type DomainTag = DomainTagsDto['tags'][number]
@@ -32,6 +35,14 @@ export type DomainTag = DomainTagsDto['tags'][number]
 export const tagsQueryKey = ['tags'] as const
 
 export const listTags = () => request<DomainTagsDto>('/api/tags')
+
+/**
+ * 域名页「有域名的站点」候选的缓存键：至少被一个域名当作注册商或 DNS 的站点
+ * 及域名数，与域名列表、域名标签相互独立；删除域名与保存表单后需要显式失效。
+ */
+export const domainSitesQueryKey = ['domain-sites'] as const
+
+export const listDomainSites = () => request<DomainSitesDto>('/api/domain-sites')
 
 /** 域名列表的 React Query 缓存键前缀；增删改后用该前缀失效所有参数组合。 */
 export const domainsQueryKey = ['domains'] as const
@@ -50,6 +61,7 @@ export function buildDomainListSearchParams(params: DomainListParams): URLSearch
     page: params.page,
     pageSize: params.pageSize,
     tag: params.tag,
+    site: params.site,
   })
 }
 

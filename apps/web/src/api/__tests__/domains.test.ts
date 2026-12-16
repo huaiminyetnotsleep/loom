@@ -1,10 +1,13 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../client'
 import {
   buildDomainListSearchParams,
   batchDeleteDomains,
   domainListQueryKey,
+  domainSitesQueryKey,
   domainsQueryKey,
+  listDomainSites,
+  tagsQueryKey,
 } from '../domains'
 
 const mocks = vi.hoisted(() => ({ request: vi.fn() }))
@@ -13,6 +16,11 @@ vi.mock('../client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../client')>()),
   request: mocks.request,
 }))
+
+// mock 是模块级的：用例之间清掉调用记录，避免相互污染调用次数断言。
+beforeEach(() => {
+  mocks.request.mockClear()
+})
 
 describe('buildDomainListSearchParams', () => {
   it('serializes provided query parameters', () => {
@@ -24,10 +32,11 @@ describe('buildDomainListSearchParams', () => {
       page: 2,
       pageSize: 20,
       tag: 'hosting',
+      site: 3,
     })
 
     expect(search.toString()).toBe(
-      'status=expiring_soon&q=example.com&sort=expires_on&order=asc&page=2&pageSize=20&tag=hosting',
+      'status=expiring_soon&q=example.com&sort=expires_on&order=asc&page=2&pageSize=20&tag=hosting&site=3',
     )
   })
 
@@ -37,6 +46,7 @@ describe('buildDomainListSearchParams', () => {
       q: '   ',
       page: undefined,
       pageSize: undefined,
+      site: undefined,
     })
 
     expect(search.toString()).toBe('')
@@ -56,6 +66,23 @@ describe('domainListQueryKey', () => {
 
     expect(key[0]).toBe(domainsQueryKey[0])
     expect(key).toEqual(['domains', { page: 2, q: 'example' }])
+  })
+})
+
+describe('listDomainSites', () => {
+  it('requests the domain-sites endpoint with domain counts', async () => {
+    mocks.request.mockResolvedValue({ sites: [{ id: 3, name: 'Namecheap', count: 2 }] })
+
+    await expect(listDomainSites()).resolves.toEqual({
+      sites: [{ id: 3, name: 'Namecheap', count: 2 }],
+    })
+    expect(mocks.request).toHaveBeenCalledWith('/api/domain-sites')
+  })
+
+  it('keeps the domain site candidates on their own key, separate from lists and tags', () => {
+    expect(domainSitesQueryKey).toEqual(['domain-sites'])
+    expect(domainSitesQueryKey[0]).not.toBe(domainsQueryKey[0])
+    expect(domainSitesQueryKey[0]).not.toBe(tagsQueryKey[0])
   })
 })
 

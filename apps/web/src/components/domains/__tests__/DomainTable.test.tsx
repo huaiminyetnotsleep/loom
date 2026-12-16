@@ -53,9 +53,16 @@ describe('DomainTable', () => {
     expect(markup).not.toContain('>编辑<')
     expect(markup).not.toContain('>删除<')
 
-    const headerOrder = ['域名', '状态', '注册日期 - 到期日期', '标签', '备注', '操作'].map(
-      (label) => markup.indexOf(`${label}</th>`),
-    )
+    const headerOrder = [
+      '域名',
+      '状态',
+      '注册日期 - 到期日期',
+      '注册商',
+      'DNS',
+      '标签',
+      '备注',
+      '操作',
+    ].map((label) => markup.indexOf(`${label}</th>`))
     expect(headerOrder.every((idx) => idx >= 0)).toBe(true)
     expect([...headerOrder].sort((a, b) => a - b)).toEqual(headerOrder)
   })
@@ -218,7 +225,66 @@ describe('DomainTable', () => {
     expect(markup).toContain('aria-selected="false"')
   })
 
-  it('renders the empty state across all seven columns without a header checkbox', () => {
+  it('renders link columns with the site name and the account identifier beneath it', () => {
+    const linked = renderToStaticMarkup(
+      <DomainTable
+        domains={[
+          {
+            ...domain,
+            registrar_site: { id: 3, name: 'Namecheap' },
+            registrar_account: { id: 7, name: '主账号', identifier: 'ops@example.com' },
+            dns_site: { id: 4, name: 'Cloudflare' },
+            dns_account: null,
+          },
+        ]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+
+    // 表头两列在日期之后、标签之前；单元格里站点名一行、登录账号小字一行，
+    // 截断样式与 title 全文齐备。
+    expect(linked).toContain('Namecheap')
+    expect(linked).toContain('ops@example.com')
+    expect(linked).toContain('Cloudflare')
+    expect(linked).toContain('title="Namecheap"')
+    expect(linked).toContain('title="ops@example.com"')
+    expect(linked).toContain('truncate')
+
+    // 只填了站点：只有站点名一行，没有账号小字（该格没有第二行）。
+    const siteOnly = renderToStaticMarkup(
+      <DomainTable
+        domains={[{ ...domain, dns_site: { id: 4, name: 'Cloudflare' } }]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+    expect(siteOnly).toContain('Cloudflare')
+
+    // 两组都没填：显示占位符。
+    const unlinked = renderToStaticMarkup(
+      <DomainTable
+        domains={[domain]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+    expect(unlinked).toContain('—')
+  })
+
+  it('renders the empty state across all nine columns without a header checkbox', () => {
     const markup = renderToStaticMarkup(
       <DomainTable
         domains={[]}
@@ -232,7 +298,7 @@ describe('DomainTable', () => {
     )
 
     expect(markup).not.toContain('全选本页')
-    expect(markup).toContain('colSpan="7"')
+    expect(markup).toContain('colSpan="9"')
   })
 
   it('marks every header cell sticky for the scrollable table view', () => {
@@ -252,7 +318,7 @@ describe('DomainTable', () => {
     // 边框模式把单元格边框画在表格网格线上，不跟着吸顶走，单元格不带 border-b。
     // `<th` 后必须跟空白或 `>`，避免把 `<thead>` 也算进表头单元格。
     const heads = markup.match(/<th[\s>][^>]*>/g) ?? []
-    expect(heads).toHaveLength(7)
+    expect(heads).toHaveLength(9)
     for (const head of heads) {
       expect(head).toContain('sticky top-0 z-10 bg-background')
       expect(head).toContain(

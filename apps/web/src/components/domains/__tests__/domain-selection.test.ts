@@ -96,6 +96,7 @@ describe('reconcileSelection', () => {
     { q: 'search' },
     { status: 'expired' as const },
     { tag: 'work' },
+    { site: 9 },
     { sort: 'name' as const },
     { order: 'desc' as const },
   ])('clears selection when a query condition changes: %o', (change) => {
@@ -155,6 +156,30 @@ describe('updateSelectedAfterEdit', () => {
     )
     const edited = updateSelectedAfterEdit(selection, { ...row(1), tags: ['blog'] }, filtering)
     expect(edited.items).toEqual([])
+  })
+
+  it('drops the row when neither link matches the site filter after the edit', () => {
+    // 编辑清掉了被筛选的站点（注册商与 DNS 都不是它）：该行会从列表消失，不能留在勾选里。
+    const filtering = { ...conditions, site: 3 }
+    const selection = toggleDomain(
+      createSelection(filtering),
+      { ...row(1), registrar_site_id: 3 },
+      filtering,
+    )
+    // 注册商换成别的站点、DNS 也不是筛选站点：退出筛选。
+    const exited = updateSelectedAfterEdit(
+      selection,
+      { ...row(1), registrar_site_id: 4, dns_site_id: null },
+      filtering,
+    )
+    expect(exited.items).toEqual([])
+    // DNS 是筛选站点时仍然留在勾选里。
+    const kept = updateSelectedAfterEdit(
+      selection,
+      { ...row(1), registrar_site_id: null, dns_site_id: 3 },
+      filtering,
+    )
+    expect(kept.items).toEqual([{ id: 1, name: 'domain-1.com' }])
   })
 
   it('drops the row conservatively while a search filter is active', () => {

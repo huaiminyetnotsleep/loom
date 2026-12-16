@@ -1,6 +1,11 @@
 import { ApiError } from '@/api/client'
 import { describe, expect, it } from 'vitest'
-import { describeDomainBatchDeleteError, describeDomainError } from '../domain-errors'
+import {
+  describeDomainBatchDeleteError,
+  describeDomainError,
+  splitDomainSaveError,
+  withoutGroupLinkErrors,
+} from '../domain-errors'
 
 describe('describeDomainError', () => {
   it('uses domain-specific wording for duplicate_name and invalid_input', () => {
@@ -16,6 +21,89 @@ describe('describeDomainError', () => {
     expect(describeDomainError(new ApiError(404, 'not_found'), '删除失败')).toBe(
       '删除失败（not_found）',
     )
+  })
+})
+
+describe('splitDomainSaveError', () => {
+  it('routes link-field details to the dropdowns and clears the form message', () => {
+    const error = new ApiError(400, 'invalid_input', [
+      { path: 'dns_site_id', message: '所选站点不存在' },
+    ])
+    expect(splitDomainSaveError(error, '保存失败')).toEqual({
+      link: { dns_site_id: '所选站点不存在' },
+      message: null,
+    })
+  })
+
+  it('maps all four link fields, keeping the first details entry per path', () => {
+    const error = new ApiError(400, 'invalid_input', [
+      { path: 'registrar_site_id', message: '所选站点不存在' },
+      { path: 'registrar_account_id', message: '所选账号不存在' },
+      { path: 'dns_site_id', message: '所选站点不存在' },
+      { path: 'dns_account_id', message: '请先选择站点' },
+      { path: 'dns_account_id', message: '第二条不计' },
+    ])
+    expect(splitDomainSaveError(error, '保存失败')).toEqual({
+      link: {
+        registrar_site_id: '所选站点不存在',
+        registrar_account_id: '所选账号不存在',
+        dns_site_id: '所选站点不存在',
+        dns_account_id: '请先选择站点',
+      },
+      message: null,
+    })
+  })
+
+  it('falls back to the existing message rules when details point nowhere', () => {
+    // 无 details、details 指向其他字段、非 ApiError：link 为空，文案走整体规则。
+    expect(splitDomainSaveError(new ApiError(400, 'invalid_input'), '保存失败')).toEqual({
+      link: {},
+      message: '输入无效，请检查域名与日期格式',
+    })
+    expect(
+      splitDomainSaveError(
+        new ApiError(400, 'invalid_input', [{ path: 'name', message: '域名格式无效' }]),
+        '保存失败',
+      ),
+    ).toEqual({ link: {}, message: '输入无效，请检查域名与日期格式' })
+    expect(splitDomainSaveError(new ApiError(409, 'duplicate_name'), '保存失败')).toEqual({
+      link: {},
+      message: '该域名已存在',
+    })
+    expect(splitDomainSaveError(new TypeError('fetch failed'), '保存失败')).toEqual({
+      link: {},
+      message: '网络错误，请重试',
+    })
+    expect(splitDomainSaveError(null, '保存失败')).toEqual({
+      link: {},
+      message: '网络错误，请重试',
+    })
+  })
+})
+
+describe('withoutGroupLinkErrors', () => {
+  const prev = {
+    registrar_site_id: '所选站点不存在',
+    registrar_account_id: '请先选择站点',
+    dns_site_id: '所选站点不存在',
+  }
+
+  it('clears only the changed group and keeps the other group intact', () => {
+    expect(withoutGroupLinkErrors(prev, 'registrar')).toEqual({
+      dns_site_id: '所选站点不存在',
+    })
+    expect(withoutGroupLinkErrors(prev, 'dns')).toEqual({
+      registrar_site_id: '所选站点不存在',
+      registrar_account_id: '请先选择站点',
+    })
+  })
+
+  it('returns the same object when the group has no messages to clear', () => {
+    // 该组没有文案可清时原样返回同一引用，避免多余的状态更新。
+    const withDnsOnly = { dns_site_id: 'x' }
+    expect(withoutGroupLinkErrors(withDnsOnly, 'registrar')).toBe(withDnsOnly)
+    const empty = {}
+    expect(withoutGroupLinkErrors(empty, 'dns')).toBe(empty)
   })
 })
 

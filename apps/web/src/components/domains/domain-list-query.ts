@@ -17,6 +17,8 @@ export interface DomainListState {
   q: string
   status: DomainStatusFilter
   tag: string | null
+  /** 按站点筛选（注册商或 DNS）；null 表示不筛选，存站点编号。 */
+  site: number | null
   sort: DomainListSort
   order: DomainListOrder
   page: number
@@ -27,6 +29,7 @@ export const initialDomainListState: DomainListState = {
   q: '',
   status: 'all',
   tag: null,
+  site: null,
   sort: 'id',
   order: 'asc',
   page: 1,
@@ -37,6 +40,7 @@ export type DomainListAction =
   | { type: 'search'; q: string }
   | { type: 'status'; status: DomainStatusFilter }
   | { type: 'tag'; tag: string | null }
+  | { type: 'site'; site: number | null }
   | { type: 'sort'; sort: DomainListSort; order: DomainListOrder }
   | { type: 'page'; page: number }
   | { type: 'pageSize'; pageSize: number }
@@ -57,6 +61,8 @@ export function domainListReducer(
       return action.status === state.status ? state : { ...state, status: action.status, page: 1 }
     case 'tag':
       return action.tag === state.tag ? state : { ...state, tag: action.tag, page: 1 }
+    case 'site':
+      return action.site === state.site ? state : { ...state, site: action.site, page: 1 }
     case 'sort':
       return action.sort === state.sort && action.order === state.order
         ? state
@@ -68,7 +74,7 @@ export function domainListReducer(
     case 'pageSize':
       return withPageSize(state, action.pageSize)
     case 'resetFilters':
-      return { ...state, q: '', status: 'all', tag: null, page: 1 }
+      return { ...state, q: '', status: 'all', tag: null, site: null, page: 1 }
     case 'clampPage': {
       const page = clampPage(state.page, action.total, action.pageSize)
       return page === state.page ? state : { ...state, page }
@@ -76,9 +82,9 @@ export function domainListReducer(
   }
 }
 
-/** 是否存在搜索或状态筛选；排序不算筛选，用于区分两类空状态。 */
+/** 是否存在搜索、状态、标签或站点筛选；排序不算筛选，用于区分两类空状态。 */
 export function hasActiveFilters(state: DomainListState): boolean {
-  return state.q !== '' || state.status !== 'all' || state.tag !== null
+  return state.q !== '' || state.status !== 'all' || state.tag !== null || state.site !== null
 }
 
 /** 把查询条件转换为请求参数；空筛选值不发送。 */
@@ -87,6 +93,7 @@ export function toDomainListParams(state: DomainListState): DomainListParams {
     q: state.q || undefined,
     status: state.status === 'all' ? undefined : state.status,
     tag: state.tag ?? undefined,
+    site: state.site ?? undefined,
     sort: state.sort,
     order: state.order,
     page: state.page,

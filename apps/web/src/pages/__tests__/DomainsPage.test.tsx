@@ -31,11 +31,21 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/components/domains/use-domain-list', () => ({
   useDomainList: () => ({
-    state: { status: 'all', tag: null, q: '', sort: 'id', order: 'asc', page: 2, pageSize: 20 },
+    state: {
+      status: 'all',
+      tag: null,
+      site: null,
+      q: '',
+      sort: 'id',
+      order: 'asc',
+      page: 2,
+      pageSize: 20,
+    },
     searchInput: '',
     setSearchInput: vi.fn(),
     setStatus: vi.fn(),
     setTag: vi.fn(),
+    setSite: vi.fn(),
     setSort: vi.fn(),
     setPage: vi.fn(),
     setPageSize: vi.fn(),

@@ -1,5 +1,6 @@
 import type { RefObject } from 'react'
 import { CopyPlus, Pencil, Trash2 } from 'lucide-react'
+import type { DomainAccountRef, DomainSiteRef } from '@loom/contracts/domains'
 import type { DomainRow } from '@/api'
 import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
 import { cn } from '@/lib/utils'
@@ -28,12 +29,47 @@ const COUNTDOWN_DOT_STYLE: Record<DomainRow['status'], string> = {
   active: 'bg-emerald-400',
 }
 
+/**
+ * 关联列（注册商/DNS）的单元格：第一行站点名、第二行小字登录账号；只填了站点
+ * 只显示第一行，都没填显示占位符。超长截断，悬停经 title 看全文。
+ */
+function DomainLinkCell({
+  site,
+  account,
+}: {
+  site: DomainSiteRef | null
+  account: DomainAccountRef | null
+}) {
+  if (site === null && account === null) {
+    return <span className="text-muted-foreground">—</span>
+  }
+  return (
+    <div className="min-w-0">
+      {site && (
+        <span className="block max-w-32 truncate" title={site.name}>
+          {site.name}
+        </span>
+      )}
+      {account && (
+        <span
+          className="block max-w-32 truncate text-xs text-muted-foreground"
+          title={account.identifier}
+        >
+          {account.identifier}
+        </span>
+      )}
+    </div>
+  )
+}
+
 /** 表格骨架屏的列占位宽度，与真实表格的列一一对应（顺序与宽度大致相当）。 */
 export const DOMAIN_TABLE_SKELETON_COLUMNS = [
   'w-8', // 勾选
   'flex-1', // 域名
   'w-20', // 状态
   'w-44', // 注册日期 - 到期日期
+  'w-28', // 注册商
+  'w-28', // DNS
   'w-32', // 标签
   'w-[30%]', // 备注
   'w-24', // 操作
@@ -116,6 +152,12 @@ export function DomainTable({
                 <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
                   注册日期 - 到期日期
                 </TableHead>
+                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
+                  注册商
+                </TableHead>
+                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
+                  DNS
+                </TableHead>
                 <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-36')}>标签</TableHead>
                 <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'w-[30%]')}>备注</TableHead>
                 <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'text-right whitespace-nowrap')}>
@@ -126,7 +168,7 @@ export function DomainTable({
             <TableBody>
               {domains.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="whitespace-normal">
+                  <TableCell colSpan={9} className="whitespace-normal">
                     <DomainEmptyState
                       filtered={filtered}
                       onClearFilters={onClearFilters}
@@ -195,6 +237,15 @@ export function DomainTable({
                             <span>{formatExpiryCountdown(domain.expires_on)}</span>
                           </TooltipContent>
                         </Tooltip>
+                      </TableCell>
+                      <TableCell className="max-w-32 whitespace-nowrap py-1.5">
+                        <DomainLinkCell
+                          site={domain.registrar_site}
+                          account={domain.registrar_account}
+                        />
+                      </TableCell>
+                      <TableCell className="max-w-32 whitespace-nowrap py-1.5">
+                        <DomainLinkCell site={domain.dns_site} account={domain.dns_account} />
                       </TableCell>
                       <TableCell className="min-w-36 max-w-64 whitespace-normal">
                         {domain.tags.length > 0 ? (

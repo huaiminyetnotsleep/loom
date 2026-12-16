@@ -12,6 +12,7 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react'
+import type { DomainAccountRef, DomainSiteRef } from '@loom/contracts/domains'
 import type { DomainRow } from '@/api'
 import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
 import { cn } from '@/lib/utils'
@@ -225,6 +226,37 @@ function DomainLifecycleBlock({ domain }: { domain: DomainRow }) {
   )
 }
 
+/**
+ * 卡片上的一行关联（注册商/DNS）：站点名在前、登录账号小字随后；只填了站点
+ * 只显示站点名，站点与账号都没填时整行不出现。超长截断，悬停经 title 看全文。
+ */
+function DomainLinkLine({
+  label,
+  site,
+  account,
+}: {
+  label: string
+  site: DomainSiteRef | null
+  account: DomainAccountRef | null
+}) {
+  if (site === null && account === null) return null
+  return (
+    <div className="mt-2 flex min-w-0 items-baseline gap-2 text-xs">
+      <span className="shrink-0 text-muted-foreground">{label}</span>
+      {site && (
+        <span className="min-w-0 truncate font-medium text-foreground/85" title={site.name}>
+          {site.name}
+        </span>
+      )}
+      {account && (
+        <span className="min-w-0 truncate text-muted-foreground" title={account.identifier}>
+          {account.identifier}
+        </span>
+      )}
+    </div>
+  )
+}
+
 function DomainCard({
   domain,
   onEdit,
@@ -296,6 +328,12 @@ function DomainCard({
         )}
 
         <DomainLifecycleBlock domain={domain} />
+        <DomainLinkLine
+          label="注册商"
+          site={domain.registrar_site}
+          account={domain.registrar_account}
+        />
+        <DomainLinkLine label="DNS" site={domain.dns_site} account={domain.dns_account} />
 
         {domain.notes && <DomainNotes notes={domain.notes} />}
       </div>

@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { DomainRow } from '@/api'
 import { domainsQueryKey, removeDomain, tagsQueryKey } from '@/api'
+import { ApiError } from '@/api/client'
 import { usePendingSubmit } from '@/components/shared/use-pending-submit'
 import { describeDomainError } from './domain-errors'
+import { invalidateDomainSites } from './invalidate-domain-sites'
 import { notifyDomainDeleted } from './domain-toast'
 import {
   AlertDialog,
@@ -54,10 +56,12 @@ export function DomainDeleteDialog({
   const mutation = useMutation({
     mutationFn: async (id: number) => {
       await removeDomain(id)
-      // 列表刷新完成后再关闭对话框，焦点才能稳定退回工具栏的新建按钮。
+      // 列表刷新完成后再关闭对话框，焦点才能稳定退回工具栏的新建按钮；
+      // 被删域名的关联随之消失，「有域名的站点」下拉一并失效重取。
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: domainsQueryKey }),
         queryClient.invalidateQueries({ queryKey: tagsQueryKey }),
+        invalidateDomainSites(queryClient),
       ])
       onDeleted?.(id)
     },
@@ -66,6 +70,10 @@ export function DomainDeleteDialog({
       onOpenChange(false)
     },
     onError: (error: unknown) => {
+      // 404 说明这行已被别处删除，其关联随之消失：「有域名的站点」一并失效。
+      if (error instanceof ApiError && error.status === 404) {
+        void invalidateDomainSites(queryClient)
+      }
       setMessage(describeDomainError(error, '删除失败'))
     },
   })

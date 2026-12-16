@@ -12,6 +12,7 @@ const onPage: DomainListState = {
   q: 'example',
   status: 'active',
   tag: 'work',
+  site: 3,
   sort: 'name',
   order: 'desc',
   page: 3,
@@ -44,6 +45,20 @@ describe('domainListReducer', () => {
     expect(filtered.page).toBe(1)
     const cleared = domainListReducer(filtered, { type: 'resetFilters' })
     expect(cleared.tag).toBeNull()
+  })
+
+  it('resets to page 1 when the site filter changes and keeps it on other actions', () => {
+    const filtered = domainListReducer(onPage, { type: 'site', site: 9 })
+    expect(filtered.site).toBe(9)
+    expect(filtered.page).toBe(1)
+    // 取消站点筛选（null）同样回到第 1 页。
+    const cleared = domainListReducer(filtered, { type: 'site', site: null })
+    expect(cleared.site).toBeNull()
+    expect(cleared.page).toBe(1)
+    // 相同取值不动状态。
+    expect(domainListReducer(onPage, { type: 'site', site: 3 })).toBe(onPage)
+    // 翻页与改每页条数保留站点筛选。
+    expect(domainListReducer(onPage, { type: 'page', page: 2 }).site).toBe(3)
   })
 
   it('resets to page 1 when sorting changes', () => {
@@ -88,6 +103,8 @@ describe('domainListReducer', () => {
     expect(next.q).toBe('')
     expect(next.status).toBe('all')
     expect(next.page).toBe(1)
+    expect(next.tag).toBeNull()
+    expect(next.site).toBeNull()
     expect(next.sort).toBe('name')
     expect(next.order).toBe('desc')
   })
@@ -117,11 +134,12 @@ describe('clampPage', () => {
 })
 
 describe('hasActiveFilters', () => {
-  it('counts only search and status as filters', () => {
+  it('counts search, status, tag and site as filters', () => {
     expect(hasActiveFilters(initialDomainListState)).toBe(false)
     expect(hasActiveFilters({ ...initialDomainListState, q: 'example' })).toBe(true)
     expect(hasActiveFilters({ ...initialDomainListState, status: 'expired' })).toBe(true)
     expect(hasActiveFilters({ ...initialDomainListState, tag: 'work' })).toBe(true)
+    expect(hasActiveFilters({ ...initialDomainListState, site: 3 })).toBe(true)
     expect(hasActiveFilters({ ...initialDomainListState, sort: 'name', order: 'asc' })).toBe(false)
   })
 })
@@ -132,6 +150,7 @@ describe('toDomainListParams', () => {
       q: undefined,
       status: undefined,
       tag: undefined,
+      site: undefined,
       sort: 'id',
       order: 'asc',
       page: 1,
@@ -144,6 +163,7 @@ describe('toDomainListParams', () => {
       q: 'example',
       status: 'active',
       tag: 'work',
+      site: 3,
       sort: 'name',
       order: 'desc',
       page: 3,

@@ -5,6 +5,7 @@ import { batchDeleteDomains, domainsQueryKey, tagsQueryKey } from '@/api'
 import { usePendingSubmit } from '@/components/shared/use-pending-submit'
 import type { SelectedDomain } from '@/components/domains/domain-selection'
 import { describeDomainBatchDeleteError } from './domain-errors'
+import { invalidateDomainSites } from './invalidate-domain-sites'
 import { notifyDomainsBatchDeleted } from './domain-toast'
 import {
   AlertDialog,
@@ -49,10 +50,12 @@ export function DomainBatchDeleteDialog({
   const mutation = useMutation({
     mutationFn: async (batch: SelectedDomain[]) => {
       const { deletedCount } = await batchDeleteDomains(batch)
-      // 与单条删除一致：等域名列表和标签缓存刷新完成，再结算界面状态。
+      // 与单条删除一致：等域名列表和标签缓存刷新完成，再结算界面状态；
+      // 被删域名的关联随之消失，「有域名的站点」下拉一并失效重取。
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: domainsQueryKey }),
         queryClient.invalidateQueries({ queryKey: tagsQueryKey }),
+        invalidateDomainSites(queryClient),
       ])
       return { deletedCount }
     },
@@ -68,6 +71,10 @@ export function DomainBatchDeleteDialog({
       // 不连带刷新；其余失败不刷新，保持可重试。
       if (error instanceof ApiError && error.code === 'batch_conflict') {
         void queryClient.invalidateQueries({ queryKey: domainsQueryKey })
+      }
+      // 404 说明目标已被别处删除，其关联随之消失：「有域名的站点」一并失效。
+      if (error instanceof ApiError && error.status === 404) {
+        void invalidateDomainSites(queryClient)
       }
       setMessage(describeDomainBatchDeleteError(error))
     },

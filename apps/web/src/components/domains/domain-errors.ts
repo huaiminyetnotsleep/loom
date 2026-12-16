@@ -1,9 +1,64 @@
+import { ApiError } from '@/api/client'
 import { API_ERROR_TEXT, describeApiError } from '@/lib/api-errors'
+import type { DomainLinkGroup } from './domain-form'
 
 /** 域名专属的错误码文案；其余错误码沿用全局文案表。 */
 export const DOMAIN_ERROR_TEXT: Record<string, string> = {
   duplicate_name: '该域名已存在',
   invalid_input: '输入无效，请检查域名与日期格式',
+}
+
+/** 域名表单四个关联字段的请求体 path；400 `details` 的 `path` 按此识别。 */
+export type DomainLinkFieldPath =
+  'registrar_site_id' | 'registrar_account_id' | 'dns_site_id' | 'dns_account_id'
+
+const DOMAIN_LINK_FIELD_PATHS: readonly DomainLinkFieldPath[] = [
+  'registrar_site_id',
+  'registrar_account_id',
+  'dns_site_id',
+  'dns_account_id',
+]
+
+function isLinkFieldPath(path: string): path is DomainLinkFieldPath {
+  return DOMAIN_LINK_FIELD_PATHS.some((candidate) => candidate === path)
+}
+
+/**
+ * 保存失败的分流结果：`details` 里 `path` 是四个关联字段之一的条目按字段归位
+ * （每组最多一条，先到先得）交给 `link`，整体 `message` 清空；一个下拉都指不到时
+ * `link` 为空，`message` 沿用现有的整体文案规则。
+ */
+export function splitDomainSaveError(
+  error: unknown,
+  fallbackPrefix: string,
+): { link: Partial<Record<DomainLinkFieldPath, string>>; message: string | null } {
+  const link: Partial<Record<DomainLinkFieldPath, string>> = {}
+  if (error instanceof ApiError && error.details) {
+    for (const { path, message } of error.details) {
+      if (isLinkFieldPath(path) && link[path] === undefined) link[path] = message
+    }
+  }
+  if (Object.keys(link).length > 0) return { link, message: null }
+  return { link: {}, message: describeDomainError(error, fallbackPrefix) }
+}
+
+/**
+ * 用户改了某一组的站点或账号后，清掉该组两条关联字段的 400 文案（旧文案不再指向
+ * 当前选择），另一组的文案保持不动；没有可清的文案时原样返回同一引用，避免多余
+ * 的状态更新。
+ */
+export function withoutGroupLinkErrors(
+  prev: Partial<Record<DomainLinkFieldPath, string>>,
+  group: DomainLinkGroup,
+): Partial<Record<DomainLinkFieldPath, string>> {
+  const paths: readonly DomainLinkFieldPath[] =
+    group === 'registrar'
+      ? ['registrar_site_id', 'registrar_account_id']
+      : ['dns_site_id', 'dns_account_id']
+  if (paths.every((path) => prev[path] === undefined)) return prev
+  const rest = { ...prev }
+  for (const path of paths) delete rest[path]
+  return rest
 }
 
 /**

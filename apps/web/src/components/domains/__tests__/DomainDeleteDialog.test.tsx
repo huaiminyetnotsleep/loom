@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DomainRow } from '@/api'
-import { domainsQueryKey, tagsQueryKey } from '@/api'
+import { domainsQueryKey, domainSitesQueryKey, tagsQueryKey } from '@/api'
 import { ApiError } from '@/api/client'
 import { DomainDeleteDialog } from '../DomainDeleteDialog'
 
@@ -109,13 +109,15 @@ describe('DomainDeleteDialog', () => {
     mocks.mutate.mockClear()
   })
 
-  it('invalidates the tag and domain queries after a successful delete', async () => {
+  it('invalidates the tag, domain and domain-sites queries after a successful delete', async () => {
     renderDialog()
     expect(mocks.mutationFn).toBeDefined()
     await mocks.mutationFn?.(42)
     expect(mocks.remove).toHaveBeenCalledWith(42)
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: domainsQueryKey })
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: tagsQueryKey })
+    // 被删域名的关联随之消失：「有域名的站点」下拉一并失效。
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: domainSitesQueryKey })
   })
 
   it('ignores a second activation in the same task while the request is in flight', () => {
@@ -200,12 +202,19 @@ describe('DomainDeleteDialog', () => {
     expect(escape.preventDefault).not.toHaveBeenCalled()
   })
 
-  it('keeps the dialog open on failure without invalidating caches', () => {
-    // 失败留在框内：onError 只记录原因，不关框、不刷新缓存，用户可直接重试。
+  it('keeps the dialog open on failure and only refreshes the site cache on 404', () => {
+    // 失败留在框内：onError 只记录原因，不关框、不刷新域名列表缓存，可直接重试。
+    // 例外是 404（目标已被别处删除，其关联随之消失）：只失效「有域名的站点」。
     const onOpenChange = vi.fn()
     renderDialog(onOpenChange)
 
     mocks.onError?.(new ApiError(404, 'not_found'))
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(mocks.invalidate).toHaveBeenCalledTimes(1)
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: domainSitesQueryKey })
+
+    mocks.invalidate.mockClear()
+    mocks.onError?.(new ApiError(500, 'request_failed'))
     mocks.onError?.(new TypeError('fetch failed'))
     expect(onOpenChange).not.toHaveBeenCalled()
     expect(mocks.invalidate).not.toHaveBeenCalled()

@@ -45,6 +45,7 @@ export default function DomainsPage() {
     setSearchInput,
     setStatus,
     setTag,
+    setSite,
     setSort,
     setPage,
     setPageSize,
@@ -85,10 +86,11 @@ export default function DomainsPage() {
       q: searchInput.trim(),
       status: state.status,
       tag: state.tag,
+      site: state.site,
       sort: state.sort,
       order: state.order,
     }),
-    [searchInput, state.status, state.tag, state.sort, state.order],
+    [searchInput, state.status, state.tag, state.site, state.sort, state.order],
   )
   const [selection, setSelection] = useState<DomainSelection>(() =>
     createSelection(selectionConditions),
@@ -192,6 +194,8 @@ export default function DomainsPage() {
         onStatusChange={setStatus}
         tag={state.tag}
         onTagChange={setTag}
+        site={state.site}
+        onSiteChange={setSite}
         sort={state.sort}
         order={state.order}
         onSortChange={setSort}

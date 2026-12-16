@@ -103,6 +103,61 @@ describe('DomainCardList', () => {
     expect(markup).not.toContain('line-clamp-2')
   })
 
+  it('renders registrar and dns link lines with the site name and the account identifier', () => {
+    const markup = renderToStaticMarkup(
+      <DomainCardList
+        domains={[
+          {
+            ...domain,
+            registrar_site: { id: 3, name: 'Namecheap' },
+            registrar_account: { id: 7, name: '主账号', identifier: 'ops@example.com' },
+            dns_site: { id: 4, name: 'Cloudflare' },
+            dns_account: null,
+          },
+        ]}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+
+    // 两行按注册商、DNS 的顺序出现；行内是站点名加登录账号，title 带全文。
+    const registrarAt = markup.indexOf('注册商')
+    const dnsAt = markup.indexOf('DNS')
+    expect(registrarAt).toBeGreaterThan(-1)
+    expect(registrarAt).toBeLessThan(dnsAt)
+    expect(markup).toContain('Namecheap')
+    expect(markup).toContain('ops@example.com')
+    expect(markup).toContain('Cloudflare')
+    expect(markup).toContain('title="Namecheap"')
+    expect(markup).toContain('title="ops@example.com"')
+    expect(markup).toContain('truncate')
+  })
+
+  it('omits a link line entirely when that group has neither site nor account', () => {
+    const bothEmpty = renderToStaticMarkup(
+      <DomainCardList
+        domains={[domain]}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+    expect(bothEmpty).not.toContain('注册商')
+    expect(bothEmpty).not.toContain('DNS')
+
+    const siteOnly = renderToStaticMarkup(
+      <DomainCardList
+        domains={[{ ...domain, dns_site: { id: 4, name: 'Cloudflare' } }]}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+    expect(siteOnly).not.toContain('注册商')
+    expect(siteOnly).toContain('Cloudflare')
+  })
+
   it('renders an empty state when there are no domains', () => {
     const markup = renderToStaticMarkup(
       <DomainCardList domains={[]} onEdit={vi.fn()} onDelete={vi.fn()} onCreateFrom={vi.fn()} />,

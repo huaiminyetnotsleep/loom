@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { domainsQueryKey, tagsQueryKey } from '@/api'
+import { domainsQueryKey, domainSitesQueryKey, tagsQueryKey } from '@/api'
 import { ApiError } from '@/api/client'
 import type { SelectedDomain } from '../domain-selection'
 import { DomainBatchDeleteDialog } from '../DomainBatchDeleteDialog'
@@ -114,7 +114,7 @@ describe('DomainBatchDeleteDialog', () => {
     expect(markup).not.toContain('删除选中的')
   })
 
-  it('sends one batch request with the snapshots and invalidates the domain and tag caches', async () => {
+  it('sends one batch request with the snapshots and invalidates the domain, tag and site caches', async () => {
     mocks.batchDeleteDomains.mockResolvedValue({ deletedCount: 2 })
     renderDialog()
     expect(mocks.mutationFn).toBeDefined()
@@ -124,7 +124,9 @@ describe('DomainBatchDeleteDialog', () => {
     expect(mocks.batchDeleteDomains).toHaveBeenCalledWith(items)
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: domainsQueryKey })
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: tagsQueryKey })
-    expect(mocks.invalidate).toHaveBeenCalledTimes(2)
+    // 被删域名的关联随之消失：「有域名的站点」下拉一并失效。
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: domainSitesQueryKey })
+    expect(mocks.invalidate).toHaveBeenCalledTimes(3)
   })
 
   it('ignores a second activation in the same task while the request is in flight', () => {
@@ -215,7 +217,17 @@ describe('DomainBatchDeleteDialog', () => {
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: domainsQueryKey })
   })
 
-  it('does not invalidate caches for failures other than a snapshot conflict', () => {
+  it('invalidates the site cache when the batch target is already gone (404)', () => {
+    // 404 = 目标已被别处删除，其关联随之消失：「有域名的站点」需要重取；
+    // 删除没有发生，域名列表与标签的缓存不动。
+    renderDialog()
+
+    mocks.onError?.(new ApiError(404, 'not_found'))
+    expect(mocks.invalidate).toHaveBeenCalledTimes(1)
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: domainSitesQueryKey })
+  })
+
+  it('does not invalidate caches for failures other than a conflict or 404', () => {
     renderDialog()
 
     mocks.onError?.(new ApiError(400, 'invalid_input'))
