@@ -1,10 +1,10 @@
 import type { ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SiteRow } from '@/api'
+import type { SiteListRow } from '@/api'
 import { SiteCard } from '../SiteCard'
 
-const site: SiteRow = {
+const site: SiteListRow = {
   id: 1,
   name: 'Home NAS',
   url: 'http://nas.local:5000',
@@ -12,6 +12,7 @@ const site: SiteRow = {
   icon_url: null,
   notes: '第一行备注\n第二行备注，内容足够长时会截断为两行。',
   is_active: true,
+  account_count: 0,
 }
 
 const mocks = vi.hoisted(() => ({
@@ -42,12 +43,19 @@ const handlers = {
   onEdit: vi.fn(),
   onDelete: vi.fn(),
   onToggleFavorite: vi.fn(),
+  onOpenAccounts: vi.fn(),
 }
 
 function renderCard(row = site, overrides: Partial<ComponentProps<typeof SiteCard>> = {}) {
   mocks.buttons = {}
   return renderToStaticMarkup(
-    <SiteCard site={row} onEdit={handlers.onEdit} onDelete={handlers.onDelete} {...overrides} />,
+    <SiteCard
+      site={row}
+      onEdit={handlers.onEdit}
+      onDelete={handlers.onDelete}
+      onOpenAccounts={handlers.onOpenAccounts}
+      {...overrides}
+    />,
   )
 }
 
@@ -252,5 +260,46 @@ describe('SiteCard', () => {
     handlers.onToggleFavorite.mockClear()
     mocks.buttons['取消常用 Home NAS']?.()
     expect(handlers.onToggleFavorite).not.toHaveBeenCalled()
+  })
+
+  it('renders the account count button before the star, always visible and out of the link', () => {
+    const markup = renderCard({ ...site, account_count: 3 }, { favorite: false })
+    const anchor = markup.match(/<a\b[\s\S]*?<\/a>/)?.[0] ?? ''
+
+    expect(markup).toContain('aria-label="查看 Home NAS 的账号（3 个）"')
+    expect(markup).toContain('>3</span>')
+    expect(anchor).not.toContain('查看 Home NAS 的账号')
+    // 一直可见：不带悬停显隐类（星标的显隐类不影响这一判断）。
+    const buttonStart = markup.indexOf('aria-label="查看 Home NAS 的账号')
+    const buttonTag = markup.slice(markup.lastIndexOf('<button', buttonStart), buttonStart)
+    expect(buttonTag).not.toContain('[@media(hover:hover)]')
+    expect(buttonTag).not.toContain('group-hover:opacity-0')
+    // 在星标之前。
+    expect(buttonStart).toBeLessThan(markup.indexOf('data-site-favorite="1"'))
+    // 高度与 icon 操作按钮一致：不传 size（默认档 h-8，与 size="icon" 的 32px 同高）。
+    expect(buttonTag).not.toContain('data-size')
+  })
+
+  it('omits the account count button when the site has no accounts', () => {
+    const markup = renderCard({ ...site, account_count: 0 }, { favorite: false })
+
+    expect(markup).not.toContain('的账号（')
+    expect(markup).not.toContain('aria-label="查看')
+    expect(markup).toContain('aria-label="加入常用 Home NAS"')
+  })
+
+  it('wires the account count button click to the page handler with the whole site', () => {
+    renderCard({ ...site, account_count: 3 })
+
+    mocks.buttons['查看 Home NAS 的账号（3 个）']?.()
+    expect(handlers.onOpenAccounts).toHaveBeenCalledWith(undefined, { ...site, account_count: 3 })
+  })
+
+  it('keeps the account count button on favorite-only cards', () => {
+    const markup = renderCard({ ...site, account_count: 2 }, { favoriteOnly: true, favorite: true })
+
+    expect(markup).toContain('aria-label="查看 Home NAS 的账号（2 个）"')
+    expect(markup.match(/type="button"/g)).toHaveLength(2)
+    expect(markup).not.toContain('aria-label="编辑 Home NAS"')
   })
 })

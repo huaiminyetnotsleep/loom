@@ -4,6 +4,7 @@ import type { SiteRow } from '@/api'
 import { sitesQueryKey, updateSite } from '@/api'
 import { ApiError } from '@/api/client'
 import { SITE_BATCH_DELETE_MAX_ITEMS } from '@loom/contracts/sites'
+import { SiteAccountsDialog } from '@/components/sites/SiteAccountsDialog'
 import { SiteBatchBar } from '@/components/sites/SiteBatchBar'
 import { SiteBatchDeleteDialog } from '@/components/sites/SiteBatchDeleteDialog'
 import { SiteCategoryGroups } from '@/components/sites/SiteCategoryGroups'
@@ -215,8 +216,20 @@ export default function SitesPage() {
     closeNotes,
     restoreNotesFocus,
   } = useNotesDialog<SiteRow>(createButtonRef)
+  // 账号清单弹窗与备注弹窗同一套状态机：页面持有，记录触发按钮并在关闭后还原焦点。
+  const {
+    target: accountsSite,
+    openNotes: openAccounts,
+    closeNotes: closeAccounts,
+    restoreNotesFocus: restoreAccountsFocus,
+  } = useNotesDialog<SiteRow>(createButtonRef)
 
-  const dialogOpen = formOpen || deleteSite !== null || notesSite !== null || batchDeleteOpen
+  const dialogOpen =
+    formOpen ||
+    deleteSite !== null ||
+    notesSite !== null ||
+    accountsSite !== null ||
+    batchDeleteOpen
 
   // 断点变化可能卸载当前列表视图或视图切换组；只有原聚焦控件确实消失且焦点已掉回 body 时才兜底，
   // 初始加载、本来就在 body、焦点仍在其它控件或弹窗内时都不抢焦点。
@@ -558,6 +571,7 @@ export default function SitesPage() {
               onClearFilters={clearFilters}
               onEdit={openEdit}
               onDelete={openDelete}
+              onOpenAccounts={openAccounts}
             />
           </div>
         )
@@ -587,6 +601,7 @@ export default function SitesPage() {
               onEdit={openEdit}
               onDelete={openDelete}
               onOpenNotes={openNotes}
+              onOpenAccounts={openAccounts}
             />
           </div>
           {total > 0 && (
@@ -649,6 +664,14 @@ export default function SitesPage() {
         description="查看该站点的完整备注"
         content={notesSite?.notes ?? null}
         onCloseAutoFocus={restoreNotesFocus}
+      />
+      <SiteAccountsDialog
+        open={accountsSite !== null}
+        onOpenChange={(next) => {
+          if (!next) closeAccounts()
+        }}
+        site={accountsSite}
+        onCloseAutoFocus={restoreAccountsFocus}
       />
     </div>
   )

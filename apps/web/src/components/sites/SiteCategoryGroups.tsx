@@ -1,5 +1,6 @@
 import { useMemo, useRef } from 'react'
-import type { SiteRow } from '@/api'
+import type { MouseEvent } from 'react'
+import type { SiteListRow, SiteRow } from '@/api'
 import { cn } from '@/lib/utils'
 import { buildSiteGroups } from './site-groups'
 import { SECTION_SCROLL_MARGIN_CLASS } from './category-scroll'
@@ -16,8 +17,8 @@ import {
 } from './use-category-scroll'
 
 export interface SiteCategoryGroupsProps {
-  /** 当前筛选命中的全部站点（卡片视图整表加载的结果）。 */
-  sites: SiteRow[]
+  /** 当前筛选命中的全部站点（卡片视图整表加载的结果，带账号数量）。 */
+  sites: SiteListRow[]
   /** 常用站点 id（按服务端顺序）；undefined 表示收藏数据未就绪，星标不可操作。 */
   favoriteIds?: readonly number[]
   /** 常用分组展示顺序（保存期间的乐观顺序）；缺省用 favoriteIds 本身。 */
@@ -36,6 +37,8 @@ export interface SiteCategoryGroupsProps {
   onClearFilters?: () => void
   onEdit: (site: SiteRow) => void
   onDelete: (site: SiteRow) => void
+  /** 打开某站点的账号清单弹窗；弹窗由页面统一持有并记录触发按钮。 */
+  onOpenAccounts?: (event: MouseEvent<HTMLButtonElement>, site: SiteRow) => void
 }
 
 /** 导航按钮展示的分组条目：id 用于定位，count 来自当前筛选的命中数。 */
@@ -98,6 +101,7 @@ export function SiteCategoryGroups({
   onClearFilters,
   onEdit,
   onDelete,
+  onOpenAccounts,
 }: SiteCategoryGroupsProps) {
   const groups = useMemo(
     () => buildSiteGroups(sites, favoriteDisplayIds ?? favoriteIds ?? []),
@@ -209,6 +213,7 @@ export function SiteCategoryGroups({
                 onToggleFavorite={onToggleFavorite}
                 favoritingIds={favoritingIds}
                 favoriteDisabled={favoriteDisabled}
+                onOpenAccounts={onOpenAccounts}
               />
             ) : (
               <ul className={SITE_CARD_GRID_CLASS}>
@@ -218,6 +223,7 @@ export function SiteCategoryGroups({
                       site={site}
                       onEdit={onEdit}
                       onDelete={onDelete}
+                      onOpenAccounts={onOpenAccounts}
                       // 常用分组卡片只保留主体与取消常用星标；普通分类组保留该站点及全部操作。
                       favoriteOnly={group.favorite}
                       // 收藏数据未就绪（favoriteIds 为 undefined）时传 undefined：星标进入

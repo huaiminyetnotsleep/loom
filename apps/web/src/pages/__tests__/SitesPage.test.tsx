@@ -23,6 +23,7 @@ interface SiteListDataMock {
     icon_url: string | null
     notes: string | null
     is_active: boolean
+    account_count: number
   }[]
   total: number
   page: number
@@ -181,6 +182,11 @@ vi.mock('@/components/sites/SiteDeleteDialog', () => ({
     <div data-testid="site-delete-dialog" data-open={String(props.open)} />
   ),
 }))
+vi.mock('@/components/sites/SiteAccountsDialog', () => ({
+  SiteAccountsDialog: (props: { open: boolean }) => (
+    <div data-testid="site-accounts-dialog" data-open={String(props.open)} />
+  ),
+}))
 vi.mock('@/components/shared/NotesDialog', () => ({
   NotesDialog: (props: {
     open: boolean
@@ -217,7 +223,7 @@ vi.mock('@/components/ui/button', () => ({
   },
 }))
 
-function listRow(id: number, category: string | null = null) {
+function listRow(id: number, category: string | null = null, accountCount = 0) {
   return {
     id,
     name: `site-${id}.example`,
@@ -226,6 +232,7 @@ function listRow(id: number, category: string | null = null) {
     icon_url: null,
     notes: '示例备注',
     is_active: true,
+    account_count: accountCount,
   }
 }
 
@@ -825,6 +832,7 @@ describe('SitesPage view preference', () => {
     expect(markup).toContain('data-testid="site-form-dialog"')
     expect(markup).toContain('data-testid="site-delete-dialog"')
     expect(markup).toContain('data-testid="notes-dialog"')
+    expect(markup).toContain('data-testid="site-accounts-dialog"')
     expect(markup).toContain('data-description="查看该站点的完整备注"')
     expect(markup).toContain('data-focus-handler="true"')
     expect(markup).toContain('role="status"')
@@ -834,6 +842,7 @@ describe('SitesPage view preference', () => {
     expect(failed).toContain('data-testid="site-form-dialog"')
     expect(failed).toContain('data-testid="site-delete-dialog"')
     expect(failed).toContain('data-testid="notes-dialog"')
+    expect(failed).toContain('data-testid="site-accounts-dialog"')
 
     mocks.desktopLayout = true
     stubStorage({ initial: { 'loom-sites-view': 'table' } })
@@ -841,5 +850,34 @@ describe('SitesPage view preference', () => {
     expect(table).toContain('data-testid="site-form-dialog"')
     expect(table).toContain('data-testid="site-delete-dialog"')
     expect(table).toContain('data-testid="notes-dialog"')
+    expect(table).toContain('data-testid="site-accounts-dialog"')
+  })
+})
+
+describe('SitesPage account count entries', () => {
+  it('shows the account entry on cards with accounts and keeps none for the rest', () => {
+    mocks.card.data = {
+      sites: [listRow(1, '工具', 3), listRow(2)],
+      total: 2,
+      page: 1,
+      pageSize: 100,
+    }
+    const markup = renderPage()
+
+    expect(markup).toContain('aria-label="查看 site-1.example 的账号（3 个）"')
+    // 没有账号的站点不出现入口。
+    expect(markup).not.toContain('aria-label="查看 site-2.example 的账号')
+    expect(markup).toContain('data-testid="site-accounts-dialog"')
+  })
+
+  it('shows the account entry column in the table view for sites with accounts', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.query.data = { sites: [listRow(1, null, 2)], total: 1, page: 1, pageSize: 20 }
+    const markup = renderPage()
+
+    expect(markup).toContain('aria-label="查看 site-1.example 的账号（2 个）"')
+    expect(markup).toContain('>账号</th>')
+    expect(markup).toContain('data-testid="site-accounts-dialog"')
   })
 })

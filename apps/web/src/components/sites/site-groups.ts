@@ -1,4 +1,4 @@
-import type { SiteRow } from '@/api'
+import type { SiteListRow } from '@/api'
 
 /** 卡片视图分组的展示名；分类为空的站点在无同名真实分类时统一归入该组并按名称参与排序。 */
 export const UNCATEGORIZED_GROUP_LABEL = '未分类'
@@ -21,7 +21,7 @@ export interface SiteCategoryGroup {
   /** 分组展示名；未设置分类的站点为「未分类」，与真实分类同名时改为区分文案。 */
   name: string
   /** 组内站点，保持服务端返回的稳定顺序。 */
-  sites: SiteRow[]
+  sites: SiteListRow[]
   /** 常用分组为 true：卡片只保留主体与取消常用星标，不再提供编辑/删除入口。 */
   favorite?: boolean
 }
@@ -86,9 +86,9 @@ function resolveGroupName(
  * 组名按上述顺序排列，组内保持传入顺序；同形 id（如「a b」与「a-b」）
  * 给后续分组追加序号，保证导航项与分组一一对应。
  */
-export function buildCategoryGroups(sites: readonly SiteRow[]): SiteCategoryGroup[] {
+export function buildCategoryGroups(sites: readonly SiteListRow[]): SiteCategoryGroup[] {
   // 桶键为 trim 后的分类名，空串专指未设置分类，与任何真实分类名（含「未分类」）分开入桶。
-  const buckets = new Map<string, SiteRow[]>()
+  const buckets = new Map<string, SiteListRow[]>()
   for (const site of sites) {
     const key = site.category?.trim() ?? ''
     const bucket = buckets.get(key)
@@ -119,11 +119,11 @@ export function buildCategoryGroups(sites: readonly SiteRow[]): SiteCategoryGrou
 
 /** 常用分组命中的站点：按收藏顺序取与当前筛选命中结果的交集，已删站点自然滤除。 */
 export function pickFavoriteSites(
-  sites: readonly SiteRow[],
+  sites: readonly SiteListRow[],
   favoriteIds: readonly number[],
-): SiteRow[] {
+): SiteListRow[] {
   const byId = new Map(sites.map((site) => [site.id, site]))
-  const picked: SiteRow[] = []
+  const picked: SiteListRow[] = []
   for (const id of favoriteIds) {
     const site = byId.get(id)
     if (site) picked.push(site)
@@ -137,7 +137,7 @@ export function pickFavoriteSites(
  * 与分类 slug 命名空间隔离。普通分组保持 buildCategoryGroups 的顺序与 id 不变。
  */
 export function buildSiteGroups(
-  sites: readonly SiteRow[],
+  sites: readonly SiteListRow[],
   favoriteIds: readonly number[],
 ): SiteCategoryGroup[] {
   const groups = buildCategoryGroups(sites)

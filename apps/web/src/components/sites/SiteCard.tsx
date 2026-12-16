@@ -1,19 +1,23 @@
-import { Pencil, Trash2 } from 'lucide-react'
+import { Pencil, Trash2, Users } from 'lucide-react'
 import { isHttpUrl } from '@loom/contracts/sites'
-import type { ReactNode } from 'react'
-import type { SiteRow } from '@/api'
+import type { MouseEvent, ReactNode } from 'react'
+import type { SiteListRow, SiteRow } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import { SiteIcon } from './SiteIcon'
 import { SiteFavoriteStar } from './SiteFavoriteStar'
+import { siteAccountsButtonLabel } from './site-accounts'
 
 export interface SiteCardProps {
-  site: SiteRow
+  /** 列表接口返回的站点行，带实时统计的账号数量。 */
+  site: SiteListRow
   /** 编辑回调；仅普通卡片（非 favoriteOnly）需要，常用分组卡片不渲染这些入口。 */
   onEdit?: (site: SiteRow) => void
   /** 删除回调；仅普通卡片（非 favoriteOnly）需要，常用分组卡片不渲染这些入口。 */
   onDelete?: (site: SiteRow) => void
+  /** 打开账号清单弹窗；弹窗由页面统一持有并记录触发按钮，常用分组卡片同样提供。 */
+  onOpenAccounts?: (event: MouseEvent<HTMLButtonElement>, site: SiteRow) => void
   /** 常用分组卡片：只保留主体与取消常用星标，不再提供编辑/删除入口。 */
   favoriteOnly?: boolean
   /** 收藏状态：true 已收藏、false 未收藏、undefined 未知（收藏数据未就绪，星标不可操作）。 */
@@ -60,6 +64,7 @@ export function SiteCard({
   site,
   onEdit,
   onDelete,
+  onOpenAccounts,
   favoriteOnly = false,
   favorite,
   favoritePending,
@@ -106,6 +111,20 @@ export function SiteCard({
           <div className={CARD_BODY_CLASS}>{body}</div>
         )}
         <div className={CARD_FAVORITE_AREA_CLASS}>
+          {/* 账号数入口：有账号时常显（不随悬停显隐），高度与 icon 操作按钮一致；
+              没有账号时不渲染，卡片布局与原先完全一致。 */}
+          {site.account_count > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              className={cn(CARD_ACTION_BUTTON_CLASS, 'gap-1 px-1.5')}
+              aria-label={siteAccountsButtonLabel(site)}
+              onClick={(event) => onOpenAccounts?.(event, site)}
+            >
+              <Users aria-hidden="true" />
+              <span className="text-xs tabular-nums">{site.account_count}</span>
+            </Button>
+          )}
           <SiteFavoriteStar
             site={site}
             favorite={favoriteState}

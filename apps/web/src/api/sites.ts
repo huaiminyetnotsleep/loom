@@ -7,10 +7,14 @@ import type {
   SiteDto,
   SiteFavoritesDto,
   SiteInput,
+  SiteListItemDto,
   SiteListDto,
 } from '@loom/contracts/sites'
 
 export type SiteRow = SiteDto
+
+/** 站点列表行：列表接口返回的记录，在站点信息之上带实时统计的账号数量（不入库）。 */
+export type SiteListRow = SiteListItemDto
 
 /** 批量删除的单条目标：id 加发起删除时的名称、网址快照。 */
 export type SiteBatchDeleteItem = SiteBatchDeleteInput['siteIds'][number]

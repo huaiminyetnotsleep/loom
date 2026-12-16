@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SiteRow } from '@/api'
+import type { SiteListRow } from '@/api'
 import type { FavoriteSortState } from '../site-favorite-order'
 import { SiteCategoryGroups } from '../SiteCategoryGroups'
 
@@ -29,10 +29,11 @@ vi.mock('@/components/ui/button', () => ({
   },
 }))
 
-function site(overrides: Partial<SiteRow> & Pick<SiteRow, 'id' | 'name'>): SiteRow {
+function site(overrides: Partial<SiteListRow> & Pick<SiteListRow, 'id' | 'name'>): SiteListRow {
   return {
     url: `https://${overrides.id}.example.com`,
     category: null,
+    account_count: 0,
     icon_url: null,
     notes: null,
     is_active: true,
@@ -45,10 +46,11 @@ const handlers = {
   onDelete: vi.fn(),
   onToggleFavorite: vi.fn(),
   onReorderFavorites: vi.fn(),
+  onOpenAccounts: vi.fn(),
 }
 
 function renderGroups(
-  sites: SiteRow[],
+  sites: SiteListRow[],
   overrides: {
     filtered?: boolean
     onClearFilters?: () => void
@@ -66,6 +68,7 @@ function renderGroups(
       onDelete={handlers.onDelete}
       onToggleFavorite={handlers.onToggleFavorite}
       onReorderFavorites={handlers.onReorderFavorites}
+      onOpenAccounts={handlers.onOpenAccounts}
       {...overrides}
     />,
   )
@@ -217,6 +220,34 @@ describe('SiteCategoryGroups', () => {
     expect(empty).toContain('点击「新建站点」添加第一个站点')
     expect(empty).not.toContain('清除筛选')
     expect(empty).not.toContain('aria-label="分类导航"')
+  })
+
+  it('wires the account count button to the page handler in every card path', () => {
+    const withCount = renderGroups([
+      site({ id: 1, name: 'alpha', category: '工具', account_count: 3 }),
+      site({ id: 2, name: 'beta', category: '工具' }),
+    ])
+
+    // 有账号的卡片带按钮，没有账号的不带。
+    expect(withCount).toContain('aria-label="查看 alpha 的账号（3 个）"')
+    expect(withCount).not.toContain('aria-label="查看 beta 的账号')
+
+    mocks.buttons['查看 alpha 的账号（3 个）']?.()
+    expect(handlers.onOpenAccounts).toHaveBeenCalled()
+  })
+
+  it('keeps the account count button in the favorites group through both render paths', () => {
+    const plain = renderGroups([site({ id: 1, name: 'alpha', account_count: 2 })], {
+      favoriteIds: [1],
+    })
+    expect(plain).toContain('aria-label="查看 alpha 的账号（2 个）"')
+
+    // 可排序网格路径（常用分组用 SiteFavoriteSortableGrid 渲染）同样保留入口。
+    const sortable = renderGroups([site({ id: 1, name: 'alpha', account_count: 2 })], {
+      favoriteIds: [1],
+      favoriteSort: { status: 'ready' },
+    })
+    expect(sortable).toContain('aria-label="查看 alpha 的账号（2 个）"')
   })
 })
 

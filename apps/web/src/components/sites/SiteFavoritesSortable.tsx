@@ -1,5 +1,6 @@
 import { GripVertical } from 'lucide-react'
 import { useMemo, useRef } from 'react'
+import type { MouseEvent } from 'react'
 import {
   DndContext,
   KeyboardSensor,
@@ -21,15 +22,15 @@ import {
   useSortable,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import type { SiteRow } from '@/api'
+import type { SiteListRow, SiteRow } from '@/api'
 import { cn } from '@/lib/utils'
 import { useMediaQuery } from '@/lib/use-media-query'
 import { HOVER_REVEAL_CLASS, SITE_CARD_GRID_CLASS, SiteCard } from './SiteCard'
 import { resolveFavoriteReorder, type FavoriteSortState } from './site-favorite-order'
 
 export interface SiteFavoriteSortableGridProps {
-  /** 常用站点，按当前展示顺序（缓存顺序或保存期间的乐观顺序）。 */
-  sites: SiteRow[]
+  /** 常用站点，按当前展示顺序（缓存顺序或保存期间的乐观顺序），带账号数量。 */
+  sites: SiteListRow[]
   /** 排序资格状态；非 ready 时手柄保留在原位但禁用（aria-disabled + 拦截）。 */
   sortState: FavoriteSortState
   /** 拖动确认后提交的新顺序；`expectedIds` 为提交时的完整展示顺序（并发保护）。 */
@@ -39,6 +40,8 @@ export interface SiteFavoriteSortableGridProps {
   favoritingIds?: ReadonlySet<number>
   /** 页面级互斥期间（如排序保存）星标整体不可操作；保留焦点，仅拦截点击。 */
   favoriteDisabled?: boolean
+  /** 打开某站点的账号清单弹窗；透传给卡片，与普通分组卡片同一入口。 */
+  onOpenAccounts?: (event: MouseEvent<HTMLButtonElement>, site: SiteRow) => void
 }
 
 /** 两个矩形是否有交集（边界相触不算）。 */
@@ -59,6 +62,7 @@ export function SiteFavoriteSortableGrid({
   onToggleFavorite,
   favoritingIds,
   favoriteDisabled,
+  onOpenAccounts,
 }: SiteFavoriteSortableGridProps) {
   // 鼠标与触屏分开注册，不能用 PointerSensor：它同时响应触摸指针，会抢在
   // TouchSensor 的长按之前激活（移动 5px 即拖拽），触屏长按约束形同虚设。
@@ -161,6 +165,7 @@ export function SiteFavoriteSortableGrid({
               favoritePending={favoritingIds?.has(site.id)}
               favoriteDisabled={favoriteDisabled}
               onToggleFavorite={onToggleFavorite}
+              onOpenAccounts={onOpenAccounts}
             />
           ))}
         </ul>
@@ -170,7 +175,7 @@ export function SiteFavoriteSortableGrid({
 }
 
 interface SortableFavoriteCardProps {
-  site: SiteRow
+  site: SiteListRow
   /** 是否渲染拖拽手柄（单个常用站点时无手柄）。 */
   showHandle: boolean
   /** 手柄是否可发起拖拽；false 时保留聚焦能力但 aria-disabled 且不响应。 */
@@ -180,6 +185,7 @@ interface SortableFavoriteCardProps {
   favoritePending?: boolean
   favoriteDisabled?: boolean
   onToggleFavorite?: (site: SiteRow) => void
+  onOpenAccounts?: (event: MouseEvent<HTMLButtonElement>, site: SiteRow) => void
 }
 
 function SortableFavoriteCard({
@@ -190,6 +196,7 @@ function SortableFavoriteCard({
   favoritePending,
   favoriteDisabled,
   onToggleFavorite,
+  onOpenAccounts,
 }: SortableFavoriteCardProps) {
   const {
     attributes,
@@ -245,6 +252,7 @@ function SortableFavoriteCard({
         favoritePending={favoritePending}
         favoriteDisabled={favoriteDisabled}
         onToggleFavorite={onToggleFavorite}
+        onOpenAccounts={onOpenAccounts}
         leadingSlot={handle}
       />
     </li>

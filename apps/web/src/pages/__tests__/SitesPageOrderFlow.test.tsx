@@ -9,6 +9,7 @@ import SitesPage from '../SitesPage'
 const mocks = vi.hoisted(() => ({
   listSiteFavorites: vi.fn(),
   reorderSiteFavorites: vi.fn(),
+  listAccounts: vi.fn(),
   updateSite: vi.fn(),
   addSiteFavorite: vi.fn(),
   removeSiteFavorite: vi.fn(),
@@ -38,6 +39,9 @@ vi.mock('@/api', () => ({
   siteListQueryKey: () => ['sites', {}] as const,
   sitesQueryKey: ['sites'] as const,
   siteFavoritesQueryKey: ['site-favorites'] as const,
+  // 账号清单弹窗的缓存键与请求：本流程不打开弹窗，只要 mock 提供符号即可。
+  accountListQueryKey: (params: unknown) => ['accounts', params] as const,
+  listAccounts: mocks.listAccounts,
   listSiteFavorites: mocks.listSiteFavorites,
   reorderSiteFavorites: mocks.reorderSiteFavorites,
   updateSite: mocks.updateSite,

@@ -1,9 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import type { SiteRow } from '@/api'
+import type { SiteListRow } from '@/api'
 import { SITE_TABLE_SKELETON_COLUMNS, SiteTable } from '../SiteTable'
 
-const site: SiteRow = {
+const site: SiteListRow = {
   id: 1,
   name: 'Home NAS',
   url: 'http://nas.local:5000',
@@ -11,6 +11,7 @@ const site: SiteRow = {
   icon_url: null,
   notes: '第一行备注\n第二行备注，内容足够长时会截断为两行。',
   is_active: true,
+  account_count: 0,
 }
 
 function renderTable(overrides: Partial<Parameters<typeof SiteTable>[0]> = {}, row = site) {
@@ -27,6 +28,7 @@ function renderTable(overrides: Partial<Parameters<typeof SiteTable>[0]> = {}, r
       onEdit={vi.fn()}
       onDelete={vi.fn()}
       onOpenNotes={vi.fn()}
+      onOpenAccounts={vi.fn()}
       {...overrides}
     />,
   )
@@ -36,7 +38,7 @@ describe('SiteTable', () => {
   it('renders the columns in order with the checkbox column first', () => {
     const markup = renderTable()
 
-    const headerOrder = ['站点', '分类', '备注', '状态', '操作'].map((label) =>
+    const headerOrder = ['站点', '分类', '账号', '备注', '状态', '操作'].map((label) =>
       markup.indexOf(`${label}</th>`),
     )
     expect(headerOrder.every((idx) => idx >= 0)).toBe(true)
@@ -72,6 +74,30 @@ describe('SiteTable', () => {
     expect(markup).not.toContain('的完整备注')
   })
 
+  it('renders the account count as an accessible text button after the category cell', () => {
+    const markup = renderTable({}, { ...site, account_count: 3 })
+
+    expect(markup).toContain('aria-label="查看 Home NAS 的账号（3 个）"')
+    expect(markup).toContain('>3 个账号</button>')
+    // 账号单元格在分类单元格之后、备注单元格之前。
+    const category = markup.indexOf('家庭服务')
+    const accounts = markup.indexOf('查看 Home NAS 的账号')
+    const notes = markup.indexOf('查看 Home NAS 的完整备注')
+    expect(accounts).toBeGreaterThan(category)
+    expect(accounts).toBeLessThan(notes)
+    // 数字用表格数字对齐，按钮不带 disabled 属性。
+    expect(markup).toContain('tabular-nums')
+    expect(markup).not.toContain('disabled=""')
+  })
+
+  it('renders a dash instead of the account button when the site has no accounts', () => {
+    const markup = renderTable({}, { ...site, account_count: 0 })
+
+    expect(markup).not.toContain('的账号（')
+    expect(markup).not.toContain('个账号</button>')
+    expect(markup).toContain('—')
+  })
+
   it('renders an enabled switch with the accessible name for enabled sites', () => {
     const markup = renderTable()
 
@@ -99,7 +125,7 @@ describe('SiteTable', () => {
   })
 
   it('keeps the other rows interactive while one row is toggling', () => {
-    const other: SiteRow = { ...site, id: 2, name: 'V2EX' }
+    const other: SiteListRow = { ...site, id: 2, name: 'V2EX' }
     const markup = renderTable({
       sites: [site, other],
       togglingIds: new Set([site.id]),
@@ -187,10 +213,10 @@ describe('SiteTable', () => {
     expect(empty).not.toContain('清除筛选')
   })
 
-  it('renders the empty state across all six columns without the header checkbox', () => {
+  it('renders the empty state across all seven columns without the header checkbox', () => {
     const markup = renderTable({ sites: [] })
 
-    expect(markup).toContain('colSpan="6"')
+    expect(markup).toContain('colSpan="7"')
     expect(markup).not.toContain('aria-label="全选本页"')
   })
 
@@ -211,7 +237,7 @@ describe('SiteTable', () => {
       'data-state="checked"',
     )
     // 当页部分已选：表头为半选状态（data-state 与 aria-checked 双重表达）。
-    const other: SiteRow = { ...site, id: 2, name: 'V2EX' }
+    const other: SiteListRow = { ...site, id: 2, name: 'V2EX' }
     const partial = headerSegment(
       renderTable({ sites: [site, other], selectedIds: new Set([site.id]) }),
     )
@@ -220,7 +246,7 @@ describe('SiteTable', () => {
   })
 
   it('marks selected rows with data-state and aria-selected and labels row checkboxes', () => {
-    const other: SiteRow = { ...site, id: 2, name: 'V2EX' }
+    const other: SiteListRow = { ...site, id: 2, name: 'V2EX' }
     const markup = renderTable({ sites: [site, other], selectedIds: new Set([site.id]) })
 
     // 已选行带选中样式与 aria-selected；另一行为未选。
@@ -245,7 +271,7 @@ describe('SiteTable', () => {
     // 边框模式把单元格边框画在表格网格线上，不跟着吸顶走，单元格不带 border-b。
     // `<th` 后必须跟空白或 `>`，避免把 `<thead>` 也算进表头单元格。
     const heads = markup.match(/<th[\s>][^>]*>/g) ?? []
-    expect(heads).toHaveLength(6)
+    expect(heads).toHaveLength(7)
     expect(SITE_TABLE_SKELETON_COLUMNS).toHaveLength(heads.length)
     for (const head of heads) {
       expect(head).toContain('sticky top-0 z-10 bg-background')

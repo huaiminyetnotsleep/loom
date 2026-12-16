@@ -1,6 +1,6 @@
 import type { MouseEvent, RefObject } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
-import type { SiteRow } from '@/api'
+import type { SiteListRow, SiteRow } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
 import { TABLE_STICKY_HEAD_CLASS } from '@/components/shared/list-layout'
 import { pageSelectionState } from './site-selection'
+import { siteAccountsButtonLabel } from './site-accounts'
 import { SiteActiveSwitch } from './SiteActiveSwitch'
 import { SiteEmptyState } from './SiteEmptyState'
 import { SiteFavoriteStar } from './SiteFavoriteStar'
@@ -26,13 +27,19 @@ export const SITE_TABLE_SKELETON_COLUMNS = [
   'w-10', // 勾选
   'flex-1', // 站点
   'w-36', // 分类
+  'w-20', // 账号
   'w-[30%]', // 备注
   'w-16', // 状态
   'w-24', // 操作
 ] as const
 
+/** 账号数文字按钮：与备注预览按钮同一套行内可点样式，数字用表格数字对齐。 */
+const ACCOUNT_COUNT_BUTTON_CLASS =
+  '-mx-1.5 rounded-md px-1.5 py-1 text-sm text-muted-foreground tabular-nums transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
+
 export interface SiteTableProps {
-  sites: SiteRow[]
+  /** 列表接口返回的站点行，带实时统计的账号数量。 */
+  sites: SiteListRow[]
   /** 有筛选条件但无结果时为 true，空状态文案随之变化。 */
   filtered?: boolean
   onClearFilters?: () => void
@@ -59,6 +66,8 @@ export interface SiteTableProps {
   onDelete: (site: SiteRow) => void
   /** 打开某站点备注全文弹窗；弹窗由页面统一持有，切换视图或断点时不会被卸载。 */
   onOpenNotes: (event: MouseEvent<HTMLButtonElement>, site: SiteRow) => void
+  /** 打开某站点的账号清单弹窗；同样由页面统一持有并记录触发按钮。 */
+  onOpenAccounts: (event: MouseEvent<HTMLButtonElement>, site: SiteRow) => void
 }
 
 /** 站点表格：名称链接在新标签页打开，备注在弹窗中查看全文，勾选、启用开关与行操作由页面处理。 */
@@ -79,6 +88,7 @@ export function SiteTable({
   onEdit,
   onDelete,
   onOpenNotes,
+  onOpenAccounts,
 }: SiteTableProps) {
   // 表头勾选框的三种状态：全选、半选、未选；当前页没有数据时不渲染勾选框。
   const selectionState = pageSelectionState(selectedIds, sites)
@@ -108,6 +118,9 @@ export function SiteTable({
               </TableHead>
               <TableHead className={TABLE_STICKY_HEAD_CLASS}>站点</TableHead>
               <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-36')}>分类</TableHead>
+              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
+                账号
+              </TableHead>
               <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'w-[30%]')}>备注</TableHead>
               <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
                 状态
@@ -120,7 +133,7 @@ export function SiteTable({
           <TableBody>
             {sites.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="whitespace-normal">
+                <TableCell colSpan={7} className="whitespace-normal">
                   <SiteEmptyState
                     filtered={filtered}
                     onClearFilters={onClearFilters}
@@ -171,6 +184,20 @@ export function SiteTable({
                         <span className="inline-block max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground">
                           {site.category}
                         </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {site.account_count > 0 ? (
+                        <button
+                          type="button"
+                          aria-label={siteAccountsButtonLabel(site)}
+                          onClick={(event) => onOpenAccounts(event, site)}
+                          className={ACCOUNT_COUNT_BUTTON_CLASS}
+                        >
+                          {site.account_count} 个账号
+                        </button>
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}

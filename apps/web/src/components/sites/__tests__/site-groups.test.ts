@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { SiteRow } from '@/api'
+import type { SiteListRow } from '@/api'
 import {
   FAVORITES_GROUP_FALLBACK_LABEL,
   FAVORITES_GROUP_ID,
@@ -10,10 +10,11 @@ import {
   pickFavoriteSites,
 } from '../site-groups'
 
-function site(overrides: Partial<SiteRow> & Pick<SiteRow, 'id' | 'name'>): SiteRow {
+function site(overrides: Partial<SiteListRow> & Pick<SiteListRow, 'id' | 'name'>): SiteListRow {
   return {
     url: `https://${overrides.id}.example.com`,
     category: null,
+    account_count: 0,
     icon_url: null,
     notes: null,
     is_active: true,

@@ -1,5 +1,5 @@
 import type { SiteListDto } from '@loom/contracts/sites'
-import type { SiteListParams, SiteRow } from '@/api'
+import type { SiteListParams, SiteListRow } from '@/api'
 
 /** 卡片视图整表加载的单页大小，取服务端允许的最大值以减少请求轮数。 */
 export const SITES_CARD_PAGE_SIZE = 100
@@ -10,9 +10,9 @@ export const SITES_CARD_CONCURRENCY = 3
 /** 按分页参数取一页站点列表；signal 由调用方透传给底层 fetch 以支持取消。 */
 export type SitePageFetcher = (params: SiteListParams, signal?: AbortSignal) => Promise<SiteListDto>
 
-/** 卡片视图整表加载的结果：去重后的全部命中站点与首页响应给出的总数。 */
+/** 卡片视图整表加载的结果：去重后的全部命中站点（列表行，带账号数量）与首页响应给出的总数。 */
 export interface AllSitesResult {
-  sites: SiteRow[]
+  sites: SiteListRow[]
   total: number
 }
 
@@ -79,8 +79,8 @@ export async function fetchAllSites(
   signal?.throwIfAborted()
   const first = await fetchPage({ ...filters, page: 1, pageSize: SITES_CARD_PAGE_SIZE }, signal)
 
-  const collected = new Map<number, SiteRow>()
-  const collect = (rows: readonly SiteRow[]) => {
+  const collected = new Map<number, SiteListRow>()
+  const collect = (rows: readonly SiteListRow[]) => {
     for (const row of rows) collected.set(row.id, row)
   }
   collect(first.sites)
