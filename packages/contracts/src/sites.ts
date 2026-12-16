@@ -149,9 +149,15 @@ export const siteListQuerySchema = z.object({
 /** 校验后的列表查询参数。 */
 export type SiteListQuery = z.infer<typeof siteListQuerySchema>
 
+/** 站点列表项：在站点记录之上带实时统计的账号数量（不入库）；新建与编辑的返回体不带该字段。 */
+export interface SiteListItemDto extends SiteDto {
+  /** 挂在该站点下的账号数量（实时统计）。 */
+  account_count: number
+}
+
 /** 站点列表响应：`total` 为筛选后的总数，不受当前分页影响。 */
 export interface SiteListDto {
-  sites: SiteDto[]
+  sites: SiteListItemDto[]
   total: number
   page: number
   pageSize: number

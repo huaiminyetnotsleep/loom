@@ -1,4 +1,4 @@
-import type { SiteRecord } from '@loom/contracts/sites'
+import type { SiteListItemDto, SiteRecord } from '@loom/contracts/sites'
 import type { Database, SqlValue } from './domains.js'
 import { asciiLower, escapeLike, paginatedSelectSql } from './sql.js'
 
@@ -18,7 +18,7 @@ export interface SiteListFilters {
 type SiteRaw = Omit<SiteRecord, 'is_active'> & { is_active: number }
 
 /** 分页查询返回的行：超出最后一页时 id 为 NULL，用于携带 total。 */
-type SitePageRow = Omit<SiteRaw, 'id'> & { id: number | null; total: number }
+type SitePageRow = Omit<SiteRaw, 'id'> & { id: number | null; total: number; account_count: number }
 
 /** 原始行转为领域对象：0/1 转布尔。逐字段映射，避免分页列（total）混入 DTO。 */
 const toSite = (row: SiteRaw): SiteRecord => ({
@@ -30,6 +30,14 @@ const toSite = (row: SiteRaw): SiteRecord => ({
   notes: row.notes,
   is_active: row.is_active === 1,
 })
+
+/**
+ * 实时账号计数子查询：挂在站点 s 下的账号数量（site_ids 用 json_each 展开），
+ * 不入库。列表查询用带该列的子查询作行集合（别名保持 sites），筛选与排序
+ * 里的裸列名仍然可用。
+ */
+const withAccountCount =
+  '(SELECT s.*, (SELECT COUNT(*) FROM accounts AS a WHERE EXISTS (SELECT 1 FROM json_each(a.site_ids) AS je WHERE je.value = s.id)) AS account_count FROM sites AS s) AS sites'
 
 /** 站点表仓储。名称唯一性由列上的 NOCASE 约束兜底，服务端还会先查后插返回 409。 */
 export function sites(db: Database) {
@@ -64,6 +72,7 @@ export function sites(db: Database) {
      * 筛选后的分页列表与总数在同一条语句中读取，确保快照一致；
      * 排序固定为名称升序（列上的 NOCASE 使英文不区分大小写）、再按 id 升序，
      * 保证分页稳定；超出最后一页时返回空数组与正确的总数。
+     * 列表项带实时统计的 account_count（行集合见 withAccountCount）。
      */
     async listPage(filters: SiteListFilters) {
       const conditions: string[] = []
@@ -92,14 +101,17 @@ export function sites(db: Database) {
       const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : ''
       const orderBy = 'name ASC, id ASC'
 
-      const rows = await db.all<SitePageRow>(paginatedSelectSql('sites', where, orderBy), [
+      const rows = await db.all<SitePageRow>(paginatedSelectSql(withAccountCount, where, orderBy), [
         ...parameters,
         filters.limit,
         filters.offset,
       ])
       const pageRows = rows.filter((row): row is SitePageRow & { id: number } => row.id !== null)
       return {
-        sites: pageRows.map((row) => toSite(row)),
+        sites: pageRows.map((row): SiteListItemDto => ({
+          ...toSite(row),
+          account_count: row.account_count,
+        })),
         total: rows[0]?.total ?? 0,
       }
     },
@@ -184,11 +196,13 @@ export function sites(db: Database) {
      * 两个门槛都是整批级别：目标 id 必须全部存在（计数相等），且每条记录的
      * 名称与网址必须与快照逐字一致（名称用 BINARY 比较，不受列上 NOCASE 影响，
      * 大小写不同的改名同样视为已变化）。任一门槛不成立时整批一行都不删——
-     * 返回受影响行数，等于条目数说明全部删除，0 说明快照过期或记录已变化，
-     * 不可能出现只删掉一部分。
+     * 用 RETURNING 取回实际删除的行来计数，等于条目数说明全部删除，0 说明
+     * 快照过期或记录已变化，不可能出现只删掉一部分。
+     * 不用 meta.changes：D1 会把触发器与外键连带改动的行计入 changes（
+     * sites 上的删除触发器会连带更新账号的 site_ids），Node 不会，行数会对不上。
      */
     async deleteBatch(itemsJson: string, count: number): Promise<number> {
-      const { changes } = await db.run(
+      const rows = await db.all<{ id: number }>(
         `DELETE FROM sites
          WHERE id IN (
              SELECT CAST(json_extract(je.value, '$.id') AS INTEGER) FROM json_each(?) AS je
@@ -203,10 +217,11 @@ export function sites(db: Database) {
              JOIN sites s ON s.id = CAST(json_extract(je.value, '$.id') AS INTEGER)
              WHERE s.name <> (json_extract(je.value, '$.name') COLLATE BINARY)
                 OR s.url <> json_extract(je.value, '$.url')
-           )`,
+           )
+         RETURNING id`,
         [itemsJson, itemsJson, count, itemsJson],
       )
-      return changes
+      return rows.length
     },
   }
 }

@@ -132,10 +132,10 @@ for (const [name, createFixture] of [
         is_active: true,
       })
 
-      // 列表里能读到同一条记录。
+      // 列表里能读到同一条记录；列表项带实时统计的账号数量（新建时为 0）。
       const list = await listSites(app, cookie)
       expect(list.total).toBe(1)
-      expect(list.sites).toEqual([createdBody])
+      expect(list.sites).toEqual([{ ...createdBody, account_count: 0 }])
       expect(list.page).toBe(1)
       expect(list.pageSize).toBe(20)
 

@@ -170,5 +170,24 @@ for (const [name, createFixture] of [
         ]),
       ).rejects.toThrow()
     })
+
+    it('enforces database-level account site_ids constraints', async () => {
+      const current = await createFixture()
+      fixture = current
+      await applyFixtureMigrations(current.db)
+      const timestamp = '2030-01-01T00:00:00.000Z'
+      await current.db.run(
+        `INSERT INTO accounts (identifier, created_at, updated_at) VALUES ('001', ?, ?)`,
+        [timestamp, timestamp],
+      )
+      // CHECK 约束只接受合法 JSON 数组：非数组、非法 JSON 与 NULL 都被拒（迁移 0013 引入）。
+      for (const invalid of ["site_ids = '{}'", "site_ids = 'not-json'", 'site_ids = NULL']) {
+        await expect(current.db.run(`UPDATE accounts SET ${invalid}`)).rejects.toThrow()
+      }
+      // 数组内的元素类型由服务层校验，数据库层只约束「合法 JSON 数组」。
+      await expect(
+        current.db.run(`UPDATE accounts SET site_ids = '[1,"2"]'`),
+      ).resolves.toBeDefined()
+    })
   })
 }

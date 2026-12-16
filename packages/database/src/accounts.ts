@@ -1,17 +1,70 @@
-import type { AccountInput, AccountPatch, AccountRecord } from '@loom/contracts/accounts'
+import type {
+  AccountInput,
+  AccountPatch,
+  AccountRecord,
+  AccountSiteRef,
+} from '@loom/contracts/accounts'
 import type { Database, SqlValue } from './domains.js'
-import { asciiLower, escapeLike, paginatedSelectSql, parseTags } from './sql.js'
+import { asciiLower, escapeLike, paginatedSelectSql, parseSiteIds, parseTags } from './sql.js'
 
 interface AccountListFilters {
   search?: string
   tag?: string
+  site?: number
   active?: boolean
   offset: number
   limit: number
 }
 
-type AccountRaw = Omit<AccountRecord, 'tags' | 'is_active'> & { tags: string; is_active: number }
+/**
+ * 数据库中的原始行：site_ids 列是 JSON 文本；sites_json 是同条语句里
+ * 按站点表带出的引用 JSON（不是存储列，读取时结构校验后转为引用数组）。
+ */
+type AccountRaw = Omit<AccountRecord, 'site_ids' | 'sites' | 'tags' | 'is_active'> & {
+  tags: string
+  site_ids: string
+  sites_json: string
+  is_active: number
+}
 type AccountPageRow = Omit<AccountRaw, 'id'> & { id: number | null; total: number }
+
+/** 站点引用的形状校验：子查询用 json_object 产出 {"id": 正整数, "name": string}。 */
+const isSiteRef = (value: unknown): value is AccountSiteRef =>
+  typeof value === 'object' &&
+  value !== null &&
+  'id' in value &&
+  'name' in value &&
+  typeof value.id === 'number' &&
+  Number.isSafeInteger(value.id) &&
+  typeof value.name === 'string'
+
+/** 解析同条语句由 json_group_array 带出的站点引用；结构异常直接抛错暴露。 */
+const parseSiteRefs = (raw: string): AccountSiteRef[] => {
+  const parsed: unknown = JSON.parse(raw)
+  if (!Array.isArray(parsed) || parsed.some((ref) => !isSiteRef(ref)))
+    throw new Error(`Corrupted sites_json value: ${raw}`)
+  return parsed
+}
+
+/**
+ * 站点引用子查询：内层子查询按 json_each 的 key（即 site_ids 的数组下标）
+ * 排序，外层再聚合，保证 sites 的顺序与 site_ids 一致，且不使用聚合内
+ * ORDER BY 这类较新 SQLite（3.44+）才支持的写法；聚合空输入返回 NULL，
+ * 用 COALESCE 归一为 '[]'，编号在 sites 里不存在的元素被 JOIN 过滤掉。
+ */
+const sitesJsonSelect =
+  "(SELECT COALESCE(json_group_array(json_object('id', ordered.id, 'name', ordered.name)), '[]') FROM (SELECT s.id, s.name FROM json_each(a.site_ids) AS je JOIN sites AS s ON s.id = je.value ORDER BY je.key) AS ordered)"
+
+/**
+ * site_ids 存在性门槛：任一编号在写入这一刻不存在于 sites 表时整体不成立。
+ * 与写语句拼在同一条 SQL 里（INSERT 的 WHERE / UPDATE 的 AND 条件），使存在性
+ * 判断与写入原子——先查后写的预检查只是让普通非法输入免于触发写入的快捷
+ * 路径，正确性不依赖它；否则并发删除站点会在两步之间留下失效编号（读取时
+ * 被 JOIN 过滤成空引用，且 sites 主键无 AUTOINCREMENT，编号可能被新站点
+ * 复用后指向不相干站点）。
+ */
+const sitesExistGate =
+  ' NOT EXISTS (SELECT 1 FROM json_each(?) AS je WHERE je.value NOT IN (SELECT id FROM sites))'
 
 const toAccount = (row: AccountRaw): AccountRecord => ({
   id: row.id,
@@ -19,6 +72,8 @@ const toAccount = (row: AccountRaw): AccountRecord => ({
   identifier: row.identifier,
   email: row.email,
   tags: parseTags(row.tags),
+  site_ids: parseSiteIds(row.site_ids),
+  sites: parseSiteRefs(row.sites_json),
   password_location: row.password_location,
   notes: row.notes,
   is_active: row.is_active === 1,
@@ -27,24 +82,51 @@ const toAccount = (row: AccountRaw): AccountRecord => ({
 })
 
 export function accounts(db: Database) {
+  /** 带站点引用的账号行集合：别名保持 accounts，便于筛选条件里的限定列名。 */
+  const withSites = `(SELECT a.*, ${sitesJsonSelect} AS sites_json FROM accounts AS a) AS accounts`
+
   return {
-    async create(input: AccountInput, now: string) {
-      const [row] = await db.all<AccountRaw>(
-        `INSERT INTO accounts (name, identifier, email, tags, password_location, notes, is_active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+    /**
+     * 插入账号并按主键回读带站点引用的完整记录；写入与回读是各自单独的语句。
+     * site_ids 的存在性门槛与写入在同一条 INSERT 里：任一编号不存在时 SELECT
+     * 不产出行，整条语句一行都不写（RETURNING 也无行），返回 null 由服务层
+     * 映射为 400；请求未带 site_ids 时按空数组处理，门槛对空数组恒成立。
+     */
+    async create(input: AccountInput, now: string): Promise<AccountRecord | null> {
+      const rows = await db.all<{ id: number }>(
+        `INSERT INTO accounts (name, identifier, email, tags, site_ids, password_location, notes, is_active, created_at, updated_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE${sitesExistGate}
+         RETURNING id`,
         [
           input.name,
           input.identifier,
           input.email,
           JSON.stringify(input.tags),
+          JSON.stringify(input.site_ids ?? []),
           input.password_location,
           input.notes,
           input.is_active ? 1 : 0,
           now,
           now,
+          JSON.stringify(input.site_ids ?? []),
         ],
       )
-      return toAccount(row)
+      if (rows.length === 0) return null
+      const created = await this.get(rows[0].id)
+      if (!created) throw new Error('Failed to read back created account')
+      return created
+    },
+
+    /** 按主键查询带站点引用的记录，不存在返回 null。 */
+    async get(id: number) {
+      const row = (
+        await db.all<AccountRaw>(
+          `SELECT a.*, ${sitesJsonSelect} AS sites_json FROM accounts AS a WHERE a.id = ?`,
+          [id],
+        )
+      )[0]
+      return row ? toAccount(row) : null
     },
 
     async listPage(filters: AccountListFilters) {
@@ -61,13 +143,19 @@ export function accounts(db: Database) {
         conditions.push('EXISTS (SELECT 1 FROM json_each(accounts.tags) AS je WHERE je.value = ?)')
         parameters.push(filters.tag)
       }
+      if (filters.site !== undefined) {
+        conditions.push(
+          'EXISTS (SELECT 1 FROM json_each(accounts.site_ids) AS je WHERE je.value = ?)',
+        )
+        parameters.push(filters.site)
+      }
       if (filters.active !== undefined) {
         conditions.push('is_active = ?')
         parameters.push(filters.active ? 1 : 0)
       }
       const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : ''
       const rows = await db.all<AccountPageRow>(
-        paginatedSelectSql('accounts', where, 'created_at DESC, id DESC'),
+        paginatedSelectSql(withSites, where, 'created_at DESC, id DESC'),
         [...parameters, filters.limit, filters.offset],
       )
       const page = rows.filter((row): row is AccountPageRow & { id: number } => row.id !== null)
@@ -80,8 +168,30 @@ export function accounts(db: Database) {
       )
     },
 
+    /** 至少挂了一个账号的站点及数量；名称列 NOCASE 使英文排序不区分大小写。 */
+    async siteCounts() {
+      return db.all<{ id: number; name: string; count: number }>(
+        `SELECT s.id AS id, s.name AS name, COUNT(*) AS count
+         FROM sites AS s
+         JOIN accounts AS a ON EXISTS (SELECT 1 FROM json_each(a.site_ids) AS je WHERE je.value = s.id)
+         GROUP BY s.id, s.name
+         ORDER BY s.name`,
+      )
+    },
+
+    /** 传入编号中真实存在的站点 id；写入前用于校验 site_ids 是否全部有效。 */
+    async existingSiteIds(siteIds: number[]) {
+      const rows = await db.all<{ id: number }>(
+        'SELECT id FROM sites WHERE id IN (SELECT value FROM json_each(?))',
+        [JSON.stringify(siteIds)],
+      )
+      return rows.map((row) => row.id)
+    },
+
     // 仅更新明确提供的列，避免切换启停时覆盖并发编辑；列名只来自固定白名单。
-    async update(id: number, input: AccountPatch, now: string) {
+    // 本次带 site_ids 时把存在性门槛并入同一条 UPDATE 的 WHERE：门槛不成立时
+    // 匹配不到行，整条语句一行都不改，返回 null 由服务层区分站点问题与 not_found。
+    async update(id: number, input: AccountPatch, now: string): Promise<AccountRecord | null> {
       const assignments = ['updated_at = ?']
       const parameters: SqlValue[] = [now]
       for (const key of [
@@ -89,6 +199,7 @@ export function accounts(db: Database) {
         'identifier',
         'email',
         'tags',
+        'site_ids',
         'password_location',
         'notes',
         'is_active',
@@ -104,11 +215,18 @@ export function accounts(db: Database) {
               : value,
         )
       }
-      const [row] = await db.all<AccountRaw>(
-        `UPDATE accounts SET ${assignments.join(', ')} WHERE id = ? RETURNING *`,
-        [...parameters, id],
+      const gateParameters: SqlValue[] =
+        input.site_ids === undefined ? [] : [JSON.stringify(input.site_ids)]
+      const rows = await db.all<{ id: number }>(
+        `UPDATE accounts SET ${assignments.join(', ')} WHERE id = ?${
+          input.site_ids === undefined ? '' : ` AND${sitesExistGate}`
+        } RETURNING id`,
+        [...parameters, id, ...gateParameters],
       )
-      return row ? toAccount(row) : null
+      if (rows.length === 0) return null
+      const updated = await this.get(id)
+      if (!updated) throw new Error('Failed to read back updated account')
+      return updated
     },
 
     async delete(id: number) {

@@ -208,6 +208,8 @@ describe('AccountFormDialog', () => {
       identifier: '007-Dev',
       email: null,
       tags: [],
+      site_ids: [],
+      sites: [],
       password_location: null,
       notes: null,
       is_active: true,

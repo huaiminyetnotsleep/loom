@@ -39,6 +39,29 @@
 - `url` 必填：`http://` 或 `https://` 开头（协议名不区分大小写）、能被 URL 解析器解析且主机名非空；不限制主机名格式，localhost、内网 IP、短主机名与中文域名等自托管地址都能保存，保存值保持输入原样（只去首尾空格）。`category`、`icon_url`、`notes` 可空，创建时空字符串与 null 一律保存为 NULL，编辑时不带表示不改、null 表示清空（`url` 不接受 null）。
 - `is_active` 只取 0 或 1，新建一律为 1（启用）；搜索同时匹配名称、网址与备注（`LOWER(...) LIKE`），列表固定按名称升序、再按 id 升序分页。
 - `favorite_position` 表示常用（收藏）顺序：NULL 为未收藏，有值按值升序、再按 id 升序稳定展示。加入常用用单语句原子更新取 `MAX(favorite_position) + 1` 追加（重复添加不改变原顺序），取消常用置回 NULL（重复取消同样成功）；删除站点时随行清理。整批重排走 `PUT /api/site-favorites/order`：请求携带完整目标顺序 `siteIds` 与发起时的完整原顺序 `expectedSiteIds`，两者必须互为重排（结构问题或借此增删收藏返回 400），预期顺序与服务端当前顺序不一致返回 409；写入由单语句门控保证原子（目标数组绑定 JSON 后用 `json_each` 展开，绑定参数不随条数增长，重排时位置压缩为连续 1..N）。该列是站点行的内部字段，不进入 `SiteRecord`/`SiteDto`，客户端通过 `GET /api/site-favorites` 读取 id 列表。
+- 站点列表接口（`GET /api/sites`）的每条返回项带 `account_count`（挂在该站点下的账号数）：由查询子查询用 `json_each` 实时统计、不入库；新建与编辑站点的返回体不带该字段。
+
+## accounts — 账号
+
+| 字段              | 类型    | 约束                                                                                    | 说明                                                                                                |
+| ----------------- | ------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| id                | INTEGER | PRIMARY KEY（自增）                                                                     | 主键                                                                                                |
+| name              | TEXT    | 可空，`length(name) <= 100`                                                             | 名称；空值一律存 NULL                                                                               |
+| identifier        | TEXT    | NOT NULL，`length(trim(identifier)) > 0 AND length(identifier) <= 254`                  | 登录账号；只去首尾空格，保留大小写与前导零                                                          |
+| email             | TEXT    | 可空，`length(email) <= 254`                                                            | 邮箱；格式由服务端 Zod 契约校验，空值一律存 NULL                                                    |
+| tags              | TEXT    | NOT NULL DEFAULT `'[]'`，CHECK `json_valid(tags) AND json_type(tags) = 'array'`         | JSON 字符串数组；服务端规范化（去空格、折叠英文大小写、去重保序、单个 ≤ 20 字符、每个账号 ≤ 10 个） |
+| site_ids          | TEXT    | NOT NULL DEFAULT `'[]'`，CHECK `json_valid(site_ids) AND json_type(site_ids) = 'array'` | 关联站点的 JSON 正整数数组（迁移 0013 追加）；已有数据升级后为 `[]`                                 |
+| password_location | TEXT    | 可空，`length(password_location) <= 200`                                                | 密码在密码库中的位置（不接受密码字段）；空值一律存 NULL                                             |
+| notes             | TEXT    | 可空，`length(notes) <= 500`                                                            | 备注（保留原始空格与换行）；空值一律存 NULL                                                         |
+| is_active         | INTEGER | NOT NULL DEFAULT 1，CHECK `is_active IN (0, 1)`                                         | 启用开关；仓储边界与布尔值互转                                                                      |
+| created_at        | TEXT    | NOT NULL                                                                                | ISO 时间戳                                                                                          |
+| updated_at        | TEXT    | NOT NULL                                                                                | ISO 时间戳                                                                                          |
+
+设计要点：
+
+- 站点关联与域名的 tags 同一思路，不建关联表：`site_ids` 以 JSON 数组内联存储，避免写入关联时的多表联动。一个账号可挂多个站点，一个站点也可有多个账号。服务端契约校验每项为正的安全整数、去重并保持首次出现顺序、去重后最多 100 个（`ACCOUNT_SITES_MAX`），且编号必须真实存在（不存在返回 400 且不写入）。存在性判断与写入在同一条语句里完成：新建的 `INSERT … SELECT` 与编辑的 `UPDATE` 都带 `NOT EXISTS` 门槛（`json_each` 展开请求的 site_ids，任一编号在写入这一刻不在 sites 表里，整条语句一行都不生效），接口返回同一明细的 400，新建不留账号行、编辑不改账号行——先查后写的预检查只让普通非法输入免于触发写入，正确性不依赖它；否则并发删除站点会在两步之间留下失效编号（读取时被 JOIN 过滤成空引用，且 sites 主键无 AUTOINCREMENT、编号可能被新站点复用后指向不相干站点）。数据库层 CHECK 只约束「合法 JSON 数组」，元素类型由服务层校验，仓储读到损坏结构直接抛错。
+- `sites` 上的删除触发器 `accounts_remove_deleted_site`（迁移 0014，仓库第一个触发器）：站点被删除时自动把它从所有账号的 `site_ids` 里去掉，剩余编号保持原有顺序；单条删除与批量删除同样生效，删除账号不影响站点。账号返回体里的 `sites`（id 与名称引用）按 `site_ids` 的顺序实时带出，不入库。
+- 按站点筛选用 `json_each` 等值比较（与标签筛选同一写法）；`GET /api/accounts/sites` 实时统计至少挂了一个账号的站点与数量，按站点名称排序（名称列 NOCASE，英文不区分大小写）。
 
 ## app_user — 管理员凭据（单行）
 
@@ -73,4 +96,5 @@
 ## 跨平台差异提醒
 
 - 两侧表结构来自同一组迁移文件，但 D1 与 SQLite 的事务语义不同：D1 依赖 `batch` 的原子性，Node 用显式事务，不能假设等价（实测结论见[数据库兼容性验证](database-validation.md)）。
+- D1 的 `meta.changes` 会把触发器与外键连带改动的行计入（实测：删除被账号引用的站点时，`accounts_remove_deleted_site` 触发器连带更新账号的 `site_ids`，D1 报的 changes 含这些连带行，Node 不含）。删除语句不能按 changes 判断业务结果，须用 `DELETE … RETURNING` 取回真实删除的行来计数（如 `sites.deleteBatch`）。
 - 生产驱动尚未确定；`better-sqlite3` 未验证，当前 Node 使用内置 `node:sqlite`。

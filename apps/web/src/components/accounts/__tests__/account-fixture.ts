@@ -11,6 +11,8 @@ export function makeAccount(overrides: Partial<AccountRow> = {}): AccountRow {
     identifier: '007-Dev@example.com',
     email: null,
     tags: [],
+    site_ids: [],
+    sites: [],
     password_location: null,
     notes: null,
     is_active: true,

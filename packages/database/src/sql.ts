@@ -25,3 +25,14 @@ export function parseTags(raw: string): string[] {
     throw new Error(`Corrupted tags column: ${raw}`)
   return parsed
 }
+
+/** 解析 site_ids 列；必须是安全整数数组，格式损坏的数据直接抛错暴露。 */
+export function parseSiteIds(raw: string): number[] {
+  const parsed: unknown = JSON.parse(raw)
+  if (
+    !Array.isArray(parsed) ||
+    parsed.some((id) => typeof id !== 'number' || !Number.isSafeInteger(id))
+  )
+    throw new Error(`Corrupted site_ids column: ${raw}`)
+  return parsed
+}

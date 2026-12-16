@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { SiteListDto } from '@loom/contracts/sites'
-import type { SiteRow } from '@/api'
+import type { SiteListItemDto, SiteListDto } from '@loom/contracts/sites'
 import {
   SITES_CARD_CONCURRENCY,
   SITES_CARD_PAGE_SIZE,
@@ -8,7 +7,7 @@ import {
   remainingPages,
 } from '../site-all-pages'
 
-function rowsFor(page: number, pageSize: number, total: number): SiteRow[] {
+function rowsFor(page: number, pageSize: number, total: number): SiteListItemDto[] {
   const start = (page - 1) * pageSize
   const count = Math.min(pageSize, Math.max(0, total - start))
   return Array.from({ length: count }, (_, index) => ({
@@ -19,6 +18,7 @@ function rowsFor(page: number, pageSize: number, total: number): SiteRow[] {
     icon_url: null,
     notes: null,
     is_active: true,
+    account_count: 0,
   }))
 }
 
