@@ -544,6 +544,18 @@ describe('SitesPage table view', () => {
     expect(markup).not.toContain('aria-label="分类导航"')
   })
 
+  it('renders the checkbox column without the batch bar while nothing is selected', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    const markup = renderPage()
+
+    expect(markup).toContain('aria-label="全选本页"')
+    expect(markup).toContain('aria-label="选择 site-1.example"')
+    // 没有勾选时操作栏与选中行样式都不出现。
+    expect(markup).not.toContain('aria-label="批量操作"')
+    expect(markup).not.toContain('data-state="selected"')
+  })
+
   it('keeps the pager hidden while a page fallback is pending', () => {
     mocks.desktopLayout = true
     stubStorage({ initial: { 'loom-sites-view': 'table' } })

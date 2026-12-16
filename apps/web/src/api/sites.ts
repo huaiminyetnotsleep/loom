@@ -1,6 +1,8 @@
 import { request, type RequestOptions } from './client'
 import { buildSearchParams } from './query'
 import type {
+  SiteBatchDeleteInput,
+  SiteBatchDeleteResultDto,
   SiteCategoriesDto,
   SiteDto,
   SiteFavoritesDto,
@@ -9,6 +11,9 @@ import type {
 } from '@loom/contracts/sites'
 
 export type SiteRow = SiteDto
+
+/** 批量删除的单条目标：id 加发起删除时的名称、网址快照。 */
+export type SiteBatchDeleteItem = SiteBatchDeleteInput['siteIds'][number]
 
 export type CreateSiteInput = SiteInput
 
@@ -70,6 +75,17 @@ export const updateSite = (id: number, input: UpdateSiteInput) =>
   request<SiteRow>(`/api/sites/${id}`, { method: 'PATCH', body: JSON.stringify(input) })
 
 export const removeSite = (id: number) => request<void>(`/api/sites/${id}`, { method: 'DELETE' })
+
+/**
+ * 整批删除站点：一次请求携带每条目标的 id 与名称、网址快照，服务端核对通过后
+ * 整批原子删除；任何一条已不存在或身份字段已变化时整批不删并返回 409
+ * （batch_conflict），由调用方引导刷新后重新选择。
+ */
+export const batchDeleteSites = (items: SiteBatchDeleteItem[]) =>
+  request<SiteBatchDeleteResultDto>('/api/sites/batch-delete', {
+    method: 'POST',
+    body: JSON.stringify({ siteIds: items }),
+  })
 
 export type SiteFavorites = SiteFavoritesDto
 

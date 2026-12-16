@@ -40,6 +40,8 @@ export interface SiteFormDialogProps {
   onOpenChange: (open: boolean) => void
   /** 传入时为编辑该站点，缺省为新建。 */
   site?: SiteRow | null
+  /** 编辑成功后回调更新后的站点；页面借此同步勾选里的名称与网址快照。 */
+  onUpdated?: (site: SiteRow) => void
   /** 对话框关闭动画结束后的回调；用于把焦点还给打开前的元素。 */
   onCloseAutoFocus?: (event: Event) => void
 }
@@ -48,6 +50,7 @@ export function SiteFormDialog({
   open,
   onOpenChange,
   site,
+  onUpdated,
   onCloseAutoFocus,
 }: SiteFormDialogProps) {
   const queryClient = useQueryClient()
@@ -117,6 +120,7 @@ export function SiteFormDialog({
     onSuccess: (row) => {
       if (editing) {
         notifySiteUpdated(row.name)
+        onUpdated?.(row)
       } else {
         notifySiteCreated(row.name)
       }

@@ -1,6 +1,10 @@
 import { ApiError } from '@/api/client'
 import { describe, expect, it } from 'vitest'
-import { describeFavoriteOrderError, describeSiteError } from '../site-errors'
+import {
+  describeFavoriteOrderError,
+  describeSiteBatchDeleteError,
+  describeSiteError,
+} from '../site-errors'
 
 describe('describeSiteError', () => {
   it('uses site-specific wording for duplicate_name', () => {
@@ -47,5 +51,38 @@ describe('describeFavoriteOrderError', () => {
 
   it('reports a network error like the shared helper', () => {
     expect(describeFavoriteOrderError(new TypeError('fetch failed'))).toBe('网络错误，请重试')
+  })
+})
+
+describe('describeSiteBatchDeleteError', () => {
+  it('guides cancelling the current selection after the conflict refresh', () => {
+    const reason = describeSiteBatchDeleteError(new ApiError(409, 'batch_conflict'))
+    expect(reason).toContain('已变化')
+    // 列表已自动失效刷新：不再引导刷新页面，也不引导盲目重试（必然再 409）。
+    expect(reason).toContain('列表已刷新')
+    expect(reason).toContain('取消当前勾选')
+    expect(reason).toContain('重新选择')
+    expect(reason).not.toContain('刷新页面')
+  })
+
+  it('uses dedicated wording for an invalid batch list instead of the form wording', () => {
+    const reason = describeSiteBatchDeleteError(new ApiError(400, 'invalid_input'))
+    expect(reason).toBe('删除列表无效，请刷新后重试')
+    expect(reason).not.toContain('名称')
+    expect(reason).not.toContain('网站地址')
+  })
+
+  it('guides reducing the selection when the payload is over the byte budget', () => {
+    const reason = describeSiteBatchDeleteError(new ApiError(400, 'batch_too_large'))
+    expect(reason).toContain('过多')
+    expect(reason).toContain('减少勾选数量后重试')
+  })
+
+  it('stays retryable for ordinary failures', () => {
+    // 普通失败不引导刷新，确认框保持可重试。
+    expect(describeSiteBatchDeleteError(new ApiError(500, 'request_failed'))).toBe(
+      '批量删除失败（request_failed）',
+    )
+    expect(describeSiteBatchDeleteError(new TypeError('fetch failed'))).toBe('网络错误，请重试')
   })
 })

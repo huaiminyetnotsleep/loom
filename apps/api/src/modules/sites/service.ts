@@ -1,10 +1,12 @@
 import type { Database } from '@loom/database/domains'
 import { sites } from '@loom/database/sites'
 import {
+  siteBatchDeleteSchema,
   siteCreateSchema,
   siteFavoriteOrderSchema,
   siteListQuerySchema,
   sitePatchSchema,
+  type SiteBatchDeleteResultDto,
   type SiteCategoriesDto,
   type SiteFavoritesDto,
   type SiteListDto,
@@ -13,7 +15,22 @@ import {
 import { parseId, zodIssues, type ServiceResult } from '../shared/service-result.js'
 
 export type SiteServiceError =
-  'invalid_input' | 'invalid_id' | 'not_found' | 'duplicate_name' | 'favorite_conflict'
+  | 'invalid_input'
+  | 'invalid_id'
+  | 'not_found'
+  | 'duplicate_name'
+  | 'favorite_conflict'
+  | 'batch_conflict'
+  | 'batch_too_large'
+
+/**
+ * 批量删除整份快照绑定后的 JSON 载荷字节上限（保守值，较官方上限留 5% 余量）。
+ * deleteBatch 把全部目标绑定为单个 JSON 字符串参数，超过 Cloudflare D1
+ * 「Maximum string, BLOB or table row size = 2,000,000 bytes」时整条语句在线上
+ * 直接失败，而本地 SQLite 与 Miniflare 都测不出来，必须在绑定前拦截。
+ * 来源：https://developers.cloudflare.com/d1/platform/limits/
+ */
+export const SITE_BATCH_DELETE_MAX_JSON_BYTES = 1_900_000
 
 export type SiteServiceResult<T> = ServiceResult<T, SiteServiceError>
 
@@ -102,6 +119,34 @@ export function createSiteService(db: Database) {
       if (!(await repo.get(id))) return { ok: false, error: 'not_found' }
       await repo.delete(id)
       return { ok: true, value: undefined }
+    },
+
+    /**
+     * 批量删除：请求体携带每条目标的 id 与发起时的名称、网址快照。删除与快照
+     * 核对在同一条 DELETE 里完成（整批原子，无部分删除）：任何一条记录已不存在
+     * 或身份字段已变化时整批不删并返回 batch_conflict，客户端刷新后重新选择。
+     * 只接受逐条快照，不接受「全部匹配」之类的条件式删除。
+     * 快照整批绑定为一个 JSON 字符串参数，绑定前按 UTF-8 字节数做保守校验，
+     * 超过 D1 单字符串上限（见 SITE_BATCH_DELETE_MAX_JSON_BYTES）时整批不执行，
+     * 返回 batch_too_large——线上 D1 会因超限失败，本地数据库复现不了。
+     */
+    async batchDelete(body: unknown): Promise<SiteServiceResult<SiteBatchDeleteResultDto>> {
+      const parsed = siteBatchDeleteSchema.safeParse(body)
+      if (!parsed.success)
+        return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
+      const { siteIds } = parsed.data
+      if (hasDuplicateIds(siteIds.map((item) => item.id)))
+        return {
+          ok: false,
+          error: 'invalid_input',
+          issues: [{ path: 'siteIds', message: '删除列表中不能出现重复的站点' }],
+        }
+      const itemsJson = JSON.stringify(siteIds)
+      if (new TextEncoder().encode(itemsJson).length > SITE_BATCH_DELETE_MAX_JSON_BYTES)
+        return { ok: false, error: 'batch_too_large' }
+      const deleted = await repo.deleteBatch(itemsJson, siteIds.length)
+      if (deleted !== siteIds.length) return { ok: false, error: 'batch_conflict' }
+      return { ok: true, value: { deletedCount: deleted } }
     },
 
     /** 非空分类及数量；按名称排序，供筛选界面展示。 */

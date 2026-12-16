@@ -203,3 +203,39 @@ export const siteFavoriteOrderSchema = z
 
 /** 校验后的常用站点重排输入。 */
 export type SiteFavoriteOrderInput = z.infer<typeof siteFavoriteOrderSchema>
+
+/**
+ * 批量删除单条目标：id 加发起删除时的名称与网址快照。服务端在删除语句内逐一核对
+ * 快照，任何一条记录已不存在或身份字段（名称、网址）已变化时整批不删并返回 409，
+ * 避免把陈旧勾选删到已经换主的记录上。
+ */
+export const siteBatchDeleteItemSchema = z.object({
+  id: z.number().int('站点 id 必须是整数').positive('站点 id 必须是正整数'),
+  name: z.string().min(1, '站点名称快照不能为空').max(SITE_NAME_MAX_LENGTH),
+  url: z.string().min(1, '网站地址快照不能为空').max(SITE_URL_MAX_LENGTH),
+})
+
+/** 批量删除的目标条目。 */
+export type SiteBatchDeleteItem = z.infer<typeof siteBatchDeleteItemSchema>
+
+/**
+ * 批量删除请求的条目上限（与常用站点重排同一量级）。前端勾选超过上限时明确提示
+ * 并禁用删除入口，不静默截断、也不分批发送——单次请求保证整批原子。
+ */
+export const SITE_BATCH_DELETE_MAX_ITEMS = 1000
+
+/** 批量删除请求体：`siteIds` 携带每条目标的 id 与身份快照，不允许重复条目。 */
+export const siteBatchDeleteSchema = z.object({
+  siteIds: z
+    .array(siteBatchDeleteItemSchema)
+    .min(1, '删除列表不能为空')
+    .max(SITE_BATCH_DELETE_MAX_ITEMS, `一次最多删除 ${SITE_BATCH_DELETE_MAX_ITEMS} 条`),
+})
+
+/** 校验后的批量删除输入。 */
+export type SiteBatchDeleteInput = z.infer<typeof siteBatchDeleteSchema>
+
+/** 批量删除响应：实际删除的条数（整批原子，要么全部成功要么整批不删）。 */
+export interface SiteBatchDeleteResultDto {
+  deletedCount: number
+}

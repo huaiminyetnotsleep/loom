@@ -17,6 +17,9 @@ function renderTable(overrides: Partial<Parameters<typeof SiteTable>[0]> = {}, r
   return renderToStaticMarkup(
     <SiteTable
       sites={[row]}
+      selectedIds={new Set<number>()}
+      onToggleSite={vi.fn()}
+      onTogglePage={vi.fn()}
       onToggleActive={vi.fn()}
       togglingIds={new Set()}
       favoritingIds={new Set()}
@@ -30,7 +33,7 @@ function renderTable(overrides: Partial<Parameters<typeof SiteTable>[0]> = {}, r
 }
 
 describe('SiteTable', () => {
-  it('renders the five columns in order', () => {
+  it('renders the columns in order with the checkbox column first', () => {
     const markup = renderTable()
 
     const headerOrder = ['站点', '分类', '备注', '状态', '操作'].map((label) =>
@@ -38,6 +41,8 @@ describe('SiteTable', () => {
     )
     expect(headerOrder.every((idx) => idx >= 0)).toBe(true)
     expect([...headerOrder].sort((a, b) => a - b)).toEqual(headerOrder)
+    // 勾选列在最前：表头勾选框出现在「站点」表头之前。
+    expect(markup.indexOf('aria-label="全选本页"')).toBeLessThan(markup.indexOf('站点</th>'))
   })
 
   it('opens the site link in a new tab and shows the URL as titled small text', () => {
@@ -95,95 +100,17 @@ describe('SiteTable', () => {
 
   it('keeps the other rows interactive while one row is toggling', () => {
     const other: SiteRow = { ...site, id: 2, name: 'V2EX' }
-    const markup = renderToStaticMarkup(
-      <SiteTable
-        sites={[site, other]}
-        onToggleActive={vi.fn()}
-        togglingIds={new Set([site.id])}
-        favoriteIds={new Set<number>()}
-        favoritingIds={new Set()}
-        onToggleFavorite={vi.fn()}
-        onEdit={vi.fn()}
-        onDelete={vi.fn()}
-        onOpenNotes={vi.fn()}
-      />,
-    )
+    const markup = renderTable({
+      sites: [site, other],
+      togglingIds: new Set([site.id]),
+      favoriteIds: new Set<number>(),
+    })
 
     // 只有进行中的那一行带 aria-disabled，其他行可以正常切换。
     expect(markup.split('aria-disabled="true"').length - 1).toBe(1)
     expect(markup).not.toContain('disabled=""')
     expect(markup).toContain('aria-label="启用 Home NAS"')
     expect(markup).toContain('aria-label="启用 V2EX"')
-  })
-
-  it('renders edit and delete icon buttons with accessible names at the row end', () => {
-    const markup = renderTable()
-
-    expect(markup).toContain('aria-label="编辑 Home NAS"')
-    expect(markup).toContain('aria-label="删除 Home NAS"')
-    expect(markup).not.toContain('>编辑</span>')
-    expect(markup).not.toContain('>删除</span>')
-    const edit = markup.indexOf('aria-label="编辑 Home NAS"')
-    const del = markup.indexOf('aria-label="删除 Home NAS"')
-    const notes = markup.indexOf('aria-label="查看 Home NAS 的完整备注"')
-    const status = markup.indexOf('aria-label="启用 Home NAS"')
-    expect(edit).toBeGreaterThan(status)
-    expect(edit).toBeGreaterThan(notes)
-    expect(del).toBeGreaterThan(edit)
-  })
-
-  it('distinguishes a filtered empty result from an empty list', () => {
-    const filtered = renderToStaticMarkup(
-      <SiteTable
-        sites={[]}
-        filtered
-        onClearFilters={vi.fn()}
-        onToggleActive={vi.fn()}
-        togglingIds={new Set()}
-        favoritingIds={new Set()}
-        onToggleFavorite={vi.fn()}
-        onEdit={vi.fn()}
-        onDelete={vi.fn()}
-        onOpenNotes={vi.fn()}
-      />,
-    )
-    const empty = renderToStaticMarkup(
-      <SiteTable
-        sites={[]}
-        onToggleActive={vi.fn()}
-        togglingIds={new Set()}
-        favoritingIds={new Set()}
-        onToggleFavorite={vi.fn()}
-        onEdit={vi.fn()}
-        onDelete={vi.fn()}
-        onOpenNotes={vi.fn()}
-      />,
-    )
-
-    expect(filtered).toContain('没有符合条件的站点')
-    expect(filtered).toContain('换个关键词、分类或状态再试试')
-    expect(filtered).toContain('清除筛选')
-    expect(filtered).not.toContain('还没有站点')
-    expect(empty).toContain('还没有站点')
-    expect(empty).toContain('点击「新建站点」添加第一个站点')
-    expect(empty).not.toContain('清除筛选')
-  })
-
-  it('renders the empty state across all five columns', () => {
-    const markup = renderToStaticMarkup(
-      <SiteTable
-        sites={[]}
-        onToggleActive={vi.fn()}
-        togglingIds={new Set()}
-        favoritingIds={new Set()}
-        onToggleFavorite={vi.fn()}
-        onEdit={vi.fn()}
-        onDelete={vi.fn()}
-        onOpenNotes={vi.fn()}
-      />,
-    )
-
-    expect(markup).toContain('colSpan="5"')
   })
 
   it('renders an accessible favorite star with the unfavorited label by default', () => {
@@ -231,23 +158,83 @@ describe('SiteTable', () => {
     expect(markup).not.toContain('disabled=""')
   })
 
-  it('passes the whole site to the favorite toggle handler', () => {
-    const onToggleFavorite = vi.fn()
-    const markup = renderToStaticMarkup(
-      <SiteTable
-        sites={[site]}
-        onToggleActive={vi.fn()}
-        togglingIds={new Set()}
-        favoriteIds={new Set<number>()}
-        favoritingIds={new Set()}
-        onToggleFavorite={onToggleFavorite}
-        onEdit={vi.fn()}
-        onDelete={vi.fn()}
-        onOpenNotes={vi.fn()}
-      />,
+  it('renders edit and delete icon buttons with accessible names at the row end', () => {
+    const markup = renderTable()
+
+    expect(markup).toContain('aria-label="编辑 Home NAS"')
+    expect(markup).toContain('aria-label="删除 Home NAS"')
+    expect(markup).not.toContain('>编辑</span>')
+    expect(markup).not.toContain('>删除</span>')
+    const edit = markup.indexOf('aria-label="编辑 Home NAS"')
+    const del = markup.indexOf('aria-label="删除 Home NAS"')
+    const notes = markup.indexOf('aria-label="查看 Home NAS 的完整备注"')
+    const status = markup.indexOf('aria-label="启用 Home NAS"')
+    expect(edit).toBeGreaterThan(status)
+    expect(edit).toBeGreaterThan(notes)
+    expect(del).toBeGreaterThan(edit)
+  })
+
+  it('distinguishes a filtered empty result from an empty list', () => {
+    const filtered = renderTable({ sites: [], filtered: true, onClearFilters: vi.fn() })
+    const empty = renderTable({ sites: [] })
+
+    expect(filtered).toContain('没有符合条件的站点')
+    expect(filtered).toContain('换个关键词、分类或状态再试试')
+    expect(filtered).toContain('清除筛选')
+    expect(filtered).not.toContain('还没有站点')
+    expect(empty).toContain('还没有站点')
+    expect(empty).toContain('点击「新建站点」添加第一个站点')
+    expect(empty).not.toContain('清除筛选')
+  })
+
+  it('renders the empty state across all six columns without the header checkbox', () => {
+    const markup = renderTable({ sites: [] })
+
+    expect(markup).toContain('colSpan="6"')
+    expect(markup).not.toContain('aria-label="全选本页"')
+  })
+
+  it('renders the header checkbox as unchecked, checked and indeterminate', () => {
+    // 截取表头勾选框的整个开标签（data-state 等属性排在 aria-label 之前，
+    // 必须从 <button 起截），到第一个行勾选框为止。
+    const headerSegment = (markup: string) => {
+      const label = markup.indexOf('aria-label="全选本页"')
+      const tagStart = markup.lastIndexOf('<button', label)
+      const end = markup.indexOf('aria-label="选择', label)
+      return markup.slice(tagStart, end)
+    }
+
+    // 未选：表头为未选状态。
+    expect(headerSegment(renderTable())).toContain('data-state="unchecked"')
+    // 当页全部已选：表头为全选状态。
+    expect(headerSegment(renderTable({ selectedIds: new Set([site.id]) }))).toContain(
+      'data-state="checked"',
     )
-    // 静态渲染下无法触发事件，这里只断言接线属性齐全；点击转发由 SitesPage 层验证。
-    expect(markup).toContain('data-site-favorite="1"')
-    expect(onToggleFavorite).not.toHaveBeenCalled()
+    // 当页部分已选：表头为半选状态（data-state 与 aria-checked 双重表达）。
+    const other: SiteRow = { ...site, id: 2, name: 'V2EX' }
+    const partial = headerSegment(
+      renderTable({ sites: [site, other], selectedIds: new Set([site.id]) }),
+    )
+    expect(partial).toContain('data-state="indeterminate"')
+    expect(partial).toContain('aria-checked="mixed"')
+  })
+
+  it('marks selected rows with data-state and aria-selected and labels row checkboxes', () => {
+    const other: SiteRow = { ...site, id: 2, name: 'V2EX' }
+    const markup = renderTable({ sites: [site, other], selectedIds: new Set([site.id]) })
+
+    // 已选行带选中样式与 aria-selected；另一行为未选。
+    expect(markup).toContain('data-state="selected"')
+    expect(markup).toContain('aria-selected="true"')
+    expect(markup).toContain('aria-selected="false"')
+    expect(markup).toContain('aria-label="选择 Home NAS"')
+    expect(markup).toContain('aria-label="选择 V2EX"')
+    // 已选行的勾选框为选中状态、未选行为未选状态（截取各自的行勾选框开标签）。
+    const rowSegment = (rowName: string) => {
+      const label = markup.indexOf(`aria-label="选择 ${rowName}"`)
+      return markup.slice(markup.lastIndexOf('<button', label), label)
+    }
+    expect(rowSegment('Home NAS')).toContain('data-state="checked"')
+    expect(rowSegment('V2EX')).toContain('data-state="unchecked"')
   })
 })

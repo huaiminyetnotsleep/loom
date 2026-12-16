@@ -18,6 +18,9 @@ export function createSiteRoutes(db: Database, requireAuth: MiddlewareHandler) {
     not_found: 404,
     duplicate_name: 409,
     favorite_conflict: 409,
+    batch_conflict: 409,
+    // 载荷超过 D1 单字符串上限的保守预算：校验类错误，按 400 返回。
+    batch_too_large: 400,
   })
 
   // 站点列表：query 由服务层按共享契约校验，支持搜索、分类与启用筛选及分页。
@@ -42,6 +45,12 @@ export function createSiteRoutes(db: Database, requireAuth: MiddlewareHandler) {
   routes.delete('/api/sites/:id', async (c) => {
     const result = await service.remove(c.req.param('id'))
     return result.ok ? c.body(null, 204) : failure(result)
+  })
+
+  // 批量删除：一次请求整批原子删除；快照过期或记录已变化时整批不删并返回 409。
+  routes.post('/api/sites/batch-delete', async (c) => {
+    const result = await service.batchDelete(await c.req.json().catch(() => null))
+    return result.ok ? c.json(result.value) : failure(result)
   })
 
   // 分类列表：非空分类计数，按名称排序。

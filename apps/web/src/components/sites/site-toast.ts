@@ -22,6 +22,11 @@ export function notifySiteDeleted(name: string): void {
   notifySuccess(`已删除「${name}」`)
 }
 
+/** 批量删除成功；整批原子，提示的就是本次实际删除的条数。 */
+export function notifySitesBatchDeleted(count: number): void {
+  notifySuccess(`已删除 ${count} 个站点`)
+}
+
 /** 加入常用成功。 */
 export function notifySiteFavorited(name: string): void {
   notifySuccess(`已加入常用「${name}」`)

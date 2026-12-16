@@ -1,7 +1,8 @@
-import type { MouseEvent } from 'react'
+import type { MouseEvent, RefObject } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
 import type { SiteRow } from '@/api'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Table,
   TableBody,
@@ -13,6 +14,7 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
+import { pageSelectionState } from './site-selection'
 import { SiteActiveSwitch } from './SiteActiveSwitch'
 import { SiteEmptyState } from './SiteEmptyState'
 import { SiteFavoriteStar } from './SiteFavoriteStar'
@@ -23,6 +25,14 @@ export interface SiteTableProps {
   /** 有筛选条件但无结果时为 true，空状态文案随之变化。 */
   filtered?: boolean
   onClearFilters?: () => void
+  /** 已勾选的记录 id；驱动行勾选状态、表头三态与选中行样式。 */
+  selectedIds: ReadonlySet<number>
+  /** 勾选或取消一条记录。 */
+  onToggleSite: (site: SiteRow) => void
+  /** 表头勾选框：true 全选当前页，false 取消当前页。 */
+  onTogglePage: (select: boolean) => void
+  /** 表头勾选框的 ref；「取消选择」后焦点回到这里。 */
+  headerCheckboxRef?: RefObject<HTMLButtonElement | null>
   /** 切换一行站点的启用状态；请求由页面统一发出。 */
   onToggleActive: (site: SiteRow) => void
   /** 启用开关请求进行中的站点 id；对应的开关忽略重复触发并显示为不可用。 */
@@ -40,11 +50,15 @@ export interface SiteTableProps {
   onOpenNotes: (event: MouseEvent<HTMLButtonElement>, site: SiteRow) => void
 }
 
-/** 站点表格：名称链接在新标签页打开，备注在弹窗中查看全文，启用开关与行操作由页面处理。 */
+/** 站点表格：名称链接在新标签页打开，备注在弹窗中查看全文，勾选、启用开关与行操作由页面处理。 */
 export function SiteTable({
   sites,
   filtered = false,
   onClearFilters,
+  selectedIds,
+  onToggleSite,
+  onTogglePage,
+  headerCheckboxRef,
   onToggleActive,
   togglingIds,
   favoriteIds,
@@ -55,12 +69,30 @@ export function SiteTable({
   onDelete,
   onOpenNotes,
 }: SiteTableProps) {
+  // 表头勾选框的三种状态：全选、半选、未选；当前页没有数据时不渲染勾选框。
+  const selectionState = pageSelectionState(selectedIds, sites)
   return (
     <div className="overflow-hidden rounded-lg border">
       <TooltipProvider delayDuration={150}>
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead className="w-10">
+                {sites.length > 0 && (
+                  <Checkbox
+                    ref={headerCheckboxRef}
+                    aria-label="全选本页"
+                    checked={
+                      selectionState === 'none'
+                        ? false
+                        : selectionState === 'all'
+                          ? true
+                          : 'indeterminate'
+                    }
+                    onCheckedChange={(checked) => onTogglePage(checked === true)}
+                  />
+                )}
+              </TableHead>
               <TableHead>站点</TableHead>
               <TableHead className="min-w-36">分类</TableHead>
               <TableHead className="w-[30%]">备注</TableHead>
@@ -71,7 +103,7 @@ export function SiteTable({
           <TableBody>
             {sites.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="whitespace-normal">
+                <TableCell colSpan={6} className="whitespace-normal">
                   <SiteEmptyState
                     filtered={filtered}
                     onClearFilters={onClearFilters}
@@ -82,8 +114,20 @@ export function SiteTable({
             ) : (
               sites.map((site) => {
                 const favorite = favoriteIds?.has(site.id)
+                const selected = selectedIds.has(site.id)
                 return (
-                  <TableRow key={site.id}>
+                  <TableRow
+                    key={site.id}
+                    data-state={selected ? 'selected' : undefined}
+                    aria-selected={selected}
+                  >
+                    <TableCell className="w-10">
+                      <Checkbox
+                        aria-label={`选择 ${site.name}`}
+                        checked={selected}
+                        onCheckedChange={() => onToggleSite(site)}
+                      />
+                    </TableCell>
                     <TableCell className="min-w-48 whitespace-normal">
                       <div className="flex items-center gap-2.5">
                         <SiteIcon site={site} />

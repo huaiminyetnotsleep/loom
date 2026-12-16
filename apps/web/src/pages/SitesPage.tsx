@@ -3,6 +3,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { SiteRow } from '@/api'
 import { sitesQueryKey, updateSite } from '@/api'
 import { ApiError } from '@/api/client'
+import { SITE_BATCH_DELETE_MAX_ITEMS } from '@loom/contracts/sites'
+import { SiteBatchBar } from '@/components/sites/SiteBatchBar'
+import { SiteBatchDeleteDialog } from '@/components/sites/SiteBatchDeleteDialog'
 import { SiteCategoryGroups } from '@/components/sites/SiteCategoryGroups'
 import { SiteDeleteDialog } from '@/components/sites/SiteDeleteDialog'
 import { SiteFormDialog } from '@/components/sites/SiteFormDialog'
@@ -10,6 +13,19 @@ import { SiteTable } from '@/components/sites/SiteTable'
 import { SiteToolbar } from '@/components/sites/SiteToolbar'
 import { describeFavoriteOrderError, describeSiteError } from '@/components/sites/site-errors'
 import { shouldRestoreFavoriteStarFocus } from '@/components/sites/site-focus'
+import {
+  createSelection,
+  exitsActiveFilter,
+  reconcileSelection,
+  removeSelected,
+  removeSelectedAfterToggle,
+  resolveSelection,
+  togglePage,
+  toggleSite,
+  updateSelectedAfterEdit,
+  type SiteSelection,
+  type SiteSelectionConditions,
+} from '@/components/sites/site-selection'
 import {
   notifyFavoriteOrderConflicted,
   notifyFavoriteOrderFailed,
@@ -47,6 +63,7 @@ import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 import { listPageLoading } from '@/components/shared/use-list-query'
 import { focusFirstVisible } from '@/lib/focus'
 import { useMediaQuery } from '@/lib/use-media-query'
+import { cn } from '@/lib/utils'
 import { useGlobalLoading } from '@/stores/loading'
 import { Button } from '@/components/ui/button'
 
@@ -134,6 +151,45 @@ export default function SitesPage() {
   const openerRef = useRef<HTMLElement | null>(null)
   const createButtonRef = useRef<HTMLButtonElement | null>(null)
 
+  // 批量删除确认框：每次打开递增序号作为 key，重新挂载让它以当时的勾选为本轮快照。
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
+  const [batchDeleteSeq, setBatchDeleteSeq] = useState(0)
+  // 操作栏的删除按钮；确认框关闭后焦点回到这里，全部成功后操作栏已消失则退回新建按钮。
+  const batchDeleteButtonRef = useRef<HTMLButtonElement | null>(null)
+
+  // 勾选状态：与查询条件（不含页码与每页条数）一起保存，条件对不上时视为没有勾选，
+  // 翻页和改变每页条数保留跨页勾选；搜索取输入框现值，防抖提交前旧勾选就已失效。
+  const selectionConditions = useMemo<SiteSelectionConditions>(
+    () => ({ q: searchInput.trim(), category: state.category, active: state.active }),
+    [searchInput, state.category, state.active],
+  )
+  const [selection, setSelection] = useState<SiteSelection>(() =>
+    createSelection(selectionConditions),
+  )
+  // 条件变化时真正清空旧选择，避免切回原条件后旧选择重新出现；翻页不受影响。
+  const reconciledSelection = reconcileSelection(selection, selectionConditions)
+  if (reconciledSelection !== selection) {
+    setSelection(reconciledSelection)
+  }
+  const selectedItems = resolveSelection(selection, selectionConditions)
+  const selectedIds = useMemo(() => new Set(selectedItems.map((item) => item.id)), [selectedItems])
+  // 表格视图是否可见：窄屏或手动切卡片时在渲染期强制清空勾选（见下方判断）。
+  const tableVisible = view === 'table'
+  // 表头勾选框；「取消选择」后焦点回到这里。
+  const headerCheckboxRef = useRef<HTMLButtonElement | null>(null)
+
+  // 离开表格视图（手动切卡片或缩屏）时清空勾选，并关闭未提交的批量删除确认框，
+  // 不留下可执行的陈旧快照；切回表格不恢复旧选择。卡片与窄屏不提供多选。
+  // 与条件失效一样在渲染期同步处理，避免闪出一帧带着旧勾选的操作栏。
+  const previousTableVisibleRef = useRef(tableVisible)
+  if (previousTableVisibleRef.current !== tableVisible) {
+    previousTableVisibleRef.current = tableVisible
+    if (!tableVisible) {
+      setBatchDeleteOpen(false)
+      setSelection((current) => createSelection(current.conditions))
+    }
+  }
+
   // 记录页面内最后获得焦点的元素：断点切换卸载列表或视图切换组时浏览器会把焦点掉回 body，
   // 用它区分「原控件真的随视图消失」与「本来就没有焦点或故意失焦」。
   const lastFocusedRef = useRef<Element | null>(null)
@@ -146,7 +202,7 @@ export default function SitesPage() {
     restoreNotesFocus,
   } = useNotesDialog<SiteRow>(createButtonRef)
 
-  const dialogOpen = formOpen || deleteSite !== null || notesSite !== null
+  const dialogOpen = formOpen || deleteSite !== null || notesSite !== null || batchDeleteOpen
 
   // 断点变化可能卸载当前列表视图或视图切换组；只有原聚焦控件确实消失且焦点已掉回 body 时才兜底，
   // 初始加载、本来就在 body、焦点仍在其它控件或弹窗内时都不抢焦点。
@@ -205,6 +261,44 @@ export default function SitesPage() {
     focusFirstVisible(openerRef.current, createButtonRef.current)
   }
 
+  // ---- 表格多选与批量删除 ----
+
+  const handleToggleSite = (site: SiteRow) => {
+    setSelection((current) => toggleSite(current, site, selectionConditions))
+  }
+
+  const handleTogglePage = (select: boolean) => {
+    setSelection((current) => togglePage(current, sites, select, selectionConditions))
+  }
+
+  const clearSelected = () => {
+    // 操作栏随勾选消失，先把焦点移回表头勾选框（表格无数据时退回新建按钮）。
+    focusFirstVisible(headerCheckboxRef.current, createButtonRef.current)
+    setSelection(createSelection(selectionConditions))
+  }
+
+  // 单条删除成功后把该记录移出勾选。
+  const handleSingleDeleted = (id: number) => {
+    setSelection((current) => removeSelected(current, id, selectionConditions))
+  }
+
+  // 编辑成功后同步勾选：更新名称与网址快照；记录退出当前筛选时移出勾选。
+  const handleSiteUpdated = (site: SiteRow) => {
+    setSelection((current) => updateSelectedAfterEdit(current, site, selectionConditions))
+  }
+
+  const openBatchDelete = () => {
+    // 超过单次批量上限时操作栏已拦截；这里兜底，保证不发注定失败的请求。
+    if (selectedItems.length > SITE_BATCH_DELETE_MAX_ITEMS) return
+    setBatchDeleteSeq((seq) => seq + 1)
+    setBatchDeleteOpen(true)
+  }
+
+  const restoreBatchDeleteFocus = (event: Event) => {
+    event.preventDefault()
+    focusFirstVisible(batchDeleteButtonRef.current, createButtonRef.current)
+  }
+
   // 启用开关：请求由页面统一发出；进行中忽略重复切换，结果统一用右下角 toast 提示。
   const toggling = usePendingIds()
 
@@ -212,13 +306,23 @@ export default function SitesPage() {
     mutationFn: async ({ site, active }: ToggleActiveVariables) => {
       await updateSite(site.id, { is_active: active })
       // 当前状态筛选会让这一行在刷新后消失时，先移焦点到新建按钮，避免焦点落空。
-      if ((state.active === 'active' && !active) || (state.active === 'inactive' && active)) {
+      if (exitsActiveFilter(state.active, active)) {
         focusFirstVisible(createButtonRef.current)
       }
       await queryClient.invalidateQueries({ queryKey: sitesQueryKey })
     },
     onSuccess: (_data, variables) => {
       notifySiteToggled(variables.site.name, variables.active)
+      // 当前启用状态筛选会让这一行在刷新后消失时，把它移出勾选，
+      // 避免已不可见的记录仍留在勾选里被批量删除（焦点处理在 mutationFn 中）。
+      setSelection((current) =>
+        removeSelectedAfterToggle(
+          current,
+          variables.site.id,
+          variables.active,
+          selectionConditions,
+        ),
+      )
     },
     onError: (error: unknown, variables) => {
       notifySiteToggleFailed(
@@ -378,7 +482,11 @@ export default function SitesPage() {
 
   return (
     <div
-      className="w-full"
+      className={cn(
+        'w-full',
+        // 操作栏悬浮在底部，有勾选时给页面底部留出空间，避免遮挡分页和最后几行。
+        selectedItems.length > 0 && 'lg:pb-24',
+      )}
       onFocusCapture={(event) => {
         if (event.target instanceof Element) {
           lastFocusedRef.current = event.target
@@ -448,6 +556,10 @@ export default function SitesPage() {
             sites={sites}
             filtered={filtered}
             onClearFilters={clearFilters}
+            selectedIds={selectedIds}
+            onToggleSite={handleToggleSite}
+            onTogglePage={handleTogglePage}
+            headerCheckboxRef={headerCheckboxRef}
             onToggleActive={handleToggleActive}
             togglingIds={toggling.ids}
             // 收藏数据未就绪时传 undefined：星标进入不可操作的未知态。
@@ -472,10 +584,21 @@ export default function SitesPage() {
           )}
         </div>
       )}
+      {/* 批量操作栏：放在动画容器之外，transform 会让 fixed 失效；
+          勾选只在表格视图产生，操作栏随之只在有勾选时出现。 */}
+      {selectedItems.length > 0 && (
+        <SiteBatchBar
+          count={selectedItems.length}
+          onDelete={openBatchDelete}
+          onClear={clearSelected}
+          deleteButtonRef={batchDeleteButtonRef}
+        />
+      )}
       <SiteFormDialog
         open={formOpen}
         onOpenChange={setFormOpen}
         site={formSite}
+        onUpdated={handleSiteUpdated}
         onCloseAutoFocus={restoreFocus}
       />
       <SiteDeleteDialog
@@ -484,7 +607,18 @@ export default function SitesPage() {
         onOpenChange={(next) => {
           if (!next) setDeleteSite(null)
         }}
+        onDeleted={handleSingleDeleted}
         onCloseAutoFocus={restoreFocus}
+      />
+      <SiteBatchDeleteDialog
+        key={batchDeleteSeq}
+        open={batchDeleteOpen}
+        onOpenChange={(next) => {
+          if (!next) setBatchDeleteOpen(false)
+        }}
+        items={selectedItems}
+        onAllDeleted={() => setSelection(createSelection(selectionConditions))}
+        onCloseAutoFocus={restoreBatchDeleteFocus}
       />
       <NotesDialog
         open={notesSite !== null}

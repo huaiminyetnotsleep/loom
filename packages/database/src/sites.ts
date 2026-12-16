@@ -177,5 +177,36 @@ export function sites(db: Database) {
     async delete(id: number) {
       await db.run('DELETE FROM sites WHERE id = ?', [id])
     },
+    /**
+     * 整批删除：目标条目（id + 名称、网址快照）整体绑定为一个 JSON 数组参数
+     * （json_each 展开，绑定参数不随条数增长），删除与快照核对在同一条
+     * DELETE 里完成，SQLite 与 D1 都按单语句原子执行，不依赖事务。
+     * 两个门槛都是整批级别：目标 id 必须全部存在（计数相等），且每条记录的
+     * 名称与网址必须与快照逐字一致（名称用 BINARY 比较，不受列上 NOCASE 影响，
+     * 大小写不同的改名同样视为已变化）。任一门槛不成立时整批一行都不删——
+     * 返回受影响行数，等于条目数说明全部删除，0 说明快照过期或记录已变化，
+     * 不可能出现只删掉一部分。
+     */
+    async deleteBatch(itemsJson: string, count: number): Promise<number> {
+      const { changes } = await db.run(
+        `DELETE FROM sites
+         WHERE id IN (
+             SELECT CAST(json_extract(je.value, '$.id') AS INTEGER) FROM json_each(?) AS je
+           )
+           AND (SELECT COUNT(*) FROM sites
+                WHERE id IN (
+                  SELECT CAST(json_extract(je.value, '$.id') AS INTEGER) FROM json_each(?) AS je
+                )) = ?
+           AND NOT EXISTS (
+             SELECT 1
+             FROM json_each(?) AS je
+             JOIN sites s ON s.id = CAST(json_extract(je.value, '$.id') AS INTEGER)
+             WHERE s.name <> (json_extract(je.value, '$.name') COLLATE BINARY)
+                OR s.url <> json_extract(je.value, '$.url')
+           )`,
+        [itemsJson, itemsJson, count, itemsJson],
+      )
+      return changes
+    },
   }
 }
