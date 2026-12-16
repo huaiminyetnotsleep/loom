@@ -1,4 +1,11 @@
-import type { DomainListOrder, DomainListSort, DomainStatus } from '@loom/contracts/domains'
+import type {
+  DomainAccountRef,
+  DomainListOrder,
+  DomainListSort,
+  DomainRecordWithRefs,
+  DomainSiteRef,
+  DomainStatus,
+} from '@loom/contracts/domains'
 import { asciiLower, escapeLike, paginatedSelectSql, parseTags } from './sql.js'
 
 /**
@@ -14,7 +21,11 @@ export interface Database {
   all<T>(sql: string, parameters?: SqlValue[]): Promise<T[]>
 }
 
-/** 域名表行结构，对应迁移 0001/0002/0008/0009 中的 `domains` 表。 */
+/**
+ * 域名表行结构，对应迁移 0001/0002/0008/0009/0015-0018 中的 `domains` 表。
+ * 四个关联列都是可空外键（注册商、DNS 各一对站点与账号），删除被引用的行时
+ * 由 `ON DELETE SET NULL` 自动置空。
+ */
 export interface Domain {
   id: number
   /** 已规范化的域名（小写、无首尾空格），全表唯一。 */
@@ -27,6 +38,10 @@ export interface Domain {
   tags: string[]
   /** 注册日期 `YYYY-MM-DD`，可为空。 */
   registered_on: string | null
+  registrar_site_id: number | null
+  registrar_account_id: number | null
+  dns_site_id: number | null
+  dns_account_id: number | null
 }
 
 /** 域名列表查询条件；日期边界由服务层按 UTC 计算后传入。 */
@@ -36,6 +51,8 @@ export interface DomainListFilters {
   search?: string
   /** 已按标签规则规范化的标签名，精确匹配（存储值同样规范化）。 */
   tag?: string
+  /** 站点编号：注册商或 DNS 是该站点的域名都入选。 */
+  site?: number
   sort: DomainListSort
   order: DomainListOrder
   /** 服务器当前 UTC 日期，与状态推导使用同一个值。 */
@@ -58,54 +75,114 @@ const SORT_DIRECTIONS: Record<DomainListOrder, 'ASC' | 'DESC'> = {
   desc: 'DESC',
 }
 
-/** 数据库中的原始行：`tags` 列是 JSON 字符串，在仓储边界解析为数组。 */
-type DomainRaw = Omit<Domain, 'tags'> & { tags: string }
+/**
+ * 数据库中的原始行：`tags` 列是 JSON 字符串，在仓储边界解析为数组；四个引用
+ * 概要是行集合 LEFT JOIN 带出的平铺列（id 列来自 domains，名称列来自 sites/accounts）。
+ */
+type DomainRaw = Omit<Domain, 'tags'> & {
+  tags: string
+  registrar_site_name: string | null
+  registrar_account_name: string | null
+  registrar_account_identifier: string | null
+  dns_site_name: string | null
+  dns_account_name: string | null
+  dns_account_identifier: string | null
+}
 
-/** 原始行转为领域对象：解析 tags JSON。逐字段映射，避免分页列（total）混入 DTO。 */
-const toDomain = (row: DomainRaw): Domain => ({
+/** 外键列与 JOIN 带出的站点名称必须一致地有或没有；不一致说明引用悬空，直接抛错暴露。 */
+const toSiteRef = (id: number | null, name: string | null): DomainSiteRef | null => {
+  if (id === null && name === null) return null
+  if (id !== null && name !== null) return { id, name }
+  throw new Error(`Corrupted domain site reference: id=${id}, name=${name}`)
+}
+
+/** 外键列与 JOIN 带出的账号信息必须一致地有或没有；identifier 是必填列，作为存在性基准。 */
+const toAccountRef = (
+  id: number | null,
+  name: string | null,
+  identifier: string | null,
+): DomainAccountRef | null => {
+  if (id === null && name === null && identifier === null) return null
+  if (id !== null && identifier !== null) return { id, name, identifier }
+  throw new Error(`Corrupted domain account reference: id=${id}, identifier=${identifier}`)
+}
+
+/** 原始行转为领域对象：解析 tags JSON、校验引用概要。逐字段映射，避免分页列（total）混入 DTO。 */
+const toDomain = (row: DomainRaw): DomainRecordWithRefs => ({
   id: row.id,
   name: row.name,
   expires_on: row.expires_on,
   notes: row.notes,
   tags: parseTags(row.tags),
   registered_on: row.registered_on,
+  registrar_site_id: row.registrar_site_id,
+  registrar_account_id: row.registrar_account_id,
+  dns_site_id: row.dns_site_id,
+  dns_account_id: row.dns_account_id,
+  registrar_site: toSiteRef(row.registrar_site_id, row.registrar_site_name),
+  registrar_account: toAccountRef(
+    row.registrar_account_id,
+    row.registrar_account_name,
+    row.registrar_account_identifier,
+  ),
+  dns_site: toSiteRef(row.dns_site_id, row.dns_site_name),
+  dns_account: toAccountRef(row.dns_account_id, row.dns_account_name, row.dns_account_identifier),
 })
+
+/**
+ * 带引用概要的域名行集合：LEFT JOIN 带出两组引用的名称与登录账号，别名保持
+ * domains，筛选与排序里的裸列名（含 domains.tags 的 json_each 等值匹配）仍然可用，
+ * 也不会与 sites.name、accounts.name 重名。单条读取与列表共用同一集合。
+ */
+const withRefs =
+  '(SELECT d.*, rs.name AS registrar_site_name, ra.name AS registrar_account_name, ra.identifier AS registrar_account_identifier, ds.name AS dns_site_name, da.name AS dns_account_name, da.identifier AS dns_account_identifier FROM domains AS d LEFT JOIN sites AS rs ON rs.id = d.registrar_site_id LEFT JOIN accounts AS ra ON ra.id = d.registrar_account_id LEFT JOIN sites AS ds ON ds.id = d.dns_site_id LEFT JOIN accounts AS da ON da.id = d.dns_account_id) AS domains'
 
 /** 域名表仓储。名称唯一性由数据库约束兜底，服务端还会先查后插返回 409。 */
 export function domains(db: Database) {
+  /** 写入时的九个字段；关联编号由服务层校验搭配规则后传入，外键兜底拒绝悬空编号。 */
+  interface DomainWrite {
+    name: string
+    expires_on: string
+    notes: string | null
+    tags: string[]
+    registered_on: string | null
+    registrar_site_id: number | null
+    registrar_account_id: number | null
+    dns_site_id: number | null
+    dns_account_id: number | null
+  }
   return {
     /**
-     * 插入域名（主键自增，tags 序列化为 JSON），并回读完整行返回。
+     * 插入域名（主键自增，tags 序列化为 JSON，四个关联编号直写可空外键列），
+     * 并回读完整行（带引用概要）返回。引用编号悬空时由数据库外键拒绝写入并抛错。
      */
-    async create(input: {
-      name: string
-      expires_on: string
-      notes: string | null
-      tags: string[]
-      registered_on: string | null
-    }) {
+    async create(input: DomainWrite) {
       const { lastRowId } = await db.run(
-        'INSERT INTO domains (name, expires_on, notes, tags, registered_on) VALUES (?, ?, ?, ?, ?)',
+        'INSERT INTO domains (name, expires_on, notes, tags, registered_on, registrar_site_id, registrar_account_id, dns_site_id, dns_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           input.name,
           input.expires_on,
           input.notes,
           JSON.stringify(input.tags),
           input.registered_on,
+          input.registrar_site_id,
+          input.registrar_account_id,
+          input.dns_site_id,
+          input.dns_account_id,
         ],
       )
       const created = await this.get(Number(lastRowId))
       if (!created) throw new Error('Failed to read back created domain')
       return created
     },
-    /** 按主键查询，不存在返回 null。 */
+    /** 按主键查询（带引用概要），不存在返回 null。 */
     async get(id: number) {
-      const row = (await db.all<DomainRaw>('SELECT * FROM domains WHERE id = ?', [id]))[0]
+      const row = (await db.all<DomainRaw>(`SELECT * FROM ${withRefs} WHERE id = ?`, [id]))[0]
       return row ? toDomain(row) : null
     },
-    /** 按规范化名称查询，用于唯一性预检查。 */
+    /** 按规范化名称查询（带引用概要），用于唯一性预检查。 */
     async findByName(name: string) {
-      const row = (await db.all<DomainRaw>('SELECT * FROM domains WHERE name = ?', [name]))[0]
+      const row = (await db.all<DomainRaw>(`SELECT * FROM ${withRefs} WHERE name = ?`, [name]))[0]
       return row ? toDomain(row) : null
     },
     /** 总数，用于健康检查的轻量读。 */
@@ -145,11 +222,17 @@ export function domains(db: Database) {
         parameters.push(filters.tag)
       }
 
+      // 按站点筛选：注册商或 DNS 是该站点的域名都入选。
+      if (filters.site !== undefined) {
+        conditions.push('(registrar_site_id = ? OR dns_site_id = ?)')
+        parameters.push(filters.site, filters.site)
+      }
+
       const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : ''
       const orderBy = `${SORT_COLUMNS[filters.sort]} ${SORT_DIRECTIONS[filters.order]}, id ASC`
 
       const rows = await db.all<Omit<DomainRaw, 'id'> & { id: number | null; total: number }>(
-        paginatedSelectSql('domains', where, orderBy),
+        paginatedSelectSql(withRefs, where, orderBy),
         [...parameters, filters.limit, filters.offset],
       )
       const pageRows = rows.filter(
@@ -166,28 +249,45 @@ export function domains(db: Database) {
         'SELECT je.value AS name, COUNT(*) AS count FROM domains AS d, json_each(d.tags) AS je GROUP BY je.value ORDER BY name',
       )
     },
-    /** 整行更新（五个字段都写入）；调用方负责先合并补全。 */
-    async update(
-      id: number,
-      values: {
-        name: string
-        expires_on: string
-        notes: string | null
-        tags: string[]
-        registered_on: string | null
-      },
-    ) {
+    /**
+     * 至少被一个域名当作注册商或 DNS 的站点及域名数量；同一域名把同一站点同时
+     * 用在两组时只算一条（COUNT(DISTINCT)），按站点名称排序（NOCASE，英文不区分大小写）。
+     */
+    async siteCounts() {
+      return db.all<{ id: number; name: string; count: number }>(
+        `SELECT s.id AS id, s.name AS name, COUNT(DISTINCT d.id) AS count
+         FROM sites AS s
+         JOIN domains AS d ON d.registrar_site_id = s.id OR d.dns_site_id = s.id
+         GROUP BY s.id, s.name
+         ORDER BY s.name`,
+      )
+    },
+    /** 按编号判断站点是否存在；域名关联校验用。 */
+    async siteExists(id: number) {
+      const rows = await db.all<{ id: number }>('SELECT id FROM sites WHERE id = ?', [id])
+      return rows.length > 0
+    },
+    /**
+     * 整行更新（九个字段都写入）；调用方负责先合并补全，并回读带引用概要的
+     * 完整行返回。行在写入与回读之间被并发删除时返回 null。
+     */
+    async update(id: number, values: DomainWrite) {
       await db.run(
-        'UPDATE domains SET name = ?, expires_on = ?, notes = ?, tags = ?, registered_on = ? WHERE id = ?',
+        'UPDATE domains SET name = ?, expires_on = ?, notes = ?, tags = ?, registered_on = ?, registrar_site_id = ?, registrar_account_id = ?, dns_site_id = ?, dns_account_id = ? WHERE id = ?',
         [
           values.name,
           values.expires_on,
           values.notes,
           JSON.stringify(values.tags),
           values.registered_on,
+          values.registrar_site_id,
+          values.registrar_account_id,
+          values.dns_site_id,
+          values.dns_account_id,
           id,
         ],
       )
+      return this.get(id)
     },
     /** 按主键删除。 */
     async delete(id: number) {

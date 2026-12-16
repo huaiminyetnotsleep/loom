@@ -107,6 +107,14 @@ describe('initialFormValues', () => {
     registered_on: '2020-02-01',
     tags: ['personal'],
     notes: '在 Namecheap 续费',
+    registrar_site_id: null,
+    registrar_account_id: null,
+    dns_site_id: null,
+    dns_account_id: null,
+    registrar_site: null,
+    registrar_account: null,
+    dns_site: null,
+    dns_account: null,
     status: 'active',
   }
 

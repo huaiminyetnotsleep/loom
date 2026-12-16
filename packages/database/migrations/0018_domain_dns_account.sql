@@ -1,0 +1,1 @@
+ALTER TABLE domains ADD COLUMN dns_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL;

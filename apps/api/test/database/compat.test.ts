@@ -35,6 +35,10 @@ for (const [name, createFixture] of [
           notes: null,
           tags: [...tags],
           registered_on: null,
+          registrar_site_id: null,
+          registrar_account_id: null,
+          dns_site_id: null,
+          dns_account_id: null,
         })
       }
       const all = vi.spyOn(current.db, 'all')
@@ -76,6 +80,10 @@ for (const [name, createFixture] of [
         notes: null,
         tags: [],
         registered_on: null,
+        registrar_site_id: null,
+        registrar_account_id: null,
+        dns_site_id: null,
+        dns_account_id: null,
       })
       expect(await repo.findByName('example.com')).toEqual(created)
       expect(await repo.count()).toBe(1)
@@ -86,6 +94,10 @@ for (const [name, createFixture] of [
           notes: null,
           tags: [],
           registered_on: null,
+          registrar_site_id: null,
+          registrar_account_id: null,
+          dns_site_id: null,
+          dns_account_id: null,
         }),
       ).rejects.toThrow()
       await expect(
@@ -169,6 +181,40 @@ for (const [name, createFixture] of [
           2,
         ]),
       ).rejects.toThrow()
+    })
+
+    it('enforces database-level domain link foreign keys', async () => {
+      const current = await createFixture()
+      fixture = current
+      await applyFixtureMigrations(current.db)
+      const timestamp = '2030-01-01T00:00:00.000Z'
+      await current.db.run(
+        `INSERT INTO domains (name, expires_on) VALUES ('fk.example', '2030-01-01')`,
+      )
+      await current.db.run(
+        `INSERT INTO sites (name, url, is_active) VALUES ('Linked', 'https://linked.example', 1)`,
+      )
+      await current.db.run(
+        `INSERT INTO accounts (identifier, created_at, updated_at) VALUES ('001', ?, ?)`,
+        [timestamp, timestamp],
+      )
+      // 四个关联列都是真正的外键：写不存在的站点或账号编号会被拒绝（两个后端一致）。
+      for (const [column, value] of [
+        ['registrar_site_id', 99999],
+        ['registrar_account_id', 99999],
+        ['dns_site_id', 99999],
+        ['dns_account_id', 99999],
+      ] as const) {
+        await expect(
+          current.db.run(`UPDATE domains SET ${column} = ? WHERE id = 1`, [value]),
+        ).rejects.toThrow()
+      }
+      // 存在的编号可以写入；清空（NULL）与外键无涉。
+      await expect(
+        current.db.run(
+          'UPDATE domains SET registrar_site_id = 1, registrar_account_id = 1, dns_site_id = 1, dns_account_id = 1 WHERE id = 1',
+        ),
+      ).resolves.toBeDefined()
     })
 
     it('enforces database-level account site_ids constraints', async () => {

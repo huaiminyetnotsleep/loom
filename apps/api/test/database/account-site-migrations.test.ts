@@ -24,11 +24,8 @@ async function checkUpgrade(
     timestamp,
   ])
 
-  // 全量迁移补齐剩余两个（执行器要求传入前缀），重复执行无副作用。
-  expect(await migrate(migrations)).toEqual([
-    '0013_account_site_ids.sql',
-    '0014_account_site_ids_cleanup_trigger.sql',
-  ])
+  // 全量迁移补齐剩余迁移（执行器要求传入前缀），重复执行无副作用。
+  expect(await migrate(migrations)).toEqual(migrations.slice(index).map((item) => item.name))
   expect(await migrate(migrations)).toEqual([])
 
   // 旧数据原样保留，账号的新列取默认值 '[]'，触发器已创建。

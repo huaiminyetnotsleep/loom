@@ -47,16 +47,33 @@ const notesSchema = z
   .nullish()
   .transform((value) => value ?? null)
 
+/**
+ * 域名上的站点或账号关联编号：正的安全整数或 null。创建时缺省与 null 都存
+ * null；编辑时以 undefined 区分「未提供」（沿用原值）与显式 null（清空），
+ * 因此不做归一化 transform，由服务层按创建与编辑的不同语义合并。
+ */
+const linkIdSchema = (label: string) =>
+  z
+    .number()
+    .int(`${label}必须是正整数`)
+    .positive(`${label}必须是正整数`)
+    .refine(Number.isSafeInteger, `${label}超出范围`)
+    .nullish()
+
 export const normalizeDomainTags = (items: unknown[]) => normalizeTags(items, '域名')
 const tagsSchema = makeTagsSchema('域名')
 
-/** 创建域名的请求体；tags 缺省按空列表保存，registered_on 缺省保存为 null。 */
+/** 创建域名的请求体；tags 缺省按空列表保存，registered_on 与四个关联缺省存 null。 */
 export const domainCreateSchema = z.object({
   name: nameSchema,
   expires_on: expiresOnSchema,
   notes: notesSchema,
   tags: tagsSchema.optional(),
   registered_on: registeredOnSchema.optional(),
+  registrar_site_id: linkIdSchema('注册商站点'),
+  registrar_account_id: linkIdSchema('注册商账号'),
+  dns_site_id: linkIdSchema('DNS 站点'),
+  dns_account_id: linkIdSchema('DNS 账号'),
 })
 
 /** 域名部分更新请求体，至少需要提供一个受支持的字段。 */
@@ -67,13 +84,20 @@ export const domainPatchSchema = z
     notes: notesSchema.optional(),
     tags: tagsSchema.optional(),
     registered_on: registeredOnSchema.optional(),
+    registrar_site_id: linkIdSchema('注册商站点'),
+    registrar_account_id: linkIdSchema('注册商账号'),
+    dns_site_id: linkIdSchema('DNS 站点'),
+    dns_account_id: linkIdSchema('DNS 账号'),
   })
   .refine((value) => Object.keys(value).length > 0, '至少提供一个字段')
 
 /** 创建域名校验后的输入类型。 */
 export type DomainInput = z.infer<typeof domainCreateSchema>
 
-/** 数据库中的域名记录；到期状态不存入该记录。 */
+/**
+ * 数据库中的域名记录；到期状态不存入该记录。四个关联列都是可空外键：
+ * 注册商与 DNS 各一对（站点、账号），删除被引用的行时自动置空。
+ */
 export interface DomainRecord {
   id: number
   name: string
@@ -83,6 +107,31 @@ export interface DomainRecord {
   tags: string[]
   /** 注册日期 `YYYY-MM-DD`，可为空；与到期日的先后关系不校验。 */
   registered_on: string | null
+  registrar_site_id: number | null
+  registrar_account_id: number | null
+  dns_site_id: number | null
+  dns_account_id: number | null
+}
+
+/** 域名上引用的站点概要（id 与名称），未关联时为 null。 */
+export interface DomainSiteRef {
+  id: number
+  name: string
+}
+
+/** 域名上引用的账号概要；名称可空，identifier 必有。 */
+export interface DomainAccountRef {
+  id: number
+  name: string | null
+  identifier: string
+}
+
+/** 域名记录连同两组引用概要；仓储在读取时按外键实时带出，不入库。 */
+export type DomainRecordWithRefs = DomainRecord & {
+  registrar_site: DomainSiteRef | null
+  registrar_account: DomainAccountRef | null
+  dns_site: DomainSiteRef | null
+  dns_account: DomainAccountRef | null
 }
 
 /** 状态分别表示正常、即将到期和已过期。 */
@@ -116,6 +165,13 @@ export const domainListQuerySchema = z.object({
   status: z.enum(DOMAIN_STATUSES).optional(),
   q: searchQuerySchema,
   tag: tagQuerySchema,
+  // 按站点筛选域名：注册商或 DNS 是该站点的域名都算；缺省表示不筛选。
+  site: z.coerce
+    .number()
+    .int('站点筛选必须是正整数')
+    .positive('站点筛选必须是正整数')
+    .refine(Number.isSafeInteger, '站点筛选超出范围')
+    .optional(),
   sort: domainListSortSchema.default('id'),
   order: domainListOrderSchema.default('asc'),
   page: z.coerce.number().int().min(1).default(1),
@@ -130,8 +186,13 @@ export interface DomainTagsDto {
   tags: { name: string; count: number }[]
 }
 
-/** 向客户端返回的域名记录，附带实时推导的状态。 */
-export interface DomainDto extends DomainRecord {
+/** 至少被一个域名当作注册商或 DNS 的站点及域名数量；按站点名称排序。 */
+export interface DomainSitesDto {
+  sites: { id: number; name: string; count: number }[]
+}
+
+/** 向客户端返回的域名记录，附带实时推导的状态与两组引用概要。 */
+export interface DomainDto extends DomainRecordWithRefs {
   status: DomainStatus
 }
 
@@ -163,8 +224,8 @@ export function deriveDomainStatus(expiresOn: string, today: string): DomainStat
   return 'active'
 }
 
-/** 将数据库记录转换为带状态的响应对象；默认使用当前 UTC 日期。 */
-export function toDomainDto(record: DomainRecord, today: string = todayUtc()): DomainDto {
+/** 将数据库记录（连同引用概要）转换为带状态的响应对象；默认使用当前 UTC 日期。 */
+export function toDomainDto(record: DomainRecordWithRefs, today: string = todayUtc()): DomainDto {
   return { ...record, status: deriveDomainStatus(record.expires_on, today) }
 }
 

@@ -14,6 +14,10 @@ import m0011 from '../../../../packages/database/migrations/0011_accounts.sql'
 import m0012 from '../../../../packages/database/migrations/0012_site_favorites.sql'
 import m0013 from '../../../../packages/database/migrations/0013_account_site_ids.sql'
 import m0014 from '../../../../packages/database/migrations/0014_account_site_ids_cleanup_trigger.sql'
+import m0015 from '../../../../packages/database/migrations/0015_domain_registrar_site.sql'
+import m0016 from '../../../../packages/database/migrations/0016_domain_registrar_account.sql'
+import m0017 from '../../../../packages/database/migrations/0017_domain_dns_site.sql'
+import m0018 from '../../../../packages/database/migrations/0018_domain_dns_account.sql'
 
 export const D1_MIGRATIONS: Migration[] = [
   { name: '0001_domains.sql', sql: m0001 },
@@ -30,4 +34,8 @@ export const D1_MIGRATIONS: Migration[] = [
   { name: '0012_site_favorites.sql', sql: m0012 },
   { name: '0013_account_site_ids.sql', sql: m0013 },
   { name: '0014_account_site_ids_cleanup_trigger.sql', sql: m0014 },
+  { name: '0015_domain_registrar_site.sql', sql: m0015 },
+  { name: '0016_domain_registrar_account.sql', sql: m0016 },
+  { name: '0017_domain_dns_site.sql', sql: m0017 },
+  { name: '0018_domain_dns_account.sql', sql: m0018 },
 ]

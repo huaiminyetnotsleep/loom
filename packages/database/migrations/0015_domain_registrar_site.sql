@@ -1,0 +1,1 @@
+ALTER TABLE domains ADD COLUMN registrar_site_id INTEGER REFERENCES sites(id) ON DELETE SET NULL;

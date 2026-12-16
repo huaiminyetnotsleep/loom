@@ -1,4 +1,5 @@
 import { domains, type Database } from '@loom/database/domains'
+import { accounts } from '@loom/database/accounts'
 import {
   addDays,
   domainBatchDeleteSchema,
@@ -11,12 +12,14 @@ import {
   type DomainBatchDeleteResultDto,
   type DomainDto,
   type DomainListDto,
+  type DomainSitesDto,
   type DomainTagsDto,
 } from '@loom/contracts/domains'
 import {
   hasDuplicateIds,
   parseId,
   zodIssues,
+  type ServiceIssues,
   type ServiceResult,
 } from '../shared/service-result.js'
 
@@ -25,11 +28,97 @@ export type DomainServiceError =
 
 export type DomainServiceResult<T> = ServiceResult<T, DomainServiceError>
 
+/** 一组域名关联：站点与账号编号及各自在请求体/记录里的字段名。 */
+interface LinkGroup {
+  siteId: number | null
+  siteField: 'registrar_site_id' | 'dns_site_id'
+  accountId: number | null
+  accountField: 'registrar_account_id' | 'dns_account_id'
+}
+
+/** 搭配规则的固定校验文案；details[].message 与之逐字一致。 */
+const LINK_MESSAGES = {
+  siteMissing: '所选站点不存在',
+  accountMissing: '所选账号不存在',
+  siteRequired: '请先选择站点',
+  accountNotInSite: '该账号不属于所选站点',
+} as const
+
+/** 四个关联编号的写入形状（已按创建/编辑语义归一为 null 或具体编号）。 */
+interface DomainLinks {
+  registrar_site_id: number | null
+  registrar_account_id: number | null
+  dns_site_id: number | null
+  dns_account_id: number | null
+}
+
+/** 关联编号合并：undefined 表示请求未带该字段、沿用原值；null 与具体编号都按新值写入。 */
+const mergeLink = (current: number | null, incoming: number | null | undefined): number | null =>
+  incoming === undefined ? current : incoming
+
 /**
  * 域名业务服务：校验不通过时返回带错误码的结果，不抛出业务异常。
  */
 export function createDomainService(db: Database) {
   const repo = domains(db)
+  // 只读账号仓储：按编号读取账号挂的站点编号，供搭配规则的归属判断。
+  const accountRepo = accounts(db)
+
+  /**
+   * 搭配规则：注册商、DNS 两组各自判断，返回第一处不满足的明细（先注册商后
+   * DNS，组内按规则顺序）。填了站点必须存在；填了账号必须存在且先填站点；
+   * 站点与账号都填了时，账号须挂了该站点，或一个站点都没挂（视为通用账号）。
+   */
+  const validateLinkGroups = async (links: DomainLinks): Promise<ServiceIssues[]> => {
+    const groups: LinkGroup[] = [
+      {
+        siteId: links.registrar_site_id,
+        siteField: 'registrar_site_id',
+        accountId: links.registrar_account_id,
+        accountField: 'registrar_account_id',
+      },
+      {
+        siteId: links.dns_site_id,
+        siteField: 'dns_site_id',
+        accountId: links.dns_account_id,
+        accountField: 'dns_account_id',
+      },
+    ]
+    for (const group of groups) {
+      if (group.siteId !== null && !(await repo.siteExists(group.siteId)))
+        return [{ path: group.siteField, message: LINK_MESSAGES.siteMissing }]
+      if (group.accountId !== null) {
+        const siteIds = await accountRepo.getSiteIds(group.accountId)
+        if (siteIds === null)
+          return [{ path: group.accountField, message: LINK_MESSAGES.accountMissing }]
+        if (group.siteId === null)
+          return [{ path: group.accountField, message: LINK_MESSAGES.siteRequired }]
+        if (siteIds.length > 0 && !siteIds.includes(group.siteId))
+          return [{ path: group.accountField, message: LINK_MESSAGES.accountNotInSite }]
+      }
+    }
+    return []
+  }
+
+  /**
+   * 搭配规则预检查通过后执行写入；写入抛错时复查一遍搭配规则，确认是预检查与
+   * 写入之间引用被并发删除才按 400 返回，其余错误原样抛出。
+   */
+  const checkLinksAndWrite = async <T>(
+    links: DomainLinks,
+    write: () => Promise<T>,
+  ): Promise<DomainServiceResult<T>> => {
+    const issues = await validateLinkGroups(links)
+    if (issues.length > 0) return { ok: false, error: 'invalid_input', issues }
+    try {
+      return { ok: true, value: await write() }
+    } catch (error) {
+      // 预检查与写入之间引用被并发删除：重新核对，确实有引用不在了才按 400 处理。
+      const rechecked = await validateLinkGroups(links)
+      if (rechecked.length > 0) return { ok: false, error: 'invalid_input', issues: rechecked }
+      throw error
+    }
+  }
 
   return {
     /**
@@ -41,12 +130,13 @@ export function createDomainService(db: Database) {
       if (!parsed.success)
         return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
 
-      const { status, q, tag, sort, order, page, pageSize } = parsed.data
+      const { status, q, tag, site, sort, order, page, pageSize } = parsed.data
       const today = todayUtc()
       const { domains: rows, total } = await repo.listPage({
         status,
         search: q,
         tag,
+        site,
         sort,
         order,
         today,
@@ -75,21 +165,33 @@ export function createDomainService(db: Database) {
       return { ok: true, value: toDomainDto(row) }
     },
 
-    /** 新建域名：先整体校验，再查重，最后写入；未提供 tags 时按空列表保存。 */
+    /**
+     * 新建域名：先整体校验，再查重、核对两组关联的搭配规则，最后写入；
+     * 未提供 tags 时按空列表保存，未提供或为 null 的关联都存 null。
+     */
     async create(body: unknown): Promise<DomainServiceResult<DomainDto>> {
       const parsed = domainCreateSchema.safeParse(body)
       if (!parsed.success)
         return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
       if (await repo.findByName(parsed.data.name)) return { ok: false, error: 'duplicate_name' }
-      const created = await repo.create({
+      const values = {
         ...parsed.data,
         tags: parsed.data.tags ?? [],
         registered_on: parsed.data.registered_on ?? null,
-      })
-      return { ok: true, value: toDomainDto(created) }
+        registrar_site_id: parsed.data.registrar_site_id ?? null,
+        registrar_account_id: parsed.data.registrar_account_id ?? null,
+        dns_site_id: parsed.data.dns_site_id ?? null,
+        dns_account_id: parsed.data.dns_account_id ?? null,
+      }
+      const result = await checkLinksAndWrite(values, () => repo.create(values))
+      return result.ok ? { ok: true, value: toDomainDto(result.value) } : result
     },
 
-    /** 部分更新：先校验 ID，再校验请求体，最后读取现有记录；未提供字段沿用原值。 */
+    /**
+     * 部分更新：先校验 ID，再校验请求体，最后读取现有记录；未提供字段沿用原值，
+     * 关联编号以 undefined 区分「未提供」（沿用原值）与显式 null（清空）。合并后
+     * 按合并结果核对唯一性与两组关联的搭配规则，再整行写入。
+     */
     async patch(rawId: string, body: unknown): Promise<DomainServiceResult<DomainDto>> {
       const id = parseId(rawId)
       if (id === null) return { ok: false, error: 'invalid_id' }
@@ -110,13 +212,23 @@ export function createDomainService(db: Database) {
           parsed.data.registered_on === undefined
             ? existing.registered_on
             : parsed.data.registered_on,
+        // 四个关联编号与备注同一约定：undefined 不改，null 清空（外键列可空）。
+        registrar_site_id: mergeLink(existing.registrar_site_id, parsed.data.registrar_site_id),
+        registrar_account_id: mergeLink(
+          existing.registrar_account_id,
+          parsed.data.registrar_account_id,
+        ),
+        dns_site_id: mergeLink(existing.dns_site_id, parsed.data.dns_site_id),
+        dns_account_id: mergeLink(existing.dns_account_id, parsed.data.dns_account_id),
       }
       if (merged.name !== existing.name) {
         const conflict = await repo.findByName(merged.name)
         if (conflict && conflict.id !== id) return { ok: false, error: 'duplicate_name' }
       }
-      await repo.update(id, merged)
-      return { ok: true, value: toDomainDto({ ...existing, ...merged }) }
+      const result = await checkLinksAndWrite(merged, () => repo.update(id, merged))
+      if (!result.ok) return result
+      if (result.value === null) return { ok: false, error: 'not_found' }
+      return { ok: true, value: toDomainDto(result.value) }
     },
 
     /** 删除域名；不存在时返回 not_found。 */
@@ -158,6 +270,11 @@ export function createDomainService(db: Database) {
     /** 全部标签及使用数量；按名称排序，供筛选界面展示。 */
     async listTags(): Promise<DomainServiceResult<DomainTagsDto>> {
       return { ok: true, value: { tags: await repo.tagCounts() } }
+    },
+
+    /** 至少被一个域名当作注册商或 DNS 的站点及数量；按站点名称排序。 */
+    async listSites(): Promise<DomainServiceResult<DomainSitesDto>> {
+      return { ok: true, value: { sites: await repo.siteCounts() } }
     },
   }
 }

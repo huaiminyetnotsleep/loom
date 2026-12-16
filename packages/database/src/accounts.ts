@@ -188,6 +188,15 @@ export function accounts(db: Database) {
       return rows.map((row) => row.id)
     },
 
+    /** 按编号读取账号挂的站点编号（只读）；账号不存在返回 null，域名引用校验用。 */
+    async getSiteIds(id: number): Promise<number[] | null> {
+      const rows = await db.all<{ site_ids: string }>(
+        'SELECT site_ids FROM accounts WHERE id = ?',
+        [id],
+      )
+      return rows[0] ? parseSiteIds(rows[0].site_ids) : null
+    },
+
     // 仅更新明确提供的列，避免切换启停时覆盖并发编辑；列名只来自固定白名单。
     // 本次带 site_ids 时把存在性门槛并入同一条 UPDATE 的 WHERE：门槛不成立时
     // 匹配不到行，整条语句一行都不改，返回 null 由服务层区分站点问题与 not_found。

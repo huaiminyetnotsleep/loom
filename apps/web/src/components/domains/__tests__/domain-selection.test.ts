@@ -22,6 +22,14 @@ const row = (id: number): DomainRow => ({
   notes: null,
   tags: [],
   registered_on: null,
+  registrar_site_id: null,
+  registrar_account_id: null,
+  dns_site_id: null,
+  dns_account_id: null,
+  registrar_site: null,
+  registrar_account: null,
+  dns_site: null,
+  dns_account: null,
   status: 'active',
 })
 

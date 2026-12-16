@@ -9,6 +9,7 @@ export function createDomainRoutes(db: Database, requireAuth: MiddlewareHandler)
   routes.use('/api/domains', requireAuth)
   routes.use('/api/domains/*', requireAuth)
   routes.use('/api/tags', requireAuth)
+  routes.use('/api/domain-sites', requireAuth)
   const service = createDomainService(db)
   const failure = createFailure<DomainServiceError>({
     invalid_input: 400,
@@ -58,6 +59,12 @@ export function createDomainRoutes(db: Database, requireAuth: MiddlewareHandler)
   // 标签列表：全库标签计数，按名称排序。
   routes.get('/api/tags', async (c) => {
     const result = await service.listTags()
+    return result.ok ? c.json(result.value) : failure(result)
+  })
+
+  // 有域名关联的站点列表：注册商或 DNS 至少被一个域名使用的站点及数量。
+  routes.get('/api/domain-sites', async (c) => {
+    const result = await service.listSites()
     return result.ok ? c.json(result.value) : failure(result)
   })
 

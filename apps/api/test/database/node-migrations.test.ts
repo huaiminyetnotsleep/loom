@@ -37,6 +37,10 @@ it('preserves migrations and domain data after reopening a SQLite file', async (
       notes: null,
       tags: [],
       registered_on: null,
+      registrar_site_id: null,
+      registrar_account_id: null,
+      dns_site_id: null,
+      dns_account_id: null,
     })
     await repo.update(1, {
       name: 'updated.example',
@@ -44,6 +48,10 @@ it('preserves migrations and domain data after reopening a SQLite file', async (
       notes: 'persisted',
       tags: ['keep'],
       registered_on: '2020-01-01',
+      registrar_site_id: null,
+      registrar_account_id: null,
+      dns_site_id: null,
+      dns_account_id: null,
     })
     await fixture.close()
     fixture = undefined
@@ -55,6 +63,14 @@ it('preserves migrations and domain data after reopening a SQLite file', async (
       notes: 'persisted',
       tags: ['keep'],
       registered_on: '2020-01-01',
+      registrar_site_id: null,
+      registrar_account_id: null,
+      dns_site_id: null,
+      dns_account_id: null,
+      registrar_site: null,
+      registrar_account: null,
+      dns_site: null,
+      dns_account: null,
     })
     expect(await fixture.db.all('SELECT name FROM loom_migrations ORDER BY name')).toEqual(
       MIGRATION_NAMES.map((name) => ({ name })),

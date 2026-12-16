@@ -11,6 +11,14 @@ const domain: DomainRow = {
   notes: '这是一段足够长的备注，用来说明卡片中会截断展示，且不会重复渲染正文内容。',
   tags: [],
   registered_on: null,
+  registrar_site_id: null,
+  registrar_account_id: null,
+  dns_site_id: null,
+  dns_account_id: null,
+  registrar_site: null,
+  registrar_account: null,
+  dns_site: null,
+  dns_account: null,
   status: 'active',
 }
 
