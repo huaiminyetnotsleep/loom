@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../client'
 import {
   buildDomainListSearchParams,
+  batchDeleteDomains,
   domainListQueryKey,
   domainsQueryKey,
-  removeDomains,
 } from '../domains'
 
 const mocks = vi.hoisted(() => ({ request: vi.fn() }))
@@ -59,24 +59,26 @@ describe('domainListQueryKey', () => {
   })
 })
 
-describe('removeDomains', () => {
-  it('counts every fulfilled request as deleted', async () => {
-    mocks.request.mockResolvedValue(undefined)
-    await expect(removeDomains([1, 2])).resolves.toEqual({ deleted: [1, 2], failed: [] })
+describe('batchDeleteDomains', () => {
+  it('sends one POST carrying every id and name snapshot, and returns the deleted count', async () => {
+    mocks.request.mockResolvedValue({ deletedCount: 2 })
+    const items = [
+      { id: 1, name: 'alpha.example.com' },
+      { id: 2, name: 'beta.example.com' },
+    ]
+    await expect(batchDeleteDomains(items)).resolves.toEqual({ deletedCount: 2 })
+
+    // 一次请求整批删除（不是并发 N 个单删），载荷携带 id 与名称快照。
+    expect(mocks.request).toHaveBeenCalledTimes(1)
+    expect(mocks.request).toHaveBeenCalledWith('/api/domains/batch-delete', {
+      method: 'POST',
+      body: JSON.stringify({ domainIds: items }),
+    })
   })
 
-  it('counts 404 responses as deleted because the record is already gone', async () => {
-    mocks.request
-      .mockRejectedValueOnce(new ApiError(404, 'not_found'))
-      .mockResolvedValueOnce(undefined)
-    await expect(removeDomains([7, 8])).resolves.toEqual({ deleted: [7, 8], failed: [] })
-  })
-
-  it('collects non-404 failures without aborting the rest', async () => {
-    mocks.request
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new ApiError(500, 'request_failed'))
-      .mockResolvedValueOnce(undefined)
-    await expect(removeDomains([1, 2, 3])).resolves.toEqual({ deleted: [1, 3], failed: [2] })
+  it('propagates the server error so the caller can tell a conflict from other failures', async () => {
+    const conflict = new ApiError(409, 'batch_conflict')
+    mocks.request.mockRejectedValue(conflict)
+    await expect(batchDeleteDomains([{ id: 1, name: 'alpha.example.com' }])).rejects.toBe(conflict)
   })
 })

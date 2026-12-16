@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
+import { DOMAIN_BATCH_DELETE_MAX_ITEMS } from '@loom/contracts/domains'
 import { DomainBatchBar } from '../DomainBatchBar'
 
 describe('DomainBatchBar', () => {
@@ -22,5 +23,31 @@ describe('DomainBatchBar', () => {
 
     expect(markup).toContain('fixed inset-x-0 bottom-6 z-30')
     expect(markup).toContain('hidden justify-center lg:flex')
+  })
+
+  it('blocks deletion with an explicit hint when the selection exceeds the batch limit', () => {
+    // 超上限必须明确提示，禁止静默截断；删除入口用 aria-disabled + 拦截，
+    // 不用 disabled 把焦点甩到 body。
+    const markup = renderToStaticMarkup(
+      <DomainBatchBar
+        count={DOMAIN_BATCH_DELETE_MAX_ITEMS + 1}
+        onDelete={vi.fn()}
+        onClear={vi.fn()}
+      />,
+    )
+
+    expect(markup).toContain(`单次最多删除 ${DOMAIN_BATCH_DELETE_MAX_ITEMS} 条`)
+    expect(markup).toContain('aria-disabled="true"')
+    expect(markup).not.toContain('disabled=""')
+    expect(markup).toContain('opacity-50')
+  })
+
+  it('stays enabled right at the batch limit', () => {
+    const markup = renderToStaticMarkup(
+      <DomainBatchBar count={DOMAIN_BATCH_DELETE_MAX_ITEMS} onDelete={vi.fn()} onClear={vi.fn()} />,
+    )
+
+    expect(markup).not.toContain('单次最多删除')
+    expect(markup).not.toContain('aria-disabled="true"')
   })
 })

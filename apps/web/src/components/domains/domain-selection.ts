@@ -19,7 +19,13 @@ export interface DomainSelection {
 /** 表头勾选框的状态：`partial` 渲染为半选。 */
 export type PageSelectionState = 'all' | 'partial' | 'none'
 
-/** 新建一份勾选状态；带 `items` 时用给定条目替换（批量删除部分失败后只保留失败的记录）。 */
+/** 新建勾选的闸门：搜索防抖间隙里传 `allowNew: false`，勾选只减不增。 */
+export interface ToggleOptions {
+  /** false = 间隙里忽略新建勾选，让选择保持为空；缺省 true 维持原有行为。 */
+  allowNew?: boolean
+}
+
+/** 新建一份勾选状态；带 `items` 时用给定条目替换（用于从既有勾选派生新状态）。 */
 export function createSelection(
   conditions: SelectionConditions,
   items: SelectedDomain[] = [],
@@ -61,12 +67,15 @@ export function toggleDomain(
   selection: DomainSelection,
   domain: DomainRow,
   conditions: SelectionConditions,
+  { allowNew = true }: ToggleOptions = {},
 ): DomainSelection {
   const items = resolveSelection(selection, conditions)
-  const next = items.some((item) => item.id === domain.id)
-    ? items.filter((item) => item.id !== domain.id)
-    : [...items, { id: domain.id, name: domain.name }]
-  return { conditions, items: next }
+  if (!items.some((item) => item.id === domain.id)) {
+    // 防抖间隙里列表还是旧结果：忽略新建勾选，不把它绑到尚未提交的搜索词上。
+    if (!allowNew) return selection
+    return { conditions, items: [...items, { id: domain.id, name: domain.name }] }
+  }
+  return { conditions, items: items.filter((item) => item.id !== domain.id) }
 }
 
 /** 表头全选：加入当前页全部记录；取消全选：只移除当前页的记录，不影响其他页的勾选。 */
@@ -75,26 +84,41 @@ export function togglePage(
   domains: DomainRow[],
   select: boolean,
   conditions: SelectionConditions,
+  { allowNew = true }: ToggleOptions = {},
 ): DomainSelection {
   const items = resolveSelection(selection, conditions)
-  if (select) {
-    const known = new Set(items.map((item) => item.id))
-    const additions = domains
-      .filter((domain) => !known.has(domain.id))
-      .map((domain) => ({ id: domain.id, name: domain.name }))
-    return { conditions, items: [...items, ...additions] }
+  if (!select) {
+    const pageIds = new Set(domains.map((domain) => domain.id))
+    return { conditions, items: items.filter((item) => !pageIds.has(item.id)) }
   }
-  const pageIds = new Set(domains.map((domain) => domain.id))
-  return { conditions, items: items.filter((item) => !pageIds.has(item.id)) }
+  // 防抖间隙里列表还是旧结果：忽略全选，不把旧结果的整页绑到尚未提交的搜索词上。
+  if (!allowNew) return selection
+  const known = new Set(items.map((item) => item.id))
+  const additions = domains
+    .filter((domain) => !known.has(domain.id))
+    .map((domain) => ({ id: domain.id, name: domain.name }))
+  return { conditions, items: [...items, ...additions] }
 }
 
-/** 编辑成功后同步已选记录的名称，不改变其他勾选。 */
-export function updateSelected(
+/**
+ * 编辑成功后同步勾选：更新名称快照（批量删除靠它防误删）。记录已退出当前筛选时
+ * 移出勾选——状态筛选按到期日推导的状态精确判断，标签筛选按存储的规范化标签
+ * 精确匹配（服务端同为等值比较）；搜索词同时匹配名称与备注，无法在前端逐字
+ * 复刻服务端 LIKE 口径，因此有搜索词时一律移出，宁可让用户多勾一次，也不把
+ * 可能已不可见的记录留在勾选里。排序方向不隐藏行，不在判断之列。
+ */
+export function updateSelectedAfterEdit(
   selection: DomainSelection,
   domain: DomainRow,
   conditions: SelectionConditions,
 ): DomainSelection {
   const items = resolveSelection(selection, conditions)
+  if (!items.some((item) => item.id === domain.id)) return selection
+  const exited =
+    (conditions.status !== 'all' && domain.status !== conditions.status) ||
+    (conditions.tag !== null && !domain.tags.includes(conditions.tag)) ||
+    conditions.q !== ''
+  if (exited) return { conditions, items: items.filter((item) => item.id !== domain.id) }
   return {
     conditions,
     items: items.map((item) => (item.id === domain.id ? { id: item.id, name: domain.name } : item)),

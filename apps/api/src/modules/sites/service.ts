@@ -12,7 +12,12 @@ import {
   type SiteListDto,
   type SiteRecord,
 } from '@loom/contracts/sites'
-import { parseId, zodIssues, type ServiceResult } from '../shared/service-result.js'
+import {
+  hasDuplicateIds,
+  parseId,
+  zodIssues,
+  type ServiceResult,
+} from '../shared/service-result.js'
 
 export type SiteServiceError =
   | 'invalid_input'
@@ -37,9 +42,6 @@ export type SiteServiceResult<T> = ServiceResult<T, SiteServiceError>
 /** 两个顺序逐位相等（长度不同直接不等）。 */
 const sameIds = (a: readonly number[], b: readonly number[]) =>
   a.length === b.length && a.every((id, index) => id === b[index])
-
-/** 数组内出现重复 id。 */
-const hasDuplicateIds = (ids: readonly number[]) => new Set(ids).size !== ids.length
 
 /** a 是否恰好是 b 的重新排列（同集合、无增删）。整数排序后逐位比较。 */
 const isPermutationOf = (a: readonly number[], b: readonly number[]) => {

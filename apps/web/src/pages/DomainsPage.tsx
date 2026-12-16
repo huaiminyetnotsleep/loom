@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { DOMAIN_BATCH_DELETE_MAX_ITEMS } from '@loom/contracts/domains'
 import type { DomainRow } from '@/api'
 import { DomainBatchBar } from '@/components/domains/DomainBatchBar'
 import { DomainBatchDeleteDialog } from '@/components/domains/DomainBatchDeleteDialog'
@@ -17,14 +18,15 @@ import {
   removeSelected,
   resolveSelection,
   reconcileSelection,
-  updateSelected,
+  updateSelectedAfterEdit,
   toggleDomain,
   togglePage,
   type DomainSelection,
+  type SelectionConditions,
 } from '@/components/domains/domain-selection'
 import { useDomainList } from '@/components/domains/use-domain-list'
 import { Pagination } from '@/components/shared/Pagination'
-import { listPageLoading } from '@/components/shared/use-list-query'
+import { listPageLoading, searchDebouncePending } from '@/components/shared/use-list-query'
 import { focusFirstVisible } from '@/lib/focus'
 import { useGlobalLoading } from '@/stores/loading'
 import { Button } from '@/components/ui/button'
@@ -64,34 +66,55 @@ export default function DomainsPage() {
   const createButtonRef = useRef<HTMLButtonElement | null>(null)
 
   // 勾选状态：与查询条件（不含页码）一起保存，条件对不上时视为没有勾选，翻页保留。
-  const [selection, setSelection] = useState<DomainSelection>(() => createSelection(state))
+  // 搜索取输入框现值（与站点页一致）：开始输入的第一个字符就让旧勾选失效，不
+  // 留着对着即将被替换的结果可用的操作栏；排序与方向不隐藏行，但变化时同样重置。
+  const selectionConditions = useMemo<SelectionConditions>(
+    () => ({
+      q: searchInput.trim(),
+      status: state.status,
+      tag: state.tag,
+      sort: state.sort,
+      order: state.order,
+    }),
+    [searchInput, state.status, state.tag, state.sort, state.order],
+  )
+  const [selection, setSelection] = useState<DomainSelection>(() =>
+    createSelection(selectionConditions),
+  )
   // 条件变化时真正清空旧选择，避免切回原条件后旧选择重新出现；翻页不受影响。
-  const reconciledSelection = reconcileSelection(selection, state)
+  const reconciledSelection = reconcileSelection(selection, selectionConditions)
   if (reconciledSelection !== selection) {
     setSelection(reconciledSelection)
   }
-  const selectedItems = resolveSelection(selection, state)
+  const selectedItems = resolveSelection(selection, selectionConditions)
   const selectedIds = useMemo(() => new Set(selectedItems.map((item) => item.id)), [selectedItems])
+  // 防抖间隙里列表还是旧结果：忽略行勾选与表头全选，让选择保持为空，避免勾出
+  // 一份绑定到未提交搜索词、防抖提交后被勾的行已不在新结果里的选择。
+  const searchGap = searchDebouncePending(searchInput, state.q)
   // 表头勾选框；“取消选择”后焦点回到这里。
   const headerCheckboxRef = useRef<HTMLButtonElement | null>(null)
 
   const handleToggleDomain = (domain: DomainRow) => {
-    setSelection((current) => toggleDomain(current, domain, state))
+    setSelection((current) =>
+      toggleDomain(current, domain, selectionConditions, { allowNew: !searchGap }),
+    )
   }
 
   const handleTogglePage = (select: boolean) => {
-    setSelection((current) => togglePage(current, domains, select, state))
+    setSelection((current) =>
+      togglePage(current, domains, select, selectionConditions, { allowNew: !searchGap }),
+    )
   }
 
   const clearSelected = () => {
     // 操作栏随勾选消失，先把焦点移回表头勾选框（表格无数据时退回新建按钮）。
     focusFirstVisible(headerCheckboxRef.current, createButtonRef.current)
-    setSelection(createSelection(state))
+    setSelection(createSelection(selectionConditions))
   }
 
   // 单条删除成功后把该记录移出勾选。
   const handleSingleDeleted = (id: number) => {
-    setSelection((current) => removeSelected(current, id, state))
+    setSelection((current) => removeSelected(current, id, selectionConditions))
   }
 
   const captureOpener = () => {
@@ -130,6 +153,8 @@ export default function DomainsPage() {
   const batchDeleteButtonRef = useRef<HTMLButtonElement | null>(null)
 
   const openBatchDelete = () => {
+    // 超过单次批量上限时操作栏已拦截；这里兜底，保证不发注定失败的请求。
+    if (selectedItems.length > DOMAIN_BATCH_DELETE_MAX_ITEMS) return
     setBatchDeleteSeq((seq) => seq + 1)
     setBatchDeleteOpen(true)
   }
@@ -237,7 +262,9 @@ export default function DomainsPage() {
         }}
         domain={formDomain}
         template={formTemplate}
-        onUpdated={(domain) => setSelection((current) => updateSelected(current, domain, state))}
+        onUpdated={(domain) =>
+          setSelection((current) => updateSelectedAfterEdit(current, domain, selectionConditions))
+        }
         onCloseAutoFocus={restoreFocus}
       />
       <DomainDeleteDialog
@@ -256,8 +283,7 @@ export default function DomainsPage() {
           if (!next) setBatchDeleteOpen(false)
         }}
         items={selectedItems}
-        onAllDeleted={() => setSelection(createSelection(state))}
-        onPartialDeleted={(remaining) => setSelection(createSelection(state, remaining))}
+        onAllDeleted={() => setSelection(createSelection(selectionConditions))}
         onCloseAutoFocus={restoreBatchDeleteFocus}
       />
     </div>

@@ -1,19 +1,27 @@
 import { domains, type Database } from '@loom/database/domains'
 import {
   addDays,
+  domainBatchDeleteSchema,
   domainCreateSchema,
   domainListQuerySchema,
   domainPatchSchema,
   EXPIRING_SOON_DAYS,
   toDomainDto,
   todayUtc,
+  type DomainBatchDeleteResultDto,
   type DomainDto,
   type DomainListDto,
   type DomainTagsDto,
 } from '@loom/contracts/domains'
-import { parseId, zodIssues, type ServiceResult } from '../shared/service-result.js'
+import {
+  hasDuplicateIds,
+  parseId,
+  zodIssues,
+  type ServiceResult,
+} from '../shared/service-result.js'
 
-export type DomainServiceError = 'invalid_input' | 'invalid_id' | 'not_found' | 'duplicate_name'
+export type DomainServiceError =
+  'invalid_input' | 'invalid_id' | 'not_found' | 'duplicate_name' | 'batch_conflict'
 
 export type DomainServiceResult<T> = ServiceResult<T, DomainServiceError>
 
@@ -118,6 +126,33 @@ export function createDomainService(db: Database) {
       if (!(await repo.get(id))) return { ok: false, error: 'not_found' }
       await repo.delete(id)
       return { ok: true, value: undefined }
+    },
+
+    /**
+     * 批量删除：请求体携带每条目标的 id 与发起时的名称快照。删除与快照核对在
+     * 同一条 DELETE 里完成（整批原子，无部分删除）：任何一条记录已不存在或名称
+     * 已变化时整批不删并返回 batch_conflict，客户端刷新后重新选择。只接受逐条
+     * 快照，不接受「全部匹配」之类的条件式删除。快照整批绑定为一个 JSON 字符串
+     * 参数；最坏载荷约 0.29 MB（1,000 条 × 每条 ≤ 287 字节：`{"id":` + 至多 16
+     * 位整数 + `,"name":"` + 至多 253 个单字节 ASCII 域名字符 + `"}` + 逗号），
+     * 明显低于 D1 单字符串 2 MB 上限，与站点不同、无需字节兜底（站点网址上限
+     * 2,000 字符，最坏载荷可能超限）。
+     */
+    async batchDelete(body: unknown): Promise<DomainServiceResult<DomainBatchDeleteResultDto>> {
+      const parsed = domainBatchDeleteSchema.safeParse(body)
+      if (!parsed.success)
+        return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
+      const { domainIds } = parsed.data
+      if (hasDuplicateIds(domainIds.map((item) => item.id)))
+        return {
+          ok: false,
+          error: 'invalid_input',
+          issues: [{ path: 'domainIds', message: '删除列表中不能出现重复的域名' }],
+        }
+      const itemsJson = JSON.stringify(domainIds)
+      const deleted = await repo.deleteBatch(itemsJson, domainIds.length)
+      if (deleted !== domainIds.length) return { ok: false, error: 'batch_conflict' }
+      return { ok: true, value: { deletedCount: deleted } }
     },
 
     /** 全部标签及使用数量；按名称排序，供筛选界面展示。 */

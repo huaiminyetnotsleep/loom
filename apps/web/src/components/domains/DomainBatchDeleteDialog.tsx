@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { domainsQueryKey, removeDomains, tagsQueryKey } from '@/api'
+import { ApiError } from '@/api/client'
+import { batchDeleteDomains, domainsQueryKey, tagsQueryKey } from '@/api'
+import { usePendingSubmit } from '@/components/shared/use-pending-submit'
 import type { SelectedDomain } from '@/components/domains/domain-selection'
-import { describeDomainError } from './domain-errors'
+import { describeDomainBatchDeleteError } from './domain-errors'
 import { notifyDomainsBatchDeleted } from './domain-toast'
 import {
   AlertDialog,
@@ -22,55 +24,58 @@ export interface DomainBatchDeleteDialogProps {
   items: SelectedDomain[]
   /** 全部删除成功并完成缓存刷新后回调；页面借此清空勾选。 */
   onAllDeleted: () => void
-  /** 部分失败后回调，参数为剩余失败的记录；页面借此把勾选收敛到这些记录。 */
-  onPartialDeleted: (remaining: SelectedDomain[]) => void
   /** 对话框关闭动画结束后的回调；用于把焦点还给操作栏的删除按钮。 */
   onCloseAutoFocus?: (event: Event) => void
 }
 
+/**
+ * 批量删除确认框：按打开瞬间的勾选固定本轮快照（id、名称），整批一次请求原子
+ * 删除。失败时确认框不关、勾选保持原样，可以重试（整批要么全删要么不删，没有
+ * 部分失败）；快照冲突（过期）时域名列表已自动失效刷新，按提示取消当前勾选后
+ * 重新选择。进行中的交互由 usePendingSubmit 统一提供。
+ */
 export function DomainBatchDeleteDialog({
   open,
   onOpenChange,
   items,
   onAllDeleted,
-  onPartialDeleted,
   onCloseAutoFocus,
 }: DomainBatchDeleteDialogProps) {
   const queryClient = useQueryClient()
-  // 本轮要删除的记录；部分失败后收敛为剩余的失败项，重试只删这些。
-  const [target, setTarget] = useState<SelectedDomain[]>(items)
+  // 本轮要删除的记录；页面用 key 在每次打开时重挂载，这里不再跟随外部勾选变化。
+  const [target] = useState<SelectedDomain[]>(items)
   const [message, setMessage] = useState<string | null>(null)
 
   const mutation = useMutation({
     mutationFn: async (batch: SelectedDomain[]) => {
-      const { deleted, failed } = await removeDomains(batch.map((item) => item.id))
-      // 与单条删除一致：等列表和标签缓存刷新完成，再结算界面状态。
+      const { deletedCount } = await batchDeleteDomains(batch)
+      // 与单条删除一致：等域名列表和标签缓存刷新完成，再结算界面状态。
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: domainsQueryKey }),
         queryClient.invalidateQueries({ queryKey: tagsQueryKey }),
       ])
-      const failedIds = new Set(failed)
-      return {
-        deletedCount: deleted.length,
-        failedItems: batch.filter((item) => failedIds.has(item.id)),
-      }
+      return { deletedCount }
     },
-    onSuccess: ({ deletedCount, failedItems }) => {
-      if (failedItems.length === 0) {
-        // 全部成功：清空勾选（操作栏随之消失）并关闭确认框。
-        notifyDomainsBatchDeleted(deletedCount)
-        onAllDeleted()
-        onOpenChange(false)
-        return
-      }
-      // 部分失败：确认框不关，只保留失败的记录，可以重试。
-      setTarget(failedItems)
-      onPartialDeleted(failedItems)
-      setMessage(`已删除 ${deletedCount} 条，${failedItems.length} 条删除失败，可以重试。`)
+    onSuccess: ({ deletedCount }) => {
+      // 全部成功：清空勾选（操作栏随之消失）并关闭确认框。
+      notifyDomainsBatchDeleted(deletedCount)
+      onAllDeleted()
+      onOpenChange(false)
     },
     onError: (error: unknown) => {
-      setMessage(describeDomainError(error, '删除失败'))
+      // 快照冲突说明界面数据已过期：失效域名列表缓存（domains 前缀，含全部分页
+      // 参数）让列表回到服务端当前数据。整批未被删除，标签计数不受影响，
+      // 不连带刷新；其余失败不刷新，保持可重试。
+      if (error instanceof ApiError && error.code === 'batch_conflict') {
+        void queryClient.invalidateQueries({ queryKey: domainsQueryKey })
+      }
+      setMessage(describeDomainBatchDeleteError(error))
     },
+  })
+
+  // 成功后本框关闭、组件随页面的 key 重挂载拿到新锁；失败留在本框，结算释放锁即可重试。
+  const pending = usePendingSubmit(mutation.isPending, (end) => {
+    mutation.mutate(target, { onSettled: end })
   })
 
   return (
@@ -78,9 +83,9 @@ export function DomainBatchDeleteDialog({
       {target.length > 0 && (
         <AlertDialogContent
           onCloseAutoFocus={onCloseAutoFocus}
-          onEscapeKeyDown={(event) => {
-            if (mutation.isPending) event.preventDefault()
-          }}
+          // Esc 拦截由 pending 提供；点遮罩不需要拦：Radix 的 AlertDialogContent
+          // 硬编码 preventDefault，任何时刻都关不掉本框（详见 use-pending-submit）。
+          onEscapeKeyDown={pending.onEscapeKeyDown}
         >
           <AlertDialogHeader>
             <AlertDialogTitle>删除选中的 {target.length} 个域名？</AlertDialogTitle>
@@ -97,17 +102,14 @@ export function DomainBatchDeleteDialog({
               ))}
             </ul>
           </div>
-          {message && <p className="text-sm text-destructive">{message}</p>}
+          {message && (
+            <p role="alert" className="text-sm text-destructive">
+              {message}
+            </p>
+          )}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={mutation.isPending}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={mutation.isPending}
-              onClick={(event) => {
-                event.preventDefault()
-                mutation.mutate(target)
-              }}
-            >
+            <AlertDialogCancel {...pending.cancelProps}>取消</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" {...pending.actionProps}>
               {mutation.isPending ? '删除中…' : '删除'}
             </AlertDialogAction>
           </AlertDialogFooter>

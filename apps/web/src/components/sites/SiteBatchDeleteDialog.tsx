@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '@/api/client'
 import {
@@ -7,6 +7,7 @@ import {
   siteFavoritesQueryKey,
   sitesQueryKey,
 } from '@/api'
+import { usePendingSubmit } from '@/components/shared/use-pending-submit'
 import type { SelectedSite } from './site-selection'
 import { describeSiteBatchDeleteError } from './site-errors'
 import { notifySitesBatchDeleted } from './site-toast'
@@ -36,8 +37,7 @@ export interface SiteBatchDeleteDialogProps {
  * 批量删除确认框：按打开瞬间的勾选固定本轮快照（id、名称、网址），整批一次
  * 请求原子删除。失败时确认框不关、勾选保持原样，可以重试；快照冲突（过期）
  * 时站点列表已自动失效刷新，按提示取消当前勾选后重新选择。
- * 请求进行中两个按钮用 aria-disabled + 拦截表示不可操作（不用 disabled，避免
- * 焦点掉出确认框），重复激活由同步锁在触发时拦下，不重复发请求。
+ * 进行中的交互由 usePendingSubmit 统一提供。
  */
 export function SiteBatchDeleteDialog({
   open,
@@ -50,10 +50,6 @@ export function SiteBatchDeleteDialog({
   // 本轮要删除的记录；页面用 key 在每次打开时重挂载，这里不再跟随外部勾选变化。
   const [target] = useState<SelectedSite[]>(items)
   const [message, setMessage] = useState<string | null>(null)
-  // 请求进行中的同步锁：同一任务里赶到的第二次激活（连点、双击）不会等 isPending
-  // 重渲染，只有 ref 拦得住。取消与 Esc 在进行中被拦下、遮罩本就关不掉本框，
-  // 因此锁只随请求结算释放（成功、失败都是结算），释放后即可重试。
-  const submittingRef = useRef(false)
 
   const mutation = useMutation({
     mutationFn: async (batch: SelectedSite[]) => {
@@ -84,19 +80,19 @@ export function SiteBatchDeleteDialog({
     },
   })
 
+  // 成功后本框关闭、组件随页面的 key 重挂载拿到新锁；失败留在本框，结算释放锁即可重试。
+  const pending = usePendingSubmit(mutation.isPending, (end) => {
+    mutation.mutate(target, { onSettled: end })
+  })
+
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       {target.length > 0 && (
         <AlertDialogContent
           onCloseAutoFocus={onCloseAutoFocus}
-          // 删除进行中不允许 Esc 关闭：迟到的响应会落到下一次打开的确认框上。
-          // 点遮罩不需要拦截：Radix 的 AlertDialogContent 自身硬编码了
-          // onPointerDownOutside/onInteractOutside 的 preventDefault（类型层也
-          // 不接受这两个 prop），遮罩在任何时刻都关不掉本框——与可用普通
-          // Dialog 的 SiteFormDialog 不同，那里必须自己拦。
-          onEscapeKeyDown={(event) => {
-            if (mutation.isPending) event.preventDefault()
-          }}
+          // Esc 拦截由 pending 提供；点遮罩不需要拦：Radix 的 AlertDialogContent
+          // 硬编码 preventDefault，任何时刻都关不掉本框（详见 use-pending-submit）。
+          onEscapeKeyDown={pending.onEscapeKeyDown}
         >
           <AlertDialogHeader>
             <AlertDialogTitle>删除选中的 {target.length} 个站点？</AlertDialogTitle>
@@ -122,37 +118,8 @@ export function SiteBatchDeleteDialog({
             </p>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel
-              aria-disabled={mutation.isPending || undefined}
-              className={mutation.isPending ? 'opacity-50' : undefined}
-              onClick={(event) => {
-                // 进行中不允许取消（与 Esc 拦截同一原因：迟到的响应不能落到下一
-                // 次打开的确认框上）；preventDefault 会拦下 Radix Cancel 内置的
-                // 关闭，空闲时不拦截、正常关闭。
-                if (mutation.isPending) event.preventDefault()
-              }}
-            >
-              取消
-            </AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              aria-disabled={mutation.isPending || undefined}
-              className={mutation.isPending ? 'opacity-50' : undefined}
-              onClick={(event) => {
-                // 拦下 Radix 的「点击即关闭」：关闭时机由 onSuccess 接管，被防重
-                // 拦下的重复激活同样不允许关掉本框。
-                event.preventDefault()
-                if (submittingRef.current) return
-                submittingRef.current = true
-                mutation.mutate(target, {
-                  // 结算即释放（per-call 回调在组件卸载前同步执行）：失败留在本框
-                  // 可重试；成功后本框关闭，组件随页面的 key 重挂载拿到新锁。
-                  onSettled: () => {
-                    submittingRef.current = false
-                  },
-                })
-              }}
-            >
+            <AlertDialogCancel {...pending.cancelProps}>取消</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" {...pending.actionProps}>
               {mutation.isPending ? '删除中…' : '删除'}
             </AlertDialogAction>
           </AlertDialogFooter>

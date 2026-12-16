@@ -193,5 +193,35 @@ export function domains(db: Database) {
     async delete(id: number) {
       await db.run('DELETE FROM domains WHERE id = ?', [id])
     },
+    /**
+     * 整批删除：目标条目（id + 名称快照）整体绑定为一个 JSON 数组参数（json_each
+     * 展开，绑定参数不随条数增长），删除与快照核对在同一条 DELETE 里完成，
+     * SQLite 与 D1 都按单语句原子执行，不依赖事务。两个门槛都是整批级别：目标
+     * id 必须全部存在（计数相等），且每条记录的名称必须与快照逐字一致。名称比较
+     * 显式声明 COLLATE BINARY：domains.name 列本就没有 NOCASE（迁移 0001 为普通
+     * TEXT UNIQUE），默认即逐字节比较，写明排序规则可防止未来改列默认排序后
+     * 比较悄悄退化为不区分大小写。任一门槛不成立时整批一行都不删——返回受影响
+     * 行数，等于条目数说明全部删除，0 说明快照过期或记录已变化，不可能只删一部分。
+     */
+    async deleteBatch(itemsJson: string, count: number): Promise<number> {
+      const { changes } = await db.run(
+        `DELETE FROM domains
+         WHERE id IN (
+             SELECT CAST(json_extract(je.value, '$.id') AS INTEGER) FROM json_each(?) AS je
+           )
+           AND (SELECT COUNT(*) FROM domains
+                WHERE id IN (
+                  SELECT CAST(json_extract(je.value, '$.id') AS INTEGER) FROM json_each(?) AS je
+                )) = ?
+           AND NOT EXISTS (
+             SELECT 1
+             FROM json_each(?) AS je
+             JOIN domains d ON d.id = CAST(json_extract(je.value, '$.id') AS INTEGER)
+             WHERE d.name <> (json_extract(je.value, '$.name') COLLATE BINARY)
+           )`,
+        [itemsJson, itemsJson, count, itemsJson],
+      )
+      return changes
+    },
   }
 }

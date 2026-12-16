@@ -15,6 +15,8 @@ export function createDomainRoutes(db: Database, requireAuth: MiddlewareHandler)
     invalid_id: 400,
     not_found: 404,
     duplicate_name: 409,
+    // 快照过期（记录被删除或改名）时整批未删：与站点批量删除同一语义。
+    batch_conflict: 409,
   })
 
   // 域名列表：query 由服务层按共享契约校验，支持状态筛选、搜索、排序与分页。
@@ -45,6 +47,12 @@ export function createDomainRoutes(db: Database, requireAuth: MiddlewareHandler)
   routes.delete('/api/domains/:id', async (c) => {
     const result = await service.remove(c.req.param('id'))
     return result.ok ? c.body(null, 204) : failure(result)
+  })
+
+  // 批量删除：一次请求整批原子删除；快照过期或记录已变化时整批不删并返回 409。
+  routes.post('/api/domains/batch-delete', async (c) => {
+    const result = await service.batchDelete(await c.req.json().catch(() => null))
+    return result.ok ? c.json(result.value) : failure(result)
   })
 
   // 标签列表：全库标签计数，按名称排序。

@@ -1,6 +1,8 @@
-import { ApiError, request } from './client'
+import { request } from './client'
 import { buildSearchParams } from './query'
 import type {
+  DomainBatchDeleteInput,
+  DomainBatchDeleteResultDto,
   DomainDto,
   DomainInput,
   DomainListDto,
@@ -65,32 +67,16 @@ export const updateDomain = (id: number, input: CreateDomainInput) =>
 export const removeDomain = (id: number) =>
   request<void>(`/api/domains/${id}`, { method: 'DELETE' })
 
-export interface RemoveDomainsResult {
-  /** 删除成功（含 404 视为已删除）的 id。 */
-  deleted: number[]
-  /** 删除失败的 id。 */
-  failed: number[]
-}
+/** 批量删除的单条目标：id 加发起删除时的名称快照。 */
+export type DomainBatchDeleteItem = DomainBatchDeleteInput['domainIds'][number]
 
-function isNotFound(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 404
-}
-
-/** 并发删除多条域名。404（记录已不存在）算已删除；其余错误算失败，交由调用方重试。 */
-export async function removeDomains(ids: number[]): Promise<RemoveDomainsResult> {
-  const results = await Promise.all(
-    ids.map((id) =>
-      removeDomain(id).then(
-        () => ({ id, failed: false }),
-        (error: unknown) => ({ id, failed: !isNotFound(error) }),
-      ),
-    ),
-  )
-  const deleted: number[] = []
-  const failed: number[] = []
-  for (const result of results) {
-    if (result.failed) failed.push(result.id)
-    else deleted.push(result.id)
-  }
-  return { deleted, failed }
-}
+/**
+ * 整批删除域名：一次请求携带每条目标的 id 与名称快照，服务端核对通过后整批
+ * 原子删除；任何一条已不存在或名称已变化时整批不删并返回 409（batch_conflict），
+ * 由调用方引导取消当前勾选后重新选择。
+ */
+export const batchDeleteDomains = (items: DomainBatchDeleteItem[]) =>
+  request<DomainBatchDeleteResultDto>('/api/domains/batch-delete', {
+    method: 'POST',
+    body: JSON.stringify({ domainIds: items }),
+  })

@@ -4,6 +4,15 @@ import { useQuery } from '@tanstack/react-query'
 /** 搜索输入停止输入多久后发起请求。 */
 const SEARCH_DEBOUNCE_MS = 300
 
+/**
+ * 搜索防抖是否还在间隙里：输入框现值（去空格）尚未提交为查询条件，列表仍是
+ * 上一个搜索词的结果。间隙里站点页与域名页都忽略新建勾选，避免勾出一份绑定
+ * 到未提交搜索词、防抖提交后可能对不上新结果的选择。
+ */
+export function searchDebouncePending(searchInput: string, committedQ: string): boolean {
+  return searchInput.trim() !== committedQ
+}
+
 /** 列表条件中与搜索、分页相关的公共部分。 */
 interface ListQueryState {
   q: string

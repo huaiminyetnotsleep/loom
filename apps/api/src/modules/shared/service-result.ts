@@ -14,6 +14,9 @@ export const parseId = (raw: string): number | null => {
   return Number.isInteger(id) && id > 0 ? id : null
 }
 
+/** 数组内出现重复 id。 */
+export const hasDuplicateIds = (ids: readonly number[]) => new Set(ids).size !== ids.length
+
 /** 把 Zod 错误整理成稳定的 `{ path, message }` 明细。 */
 export const zodIssues = (error: {
   issues: readonly { path: PropertyKey[]; message: string }[]

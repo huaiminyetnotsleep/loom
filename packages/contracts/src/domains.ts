@@ -9,6 +9,9 @@ export {
 
 /** 前后端共享的域名契约；服务端使用这些 schema 重新校验输入。 */
 
+/** 域名的最大字符数（规范化前，与站点名称等常见域名上限一致）。 */
+export const DOMAIN_NAME_MAX_LENGTH = 253
+
 /** 规范化后的 ASCII 域名格式：至少两段，每段不能以连字符开头或结尾。 */
 export const DOMAIN_NAME_PATTERN =
   /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/
@@ -18,7 +21,7 @@ const nameSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .pipe(z.string().min(1).max(253).regex(DOMAIN_NAME_PATTERN, '域名格式无效'))
+  .pipe(z.string().min(1).max(DOMAIN_NAME_MAX_LENGTH).regex(DOMAIN_NAME_PATTERN, '域名格式无效'))
 
 /** 接受真实存在的 YYYY-MM-DD 日期；错误文案带上字段名，便于定位问题字段。 */
 const isoDateSchema = (label: string) =>
@@ -163,4 +166,42 @@ export function deriveDomainStatus(expiresOn: string, today: string): DomainStat
 /** 将数据库记录转换为带状态的响应对象；默认使用当前 UTC 日期。 */
 export function toDomainDto(record: DomainRecord, today: string = todayUtc()): DomainDto {
   return { ...record, status: deriveDomainStatus(record.expires_on, today) }
+}
+
+/**
+ * 批量删除单条目标：id 加发起删除时的名称快照（勾选记录保存的就是这两项）。
+ * 快照按与创建/编辑相同的规则规范化（去空格、小写、域名格式），库里存的名称
+ * 本就经过同一规范化，因此正常勾选不会被误判冲突。服务端在删除语句内逐一核对
+ * 快照，任何一条记录已不存在或名称已变化时整批不删并返回 409，避免把陈旧勾选
+ * 删到已经换主的记录上。
+ */
+export const domainBatchDeleteItemSchema = z.object({
+  id: z.number().int('域名 id 必须是整数').positive('域名 id 必须是正整数'),
+  name: nameSchema,
+})
+
+/** 批量删除的目标条目。 */
+export type DomainBatchDeleteItem = z.infer<typeof domainBatchDeleteItemSchema>
+
+/**
+ * 批量删除请求的条目上限（与站点批量删除的 SITE_BATCH_DELETE_MAX_ITEMS 一致，
+ * 同为 1,000）。前端勾选超过上限时服务端直接拒绝，不静默截断、也不分批发送——
+ * 单次请求保证整批原子。
+ */
+export const DOMAIN_BATCH_DELETE_MAX_ITEMS = 1000
+
+/** 批量删除请求体：`domainIds` 携带每条目标的 id 与名称快照，不允许重复条目。 */
+export const domainBatchDeleteSchema = z.object({
+  domainIds: z
+    .array(domainBatchDeleteItemSchema)
+    .min(1, '删除列表不能为空')
+    .max(DOMAIN_BATCH_DELETE_MAX_ITEMS, `一次最多删除 ${DOMAIN_BATCH_DELETE_MAX_ITEMS} 条`),
+})
+
+/** 校验后的批量删除输入。 */
+export type DomainBatchDeleteInput = z.infer<typeof domainBatchDeleteSchema>
+
+/** 批量删除响应：实际删除的条数（整批原子，要么全部成功要么整批不删）。 */
+export interface DomainBatchDeleteResultDto {
+  deletedCount: number
 }

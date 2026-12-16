@@ -7,7 +7,7 @@ import {
   removeSelected,
   resolveSelection,
   reconcileSelection,
-  updateSelected,
+  updateSelectedAfterEdit,
   toggleDomain,
   togglePage,
 } from '../domain-selection'
@@ -33,6 +33,32 @@ describe('resolveSelection', () => {
     const selection = toggleDomain(createSelection(conditions), row(1), conditions)
     expect(resolveSelection(selection, conditions)).toHaveLength(1)
     expect(resolveSelection(selection, { ...conditions, status: 'expired' })).toEqual([])
+  })
+
+  it('stays empty in the debounce gap: a pending search input is already a condition change', () => {
+    // 与站点页一致：勾选建立在已提交的搜索词之上，开始输入新词（尚未防抖提交）
+    // 时列表还是旧结果，旧勾选必须立刻失效。
+    const selection = togglePage(createSelection({ ...conditions, q: 'git' }), pageOne, true, {
+      ...conditions,
+      q: 'git',
+    })
+    expect(resolveSelection(selection, { ...conditions, q: 'gith' })).toEqual([])
+    expect(reconcileSelection(selection, { ...conditions, q: 'gith' }).items).toEqual([])
+  })
+
+  it('ignores row toggles and select-all in the debounce gap so the selection stays empty', () => {
+    // 已提交 q='git' 的整页勾选；用户开始输入 'gith' 的 300ms 间隙里列表仍是旧
+    // 结果。行勾选与表头全选被忽略，不让新勾选绑定到尚未提交的搜索词上——否则
+    // 防抖提交后条件吻合，这份勾选会存活，被勾的行却可能已不在新结果里。
+    const committed = { ...conditions, q: 'git' }
+    let selection = togglePage(createSelection(committed), pageOne, true, committed)
+    const pending = { ...conditions, q: 'gith' }
+    expect(resolveSelection(selection, pending)).toEqual([])
+    selection = toggleDomain(selection, row(1), pending, { allowNew: false })
+    selection = togglePage(selection, pageOne, true, pending, { allowNew: false })
+    // 防抖提交后条件与待提交词一致，仍保持为空。
+    expect(reconcileSelection(selection, pending).items).toEqual([])
+    expect(resolveSelection(selection, pending)).toEqual([])
   })
 })
 
@@ -70,16 +96,66 @@ describe('reconcileSelection', () => {
   })
 })
 
-describe('updateSelected', () => {
+describe('updateSelectedAfterEdit', () => {
   it('updates only the selected record and leaves other selections intact', () => {
     const selection = togglePage(createSelection(conditions), pageOne, true, conditions)
-    const updated = updateSelected(selection, { ...row(2), name: 'renamed.example' }, conditions)
+    const updated = updateSelectedAfterEdit(
+      selection,
+      { ...row(2), name: 'renamed.example' },
+      conditions,
+    )
     expect(updated.items).toEqual([
       { id: 1, name: 'domain-1.com' },
       { id: 2, name: 'renamed.example' },
       { id: 3, name: 'domain-3.com' },
     ])
-    expect(updateSelected(updated, row(99), conditions).items).toEqual(updated.items)
+    // 未勾选的记录编辑后原状态原样保留。
+    expect(updateSelectedAfterEdit(updated, row(99), conditions)).toBe(updated)
+  })
+
+  it('updates the snapshot and keeps the row when the status and tag filters still match', () => {
+    // 状态与标签都还在筛选范围内：只刷新名称快照，不移出勾选。
+    const filtering = { ...conditions, status: 'expiring_soon' as const, tag: 'hosting' }
+    const selection = toggleDomain(
+      createSelection(filtering),
+      { ...row(1), tags: ['hosting', 'blog'], status: 'expiring_soon' },
+      filtering,
+    )
+    const edited = updateSelectedAfterEdit(
+      selection,
+      { ...row(1), name: 'renamed.example', tags: ['hosting'], status: 'expiring_soon' },
+      filtering,
+    )
+    expect(edited.items).toEqual([{ id: 1, name: 'renamed.example' }])
+  })
+
+  it('drops the row when the status filter now hides it after the edit', () => {
+    // 编辑把到期日改成已过期：状态筛选为 active 时该行会从列表消失，不能留在勾选里。
+    const filtering = { ...conditions, status: 'active' as const }
+    const selection = toggleDomain(createSelection(filtering), row(1), filtering)
+    const edited = updateSelectedAfterEdit(selection, { ...row(1), status: 'expired' }, filtering)
+    expect(edited.items).toEqual([])
+  })
+
+  it('drops the row when the tag filter no longer matches after the edit', () => {
+    // 编辑移除了被筛选的标签：该行会从列表消失，不能留在勾选里。
+    const filtering = { ...conditions, tag: 'hosting' }
+    const selection = toggleDomain(
+      createSelection(filtering),
+      { ...row(1), tags: ['hosting'] },
+      filtering,
+    )
+    const edited = updateSelectedAfterEdit(selection, { ...row(1), tags: ['blog'] }, filtering)
+    expect(edited.items).toEqual([])
+  })
+
+  it('drops the row conservatively while a search filter is active', () => {
+    // 域名搜索同时匹配名称与备注，前端无法逐字复刻服务端 LIKE 口径；
+    // 有搜索词时编辑一律移出勾选，宁可多勾一次也不留下可能已不可见的记录。
+    const searched = { ...conditions, q: 'alpha' }
+    const selection = toggleDomain(createSelection(searched), row(1), searched)
+    const edited = updateSelectedAfterEdit(selection, row(1), searched)
+    expect(edited.items).toEqual([])
   })
 })
 
