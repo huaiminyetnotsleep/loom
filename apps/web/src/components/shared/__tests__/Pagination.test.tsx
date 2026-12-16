@@ -145,3 +145,56 @@ describe('Pagination page size select', () => {
     expect(markup).toContain('hidden items-center lg:flex')
   })
 })
+
+describe('Pagination center space reservation', () => {
+  it('keeps the default full desktop layout without the prop', () => {
+    const markup = renderToStaticMarkup(
+      <Pagination
+        label="账号列表分页"
+        page={1}
+        pageSize={50}
+        total={60}
+        onPageChange={vi.fn()}
+        pageSizeOptions={[20, 50, 100]}
+        onPageSizeChange={vi.fn()}
+      />,
+    )
+
+    expect(markup).not.toContain('min-[90rem]')
+    expect(markup).not.toContain('lg:w-32')
+    expect(markup).not.toContain('lg:w-7')
+  })
+
+  it('narrows both pagination ends below 90rem and restores the full controls at 90rem', () => {
+    const markup = renderToStaticMarkup(
+      <Pagination
+        label="域名列表分页"
+        page={1}
+        pageSize={50}
+        total={120}
+        onPageChange={vi.fn()}
+        pageSizeOptions={[20, 50, 100]}
+        onPageSizeChange={vi.fn()}
+        reserveCenterSpace
+      />,
+    )
+
+    // 紧凑摘要与完整摘要都保留，由断点切换显示；不改写文案。
+    expect(markup).toContain('第 1 / 3 页 · 共 120 条')
+    expect(markup).toContain('第 1 / 3 页，第 1–50 条，共 120 条')
+    expect(markup).toContain('sm:hidden lg:inline min-[90rem]:hidden')
+    expect(markup).toContain('hidden sm:inline lg:hidden min-[90rem]:inline')
+    // 右侧控件在较窄桌面用更窄的条数与图标翻页，90rem 起恢复原宽度与文字翻页。
+    expect(markup).toContain(
+      'flex shrink-0 items-center gap-1.5 sm:gap-2 lg:gap-1.5 min-[90rem]:gap-2',
+    )
+    expect(markup).toContain('h-7 w-36 lg:w-32 min-[90rem]:w-36')
+    expect(markup).toContain(
+      'size-9 touch-manipulation p-0 sm:h-7 sm:w-auto sm:px-2.5 lg:w-7 lg:px-0 min-[90rem]:w-auto min-[90rem]:px-2.5',
+    )
+    // 图标翻页仍保留读屏名称与每页条数下拉。
+    expect(markup).toContain('aria-label="上一页"')
+    expect(markup).toContain('aria-label="下一页"')
+    expect(markup).toContain('aria-label="每页条数"')
+  })
+})

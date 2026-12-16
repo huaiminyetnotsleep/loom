@@ -28,12 +28,25 @@ describe('SiteBatchBar', () => {
     expect(markup).toContain('aria-label="批量操作"')
   })
 
+  it('stays out of the layout flow and is hidden below lg', () => {
+    const markup = renderBar(1)
+
+    expect(markup).toContain('fixed bottom-6 left-0 right-0 z-30')
+    expect(markup).toContain(
+      'hidden justify-center transition-[left] duration-200 lg:left-(--sidebar-width) lg:flex',
+    )
+    expect(markup).not.toContain('right-17')
+  })
+
   it('blocks deletion with an explicit hint when the selection exceeds the batch limit', () => {
-    // 超上限必须明确提示，禁止静默截断；删除入口用 aria-disabled + 拦截，
-    // 不用 disabled 把焦点甩到 body。
+    // 超上限必须明确提示，禁止静默截断；较窄桌面用紧凑文案，90rem 起恢复完整文案；
+    // 删除入口用 aria-disabled + 拦截，不用 disabled 把焦点甩到 body。
     const markup = renderBar(SITE_BATCH_DELETE_MAX_ITEMS + 1)
 
+    expect(markup).toContain(`最多 ${SITE_BATCH_DELETE_MAX_ITEMS} 条`)
     expect(markup).toContain(`单次最多删除 ${SITE_BATCH_DELETE_MAX_ITEMS} 条`)
+    expect(markup).toContain('min-[90rem]:hidden')
+    expect(markup).toContain('hidden min-[90rem]:inline')
     expect(markup).toContain('aria-disabled="true"')
     expect(markup).not.toContain('disabled=""')
     expect(markup).toContain('opacity-50')

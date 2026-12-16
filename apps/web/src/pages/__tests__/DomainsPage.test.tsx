@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { TABLE_FILL_PAGE_CLASS } from '@/components/shared/list-layout'
+import { TABLE_FILL_PAGE_CLASS, TABLE_FILL_SLOT_CLASS } from '@/components/shared/list-layout'
 import DomainsPage from '../DomainsPage'
 
 const mocks = vi.hoisted(() => ({
@@ -133,9 +133,12 @@ describe('DomainsPage fill layout', () => {
   it('applies the fill layout to the root while data is ready', () => {
     const markup = renderToStaticMarkup(<DomainsPage />)
     expect(markup).toContain(TABLE_FILL_PAGE_CLASS)
-    // 分页栏在填满布局里固定为不收缩（类名加在分页 nav 本身，不是其内部早有的 shrink-0）。
+    // 分页栏在填满布局里固定为不收缩（类名加在分页 nav 本身，不是其内部早有的 shrink-0），
+    // 并启用两端可收窄的中间留空模式，与底部悬浮操作栏共享同一条横向空间。
     const pagination = markup.match(/<nav[^>]*域名列表分页[^>]*>/)?.[0]
     expect(pagination).toContain('shrink-0')
+    expect(markup).toContain('min-[90rem]:w-36')
+    expect(markup).toContain('min-[90rem]:gap-2')
   })
 
   it('mirrors the content structure with skeletons while loading under the fill layout', () => {
@@ -145,7 +148,7 @@ describe('DomainsPage fill layout', () => {
     expect(markup).toContain(TABLE_FILL_PAGE_CLASS)
     expect(markup).toContain('data-slot="skeleton"')
     // 结构与真实内容对应：填满槽位里是表格骨架框架，其后是分页占位。
-    const slotAt = markup.indexOf('lg:flex lg:flex-1 lg:min-h-40')
+    const slotAt = markup.indexOf(TABLE_FILL_SLOT_CLASS)
     const frameAt = markup.indexOf('lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-hidden')
     const pagerAt = markup.indexOf('aria-hidden="true"')
     expect(slotAt).toBeGreaterThan(-1)
@@ -170,14 +173,14 @@ describe('DomainsPage batch bar placement', () => {
     mocks.query.isPending = false
   })
 
-  it('renders the batch bar after the content container and reserves bottom space', () => {
+  it('renders the batch bar after the content container without reserving bottom space', () => {
     const markup = renderToStaticMarkup(<DomainsPage />)
     const barIndex = markup.indexOf('BATCH_BAR')
     expect(barIndex).toBeGreaterThan(-1)
     // 操作栏在动画容器之外（transform 会让 fixed 失效）：晚于容器内的表格标记出现。
     expect(barIndex).toBeGreaterThan(markup.indexOf('<table'))
-    // 悬浮在底部：有勾选时给页面底部留白，避免遮挡分页和最后几行。
-    expect(markup).toContain('lg:pb-24')
+    // 悬浮覆盖层不占文档流：勾选不改变页面高度或底部留白，表格与分页位置不动。
+    expect(markup).not.toContain('pb-24')
   })
 
   it('does not render the bar or reserve bottom space without any selection', () => {

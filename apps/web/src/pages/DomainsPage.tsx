@@ -184,14 +184,7 @@ export default function DomainsPage() {
   }
 
   return (
-    <div
-      className={cn(
-        'w-full',
-        fill && TABLE_FILL_PAGE_CLASS,
-        // 操作栏悬浮在底部，有勾选时给页面底部留出空间，避免遮挡分页和最后几行。
-        selectedItems.length > 0 && 'lg:pb-24',
-      )}
-    >
+    <div className={cn('w-full', fill && TABLE_FILL_PAGE_CLASS)}>
       <DomainToolbar
         searchInput={searchInput}
         onSearchChange={setSearchInput}
@@ -255,6 +248,7 @@ export default function DomainsPage() {
               pageSizeOptions={DOMAINS_PAGE_SIZE_OPTIONS}
               onPageSizeChange={setPageSize}
               className="shrink-0"
+              reserveCenterSpace
             />
           )}
         </div>

@@ -500,12 +500,7 @@ export default function SitesPage() {
 
   return (
     <div
-      className={cn(
-        'w-full',
-        fill && TABLE_FILL_PAGE_CLASS,
-        // 操作栏悬浮在底部，有勾选时给页面底部留出空间，避免遮挡分页和最后几行。
-        selectedItems.length > 0 && 'lg:pb-24',
-      )}
+      className={cn('w-full', fill && TABLE_FILL_PAGE_CLASS)}
       onFocusCapture={(event) => {
         if (event.target instanceof Element) {
           lastFocusedRef.current = event.target
@@ -604,6 +599,7 @@ export default function SitesPage() {
               pageSizeOptions={SITES_PAGE_SIZE_OPTIONS}
               onPageSizeChange={setPageSize}
               className="shrink-0"
+              reserveCenterSpace
             />
           )}
         </div>

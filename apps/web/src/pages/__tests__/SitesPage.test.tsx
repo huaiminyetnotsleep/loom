@@ -63,6 +63,9 @@ interface PageMocks {
     isError: boolean
     refetch: ReturnType<typeof vi.fn>
   }
+  // 「有勾选」种子：开启后首次新建勾选状态时预置一条已选记录。
+  seedSelection: { enabled: boolean }
+  seedItem: { id: number; name: string; url: string }
 }
 
 const mocks: PageMocks = vi.hoisted(() => ({
@@ -105,6 +108,8 @@ const mocks: PageMocks = vi.hoisted(() => ({
     isError: false,
     refetch: vi.fn(),
   },
+  seedSelection: { enabled: false },
+  seedItem: { id: 1, name: 'seed-site.example', url: 'https://seed.example' },
 }))
 
 vi.mock('@/components/sites/use-site-list', () => ({
@@ -138,6 +143,21 @@ vi.mock('@/components/sites/use-site-all', () => ({
 vi.mock('@/components/sites/use-site-favorites', () => ({
   useSiteFavorites: () => mocks.favorites,
 }))
+// 种子开启时让 createSelection 预置一条已选记录，其余选择逻辑保持真实实现。
+vi.mock('@/components/sites/site-selection', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/sites/site-selection')>()
+  return {
+    ...actual,
+    createSelection: (
+      conditions: Parameters<typeof actual.createSelection>[0],
+      items: Parameters<typeof actual.createSelection>[1] = [],
+    ) =>
+      actual.createSelection(
+        conditions,
+        items.length > 0 || !mocks.seedSelection.enabled ? items : [mocks.seedItem],
+      ),
+  }
+})
 vi.mock('@/components/sites/SiteToolbar', () => ({
   SiteToolbar: (props: SiteToolbarProps) => {
     mocks.toolbar = props
@@ -298,6 +318,7 @@ beforeEach(() => {
   mocks.favorites.data = undefined
   mocks.favorites.isError = false
   mocks.favorites.refetch.mockClear()
+  mocks.seedSelection.enabled = false
   for (const fn of Object.values(mocks.list)) fn.mockClear()
   stubStorage()
 })
@@ -589,13 +610,13 @@ describe('SitesPage table view', () => {
     expect(mocks.card.refetch).not.toHaveBeenCalled()
   })
 
-  it('fills the viewport in the table view and keeps card view and errors on the plain layout', () => {
-    // 表格视图（有数据）：根元素带填满布局类。
+  it('limits the table height in the table view and keeps card view and errors on the plain layout', () => {
+    // 表格视图（有数据）：根元素带限高内滚的自适应布局类。
     mocks.desktopLayout = true
     stubStorage({ initial: { 'loom-sites-view': 'table' } })
     expect(renderPage()).toContain(TABLE_FILL_PAGE_CLASS)
 
-    // 表格视图（加载中）：同样启用，表格骨架放进填满槽位，其后是分页占位。
+    // 表格视图（加载中）：同样启用，表格骨架放进表格槽位，其后是分页占位。
     mocks.query.data = undefined
     mocks.query.isPending = true
     const loading = renderPage()
@@ -613,11 +634,62 @@ describe('SitesPage table view', () => {
     mocks.query.isError = true
     expect(renderPage()).not.toContain(TABLE_FILL_PAGE_CLASS)
 
-    // 桌面卡片视图：保持整页滚动，不启用填满布局。
+    // 桌面卡片视图：保持整页滚动，不启用限高布局。
     mocks.query.isError = false
     mocks.query.data = oldData
     mocks.desktopLayout = false
     expect(renderPage()).not.toContain(TABLE_FILL_PAGE_CLASS)
+  })
+
+  it('gives the table pagination the center reservation only in the table view', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    const markup = renderPage()
+
+    expect(markup).toContain('min-[90rem]:w-36')
+    expect(markup).toContain(
+      'flex shrink-0 items-center gap-1.5 sm:gap-2 lg:gap-1.5 min-[90rem]:gap-2',
+    )
+  })
+})
+
+describe('SitesPage batch bar placement', () => {
+  beforeEach(() => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.query.data = oldData
+    mocks.query.isError = false
+    mocks.query.isPending = false
+  })
+
+  it('renders the batch bar after the table without reserving bottom space', () => {
+    mocks.seedSelection.enabled = true
+    const markup = renderPage()
+    const barIndex = markup.indexOf('aria-label="批量操作"')
+    expect(barIndex).toBeGreaterThan(-1)
+    // 操作栏在动画容器之外（transform 会让 fixed 失效）：晚于容器内的表格标记出现。
+    expect(barIndex).toBeGreaterThan(markup.indexOf('<table'))
+    // 悬浮覆盖层不占文档流：勾选不改变页面高度或底部留白，表格与分页位置不动。
+    expect(markup).not.toContain('pb-24')
+  })
+
+  it('keeps the page root and pagination unchanged when sites are selected', () => {
+    mocks.seedSelection.enabled = false
+    const plain = renderPage()
+    mocks.seedSelection.enabled = true
+    const selected = renderPage()
+
+    expect(selected.match(/^<div[^>]*>/)?.[0]).toBe(plain.match(/^<div[^>]*>/)?.[0])
+    const paginationTag = (markup: string) => markup.match(/<nav[^>]*站点列表分页[^>]*>/)?.[0]
+    expect(paginationTag(selected)).toBe(paginationTag(plain))
+    expect(paginationTag(selected)).toContain('shrink-0')
+    expect(selected).not.toContain('pb-24')
+  })
+
+  it('does not render the bar or reserve bottom space without any selection', () => {
+    const markup = renderPage()
+    expect(markup).not.toContain('aria-label="批量操作"')
+    expect(markup).not.toContain('pb-24')
   })
 })
 

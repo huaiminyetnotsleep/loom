@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AccountRow } from '@/api'
-import { TABLE_FILL_PAGE_CLASS } from '@/components/shared/list-layout'
+import { TABLE_FILL_PAGE_CLASS, TABLE_FILL_SLOT_CLASS } from '@/components/shared/list-layout'
 import AccountsPage from '../AccountsPage'
 import { makeAccount } from '@/components/accounts/__tests__/account-fixture'
 
@@ -147,7 +147,7 @@ describe('AccountsPage fill layout', () => {
     expect(loading).toContain(TABLE_FILL_PAGE_CLASS)
     expect(loading).toContain('data-slot="skeleton"')
     // 结构与真实内容对应：填满槽位里是表格骨架框架，其后是分页占位；不再是空白占位块。
-    const slotAt = loading.indexOf('lg:flex lg:flex-1 lg:min-h-40')
+    const slotAt = loading.indexOf(TABLE_FILL_SLOT_CLASS)
     const frameAt = loading.indexOf('lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-hidden')
     const pagerAt = loading.indexOf('aria-hidden="true"')
     expect(slotAt).toBeGreaterThan(-1)
@@ -184,8 +184,8 @@ describe('AccountsPage responsive wiring', () => {
 
     expect(markup).toContain('lg:hidden')
     // 填满布局下表格层在 lg 及以上是 flex（tailwind-merge 以 lg:flex 收敛 lg:block），
-    // narrow 屏仍由 hidden 隐藏整层。
-    expect(markup).toContain('hidden lg:flex lg:flex-1 lg:min-h-40')
+    // narrow 屏仍由 hidden 隐藏整层；槽位只收缩不放大。
+    expect(markup).toContain(`hidden ${TABLE_FILL_SLOT_CLASS}`)
     // 两套视图都挂载，但隐藏的一方只是 display:none，不会抢焦点。
     expect(markup.match(/data-account-row="1"/g)).toHaveLength(2)
     expect(markup.match(/aria-label="编辑 GitHub 工作号"/g)).toHaveLength(2)

@@ -1,5 +1,5 @@
 /**
- * 列表页表格视图「填满视口、内部分页」的共享类名与判定。
+ * 列表页表格视图「限高内滚、内容收边」的共享类名与判定。
  *
  * 类名都带 `lg:` 前缀，只在桌面表格视图生效；高度由 AppLayout 根元素上定义的
  * `--loom-header-height`（header 内容高 3.5rem，含 1px 底边线的流高度派生为
@@ -17,15 +17,20 @@
 export const TABLE_FILL_PAGE_CLASS =
   'lg:flex lg:flex-col lg:h-[calc(100dvh_-_var(--loom-header-flow)_-_var(--loom-content-padding)_*_2)]'
 
-/** 内容容器（工具栏下、分页栏所在的动画容器）用：占满页面剩余高度并允许收缩。 */
-export const TABLE_FILL_BODY_CLASS = 'lg:flex lg:flex-1 lg:flex-col lg:min-h-0'
-
 /**
- * 放表格的那一层用：成为一行 flex 容器，表格框架被拉伸到同样高度并在内部滚动。
- * `min-h-40` 是最小高度兜底：窗口特别矮时表格区域不再继续压缩，
+ * 内容容器（工具栏下、分页栏所在的动画容器）用：占满页面剩余高度并允许收缩。
+ * `min-h-40` 是最小高度兜底：窗口特别矮时内容区不再继续压缩，
  * 页面退回到可以整体滚动，而不是表格被压没。
  */
-export const TABLE_FILL_SLOT_CLASS = 'lg:flex lg:flex-1 lg:min-h-40'
+export const TABLE_FILL_BODY_CLASS = 'lg:flex lg:flex-1 lg:flex-col lg:min-h-40'
+
+/**
+ * 放表格的那一层用：横向 flex 让表格框架撑满宽度，自身不放大（flex-grow: 0）
+ * 而按内容取自然高度——短表在最后一行收边，分页紧跟表格；内容超过内容容器的
+ * 可用高度时再靠 flex-shrink 收缩（`min-h-0` 允许收缩），把高度交给表格框架
+ * 内部滚动。不能加 `lg:flex-1`，否则一行数据也会把表格槽位和边框撑满视口。
+ */
+export const TABLE_FILL_SLOT_CLASS = 'lg:flex lg:min-h-0'
 
 /**
  * 表头单元格用：吸顶、不透明背景、底边线画在单元格的 `::after` 伪元素上——

@@ -54,10 +54,14 @@ describe('fill class names', () => {
 
   it('keeps the body, slot and sticky head contract', () => {
     expect(TABLE_FILL_BODY_CLASS).toContain('lg:flex-1')
-    expect(TABLE_FILL_BODY_CLASS).toContain('lg:min-h-0')
-    expect(TABLE_FILL_SLOT_CLASS).toContain('lg:flex-1')
-    // 窗口特别矮时的最小高度兜底。
-    expect(TABLE_FILL_SLOT_CLASS).toContain('lg:min-h-40')
+    expect(TABLE_FILL_BODY_CLASS).toContain('lg:min-h-40')
+    // 内容容器不再用 min-h-0，窗口特别矮时由 min-h-40 兜底让页面整体滚动。
+    expect(TABLE_FILL_BODY_CLASS).not.toContain('lg:min-h-0')
+    // 表格槽位不放大（短表按内容收边、分页紧跟表格），但允许收缩并在内部滚动。
+    expect(TABLE_FILL_SLOT_CLASS).toContain('lg:flex')
+    expect(TABLE_FILL_SLOT_CLASS).toContain('lg:min-h-0')
+    expect(TABLE_FILL_SLOT_CLASS).not.toContain('lg:flex-1')
+    expect(TABLE_FILL_SLOT_CLASS).not.toContain('lg:min-h-40')
     // 吸顶、不透明背景不变；底线画在单元格的 ::after 伪元素上——折叠边框模式
     // 把单元格边框画在表格网格线上，不会跟着吸顶的单元格走，所以不能再带 border-b。
     expect(TABLE_STICKY_HEAD_CLASS).toContain('sticky top-0')
