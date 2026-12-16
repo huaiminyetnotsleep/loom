@@ -137,7 +137,7 @@ for (const [name, createFixture] of [
       expect(list.total).toBe(1)
       expect(list.sites).toEqual([createdBody])
       expect(list.page).toBe(1)
-      expect(list.pageSize).toBe(50)
+      expect(list.pageSize).toBe(20)
 
       // 停用后再启用，接口返回布尔值。
       const deactivated = await patchSite(app, cookie, createdBody.id, { is_active: false })
@@ -487,7 +487,7 @@ for (const [name, createFixture] of [
     })
 
     it(
-      'paginates with name order, defaults to 50 per page and rejects invalid params',
+      'paginates with name order, defaults to 20 per page and rejects invalid params',
       async () => {
         const setup = await setupApp(createFixture)
         fixture = setup.fixture
@@ -501,26 +501,30 @@ for (const [name, createFixture] of [
         const ordered = await listSites(app, cookie)
         expect(ordered.sites.map((site) => site.name)).toEqual(['Alpha', 'beta', 'CHARLIE'])
 
-        // 默认每页 50 条：写入 51 条后默认列表只返回前 50 条，total 保持 51。
+        // 追加 51 条后共 54 条，默认每页 20 条。
         // 造数经 seedSite 直写，分页与非法参数校验仍走真实接口。
         const repo = sites(fixture.db)
         for (let i = 1; i <= 51; i += 1)
           await seedSite(repo, `page-${String(i).padStart(3, '0')}`, `https://p${i}.example`)
         const firstPage = await listSites(app, cookie)
-        expect(firstPage).toMatchObject({ total: 54, page: 1, pageSize: 50 })
-        expect(firstPage.sites).toHaveLength(50)
-        // 排序稳定：名称升序，Alpha < CHARLIE < beta < page-001 …
+        expect(firstPage).toMatchObject({ total: 54, page: 1, pageSize: 20 })
+        expect(firstPage.sites).toHaveLength(20)
+        // 排序稳定：名称升序，Alpha < beta < CHARLIE < page-001 …
         expect(firstPage.sites[0].name).toBe('Alpha')
         expect(firstPage.sites[2].name).toBe('CHARLIE')
         expect(firstPage.sites[3].name).toBe('page-001')
-        expect(firstPage.sites[49].name).toBe('page-047')
+        expect(firstPage.sites[19].name).toBe('page-017')
 
         const secondPage = await listSites(app, cookie, { page: 2 })
-        expect(secondPage.sites).toHaveLength(4)
-        expect(secondPage.sites[0].name).toBe('page-048')
+        expect(secondPage.sites).toHaveLength(20)
+        expect(secondPage.sites[0].name).toBe('page-018')
+
+        const lastPage = await listSites(app, cookie, { page: 3 })
+        expect(lastPage.sites).toHaveLength(14)
+        expect(lastPage.sites[0].name).toBe('page-038')
 
         // 超出最后一页返回空数组，total 不变。
-        const beyond = await listSites(app, cookie, { page: 3 })
+        const beyond = await listSites(app, cookie, { page: 4 })
         expect(beyond).toMatchObject({ sites: [], total: 54 })
 
         // pageSize=101、page=0、active=yes 与超长分类筛选都返回 400。

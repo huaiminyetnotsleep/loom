@@ -108,7 +108,7 @@ describe('toSiteListParams', () => {
       category: undefined,
       active: undefined,
       page: 1,
-      pageSize: 50,
+      pageSize: 20,
     })
   })
 

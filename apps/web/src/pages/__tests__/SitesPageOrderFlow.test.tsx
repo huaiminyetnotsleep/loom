@@ -79,7 +79,7 @@ vi.mock('@/components/sites/use-site-view', () => ({
 // 列表查询用替身：保存流程只依赖常用站点键，不触达站点列表。
 vi.mock('@/components/sites/use-site-list', () => ({
   useSiteList: () => ({
-    state: { category: null, active: 'all', q: '', page: 1, pageSize: 50 },
+    state: { category: null, active: 'all', q: '', page: 1, pageSize: 20 },
     searchInput: '',
     setSearchInput: vi.fn(),
     setCategory: vi.fn(),

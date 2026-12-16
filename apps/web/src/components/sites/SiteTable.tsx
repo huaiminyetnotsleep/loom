@@ -14,11 +14,22 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
+import { TABLE_STICKY_HEAD_CLASS } from '@/components/shared/list-layout'
 import { pageSelectionState } from './site-selection'
 import { SiteActiveSwitch } from './SiteActiveSwitch'
 import { SiteEmptyState } from './SiteEmptyState'
 import { SiteFavoriteStar } from './SiteFavoriteStar'
 import { SiteIcon } from './SiteIcon'
+
+/** 表格骨架屏的列占位宽度，与真实表格的列一一对应（顺序与宽度大致相当）。 */
+export const SITE_TABLE_SKELETON_COLUMNS = [
+  'w-10', // 勾选
+  'flex-1', // 站点
+  'w-36', // 分类
+  'w-[30%]', // 备注
+  'w-16', // 状态
+  'w-24', // 操作
+] as const
 
 export interface SiteTableProps {
   sites: SiteRow[]
@@ -71,13 +82,15 @@ export function SiteTable({
 }: SiteTableProps) {
   // 表头勾选框的三种状态：全选、半选、未选；当前页没有数据时不渲染勾选框。
   const selectionState = pageSelectionState(selectedIds, sites)
+
+  // 外框负责滚动，解除 Table 内层的滚动限制，让表头相对外框吸顶。
   return (
-    <div className="overflow-hidden rounded-lg border">
+    <div className="overflow-hidden rounded-lg border lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-auto [&_[data-slot=table-container]]:overflow-visible">
       <TooltipProvider delayDuration={150}>
         <Table>
-          <TableHeader>
+          <TableHeader className="[&_tr]:border-b-0">
             <TableRow>
-              <TableHead className="w-10">
+              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'w-10')}>
                 {sites.length > 0 && (
                   <Checkbox
                     ref={headerCheckboxRef}
@@ -93,11 +106,15 @@ export function SiteTable({
                   />
                 )}
               </TableHead>
-              <TableHead>站点</TableHead>
-              <TableHead className="min-w-36">分类</TableHead>
-              <TableHead className="w-[30%]">备注</TableHead>
-              <TableHead className="whitespace-nowrap">状态</TableHead>
-              <TableHead className="text-right whitespace-nowrap">操作</TableHead>
+              <TableHead className={TABLE_STICKY_HEAD_CLASS}>站点</TableHead>
+              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-36')}>分类</TableHead>
+              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'w-[30%]')}>备注</TableHead>
+              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
+                状态
+              </TableHead>
+              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'text-right whitespace-nowrap')}>
+                操作
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

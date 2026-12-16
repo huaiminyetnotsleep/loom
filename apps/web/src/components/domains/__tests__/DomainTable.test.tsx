@@ -226,4 +226,36 @@ describe('DomainTable', () => {
     expect(markup).not.toContain('全选本页')
     expect(markup).toContain('colSpan="7"')
   })
+
+  it('marks every header cell sticky for the scrollable table view', () => {
+    const markup = renderToStaticMarkup(
+      <DomainTable
+        domains={[domain]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+
+    // 吸顶类：位置固定、不透明背景；底线由单元格的 ::after 伪元素画出——折叠
+    // 边框模式把单元格边框画在表格网格线上，不跟着吸顶走，单元格不带 border-b。
+    // `<th` 后必须跟空白或 `>`，避免把 `<thead>` 也算进表头单元格。
+    const heads = markup.match(/<th[\s>][^>]*>/g) ?? []
+    expect(heads).toHaveLength(7)
+    for (const head of heads) {
+      expect(head).toContain('sticky top-0 z-10 bg-background')
+      expect(head).toContain(
+        'after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border',
+      )
+      expect(head).not.toContain('border-b')
+    }
+    // 表头行不再画折叠边框（那条线会跟着表头滚走），只剩伪元素一条线，不会双线。
+    // renderToStaticMarkup 会把属性值里的 `&` 转义成 `&amp;`。
+    const theadClass = markup.match(/<thead[^>]*class="([^"]*)"/)?.[1] ?? ''
+    expect(theadClass).toContain('[&amp;_tr]:border-b-0')
+    expect(theadClass.replace('[&amp;_tr]:border-b-0', '')).not.toContain('border-b')
+  })
 })

@@ -6,7 +6,7 @@ import { DomainBatchDeleteDialog } from '@/components/domains/DomainBatchDeleteD
 import { DomainCardList } from '@/components/domains/DomainCardList'
 import { DomainDeleteDialog } from '@/components/domains/DomainDeleteDialog'
 import { DomainFormDialog } from '@/components/domains/DomainFormDialog'
-import { DomainTable } from '@/components/domains/DomainTable'
+import { DomainTable, DOMAIN_TABLE_SKELETON_COLUMNS } from '@/components/domains/DomainTable'
 import { DomainToolbar } from '@/components/domains/DomainToolbar'
 import {
   DOMAINS_DEFAULT_PAGE_SIZE,
@@ -26,9 +26,15 @@ import {
 } from '@/components/domains/domain-selection'
 import { useDomainList } from '@/components/domains/use-domain-list'
 import { Pagination } from '@/components/shared/Pagination'
+import { ListFillSkeleton } from '@/components/shared/ListFillSkeleton'
+import {
+  TABLE_FILL_BODY_CLASS,
+  TABLE_FILL_PAGE_CLASS,
+  TABLE_FILL_SLOT_CLASS,
+  tableFillsViewport,
+} from '@/components/shared/list-layout'
 import { listPageLoading, searchDebouncePending } from '@/components/shared/use-list-query'
 import { focusFirstVisible } from '@/lib/focus'
-import { useGlobalLoading } from '@/stores/loading'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -52,7 +58,13 @@ export default function DomainsPage() {
   const filtered = hasActiveFilters(state)
   // 页码超出总页数时先保持加载态，等待回落到最后一页，避免闪出错误的空状态。
   const loading = listPageLoading(query, domains, total)
-  useGlobalLoading(loading)
+  // 桌面表格视图加载中或有数据时启用填满视口的布局（见 list-layout.ts）。
+  const fill = tableFillsViewport({
+    isError: query.isError,
+    loading,
+    total: query.data?.total,
+    tableView: true,
+  })
 
   // 表单为谁打开：null + 关闭 = 没打开；null + 打开 = 新建；某个域名 = 编辑。
   const [formDomain, setFormDomain] = useState<DomainRow | null>(null)
@@ -175,6 +187,7 @@ export default function DomainsPage() {
     <div
       className={cn(
         'w-full',
+        fill && TABLE_FILL_PAGE_CLASS,
         // 操作栏悬浮在底部，有勾选时给页面底部留出空间，避免遮挡分页和最后几行。
         selectedItems.length > 0 && 'lg:pb-24',
       )}
@@ -203,9 +216,10 @@ export default function DomainsPage() {
           </Button>
         </div>
       ) : loading ? (
-        <div className="min-h-64" aria-busy="true" />
+        // 列表加载骨架屏：镜像真实内容的结构（窄屏卡片、桌面表格、分页各就各位）。
+        <ListFillSkeleton columns={DOMAIN_TABLE_SKELETON_COLUMNS} cardList />
       ) : (
-        <div className="animate-in fade-in-0 duration-200">
+        <div className={cn('animate-in fade-in-0 duration-200', fill && TABLE_FILL_BODY_CLASS)}>
           <div className="lg:hidden">
             <DomainCardList
               domains={domains}
@@ -216,7 +230,7 @@ export default function DomainsPage() {
               onClearFilters={clearFilters}
             />
           </div>
-          <div className="hidden lg:block">
+          <div className={cn('hidden lg:block', fill && TABLE_FILL_SLOT_CLASS)}>
             <DomainTable
               domains={domains}
               selectedIds={selectedIds}
@@ -240,6 +254,7 @@ export default function DomainsPage() {
               onPageChange={setPage}
               pageSizeOptions={DOMAINS_PAGE_SIZE_OPTIONS}
               onPageSizeChange={setPageSize}
+              className="shrink-0"
             />
           )}
         </div>

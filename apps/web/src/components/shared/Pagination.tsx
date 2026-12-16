@@ -7,6 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { cn } from '@/lib/utils'
 
 export interface PaginationProps {
   /** `<nav>` 的读屏名称，用于区分不同列表的分页区域。 */
@@ -18,6 +19,8 @@ export interface PaginationProps {
   /** 可选的每页条数；与 `onPageSizeChange` 同时提供时才显示切换下拉。 */
   pageSizeOptions?: readonly number[]
   onPageSizeChange?: (pageSize: number) => void
+  /** 追加到根 `<nav>` 的类名；列表页的自适应布局用它把分页栏固定为不收缩。 */
+  className?: string
 }
 
 /**
@@ -32,6 +35,7 @@ export function Pagination({
   onPageChange,
   pageSizeOptions,
   onPageSizeChange,
+  className,
 }: PaginationProps) {
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
   const currentPage = Math.min(Math.max(1, page), pageCount)
@@ -42,7 +46,7 @@ export function Pagination({
   return (
     <nav
       aria-label={label}
-      className="mt-4 flex flex-nowrap items-center justify-between gap-2 sm:gap-3"
+      className={cn('mt-4 flex flex-nowrap items-center justify-between gap-2 sm:gap-3', className)}
     >
       <p
         className="min-w-0 truncate text-xs text-muted-foreground tabular-nums sm:text-sm"

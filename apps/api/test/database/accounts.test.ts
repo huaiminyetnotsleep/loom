@@ -104,9 +104,9 @@ for (const [name, createFixture] of [
     })
 
     it('creates minimal and duplicate records without inferring email or changing login', async () => {
-      expect(await get()).toEqual({ accounts: [], total: 0, page: 1, pageSize: 50 })
+      expect(await get()).toEqual({ accounts: [], total: 0, page: 1, pageSize: 20 })
       expect(await create({ identifier: '  001Ab  ' })).toEqual(minimal)
-      expect(await get()).toEqual({ accounts: [minimal], total: 1, page: 1, pageSize: 50 })
+      expect(await get()).toEqual({ accounts: [minimal], total: 1, page: 1, pageSize: 20 })
       expect(await create({ identifier: '001Ab' })).toEqual({ ...minimal, id: 2 })
       expect(await create({ identifier: 'User@Example.com' })).toMatchObject({
         identifier: 'User@Example.com',
@@ -209,7 +209,7 @@ for (const [name, createFixture] of [
       })
       now = initial
       const c = await create({ identifier: 'C', notes: 'FooXYZ%_\\', tags: ['mainland'] })
-      expect(await get()).toEqual({ accounts: [b, a, c], total: 3, page: 1, pageSize: 50 })
+      expect(await get()).toEqual({ accounts: [b, a, c], total: 3, page: 1, pageSize: 20 })
       expect(await get(`${base}?pageSize=1&page=2`)).toEqual({
         accounts: [a],
         total: 3,

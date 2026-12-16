@@ -19,6 +19,7 @@ import { DomainEmptyState } from './DomainEmptyState'
 import { StatusBadge } from './StatusBadge'
 import { NotesDialog } from '@/components/shared/NotesDialog'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
+import { TABLE_STICKY_HEAD_CLASS } from '@/components/shared/list-layout'
 import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 
 const COUNTDOWN_DOT_STYLE: Record<DomainRow['status'], string> = {
@@ -26,6 +27,17 @@ const COUNTDOWN_DOT_STYLE: Record<DomainRow['status'], string> = {
   expiring_soon: 'bg-amber-400',
   active: 'bg-emerald-400',
 }
+
+/** 表格骨架屏的列占位宽度，与真实表格的列一一对应（顺序与宽度大致相当）。 */
+export const DOMAIN_TABLE_SKELETON_COLUMNS = [
+  'w-8', // 勾选
+  'flex-1', // 域名
+  'w-20', // 状态
+  'w-44', // 注册日期 - 到期日期
+  'w-32', // 标签
+  'w-[30%]', // 备注
+  'w-24', // 操作
+] as const
 
 export interface DomainTableProps {
   domains: DomainRow[]
@@ -73,12 +85,15 @@ export function DomainTable({
 
   return (
     <>
-      <div className="overflow-hidden rounded-lg border">
+      {/* lg 表格视图由页面套用 list-layout 的填满高度：本容器成为滚动容器（含横向），
+          shadcn Table 自带的 table-container 不再滚动，表头 sticky 相对本容器生效。
+          不套填满布局时（空列表、加载失败）容器按内容取自然高度。 */}
+      <div className="overflow-hidden rounded-lg border lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-auto [&_[data-slot=table-container]]:overflow-visible">
         <TooltipProvider delayDuration={150}>
           <Table>
-            <TableHeader>
+            <TableHeader className="[&_tr]:border-b-0">
               <TableRow>
-                <TableHead className="w-10">
+                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'w-10')}>
                   {domains.length > 0 && (
                     <Checkbox
                       ref={headerCheckboxRef}
@@ -94,12 +109,18 @@ export function DomainTable({
                     />
                   )}
                 </TableHead>
-                <TableHead>域名</TableHead>
-                <TableHead className="whitespace-nowrap">状态</TableHead>
-                <TableHead className="whitespace-nowrap">注册日期 - 到期日期</TableHead>
-                <TableHead className="min-w-36">标签</TableHead>
-                <TableHead className="w-[30%]">备注</TableHead>
-                <TableHead className="text-right whitespace-nowrap">操作</TableHead>
+                <TableHead className={TABLE_STICKY_HEAD_CLASS}>域名</TableHead>
+                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
+                  状态
+                </TableHead>
+                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
+                  注册日期 - 到期日期
+                </TableHead>
+                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-36')}>标签</TableHead>
+                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'w-[30%]')}>备注</TableHead>
+                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'text-right whitespace-nowrap')}>
+                  操作
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
