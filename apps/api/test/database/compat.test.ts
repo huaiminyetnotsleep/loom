@@ -266,6 +266,51 @@ for (const [name, createFixture] of [
       ])
     })
 
+    it('clears the domain account when accounts.site_ids is updated directly', async () => {
+      const current = await createFixture()
+      fixture = current
+      await applyFixtureMigrations(current.db)
+      const timestamp = '2030-01-01T00:00:00.000Z'
+      // 绕过接口直接造数据：两个站点、一个挂两站点的账号、一条两组都引用它的域名。
+      await current.db.run(
+        `INSERT INTO sites (name, url, is_active) VALUES ('Registrar', 'https://registrar.example', 1)`,
+      )
+      await current.db.run(
+        `INSERT INTO sites (name, url, is_active) VALUES ('Dns', 'https://dns.example', 1)`,
+      )
+      await current.db.run(
+        `INSERT INTO accounts (identifier, created_at, updated_at, site_ids) VALUES ('001', ?, ?, '[1,2]')`,
+        [timestamp, timestamp],
+      )
+      await current.db.run(
+        `INSERT INTO domains (name, expires_on) VALUES ('guard.example', '2030-01-01')`,
+      )
+      await current.db.run(
+        `UPDATE domains SET registrar_site_id = 1, registrar_account_id = 1, dns_site_id = 2, dns_account_id = 1 WHERE id = 1`,
+      )
+
+      // 直接 UPDATE accounts.site_ids 也生效：账号只挂站点 2 后，注册商一组（站点 1）
+      // 的账号列被清空，站点列与 DNS 组（站点 2，账号仍挂着）保留。
+      await current.db.run(`UPDATE accounts SET site_ids = '[2]' WHERE id = 1`)
+      expect(
+        await current.db.all(
+          'SELECT registrar_site_id, registrar_account_id, dns_site_id, dns_account_id FROM domains',
+        ),
+      ).toEqual([
+        { registrar_site_id: 1, registrar_account_id: null, dns_site_id: 2, dns_account_id: 1 },
+      ])
+
+      // 账号一个站点都不挂：按通用账号处理，不清。
+      await current.db.run(`UPDATE accounts SET site_ids = '[]' WHERE id = 1`)
+      expect(
+        await current.db.all(
+          'SELECT registrar_site_id, registrar_account_id, dns_site_id, dns_account_id FROM domains',
+        ),
+      ).toEqual([
+        { registrar_site_id: 1, registrar_account_id: null, dns_site_id: 2, dns_account_id: 1 },
+      ])
+    })
+
     it('enforces database-level account site_ids constraints', async () => {
       const current = await createFixture()
       fixture = current

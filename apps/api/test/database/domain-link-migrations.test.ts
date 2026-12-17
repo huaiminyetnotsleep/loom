@@ -84,6 +84,70 @@ async function checkUpgrade(
       dns_account_id: null,
     },
   ])
+
+  // 迁移 0020 的触发器已创建且生效：账号改 site_ids 后，域名上不再挂该站点的
+  // 组合账号列被清空（站点列保留）；账号一个站点都不挂时按通用账号不清。
+  expect(
+    await db.all(
+      "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = 'domains_clear_accounts_on_account_sites_change'",
+    ),
+  ).toEqual([{ name: 'domains_clear_accounts_on_account_sites_change' }])
+  // 前面已删掉站点 1：新插入的站点编号从 1 重新起算，用 RETURNING 拿真实编号。
+  const guarded = await db.all<{ id: number }>(
+    `INSERT INTO sites (name, url, is_active) VALUES ('Guarded', 'https://guarded.example', 1) RETURNING id`,
+  )
+  const other = await db.all<{ id: number }>(
+    `INSERT INTO sites (name, url, is_active) VALUES ('Other', 'https://other.example', 1) RETURNING id`,
+  )
+  const guardedId = guarded[0]?.id
+  const otherId = other[0]?.id
+  if (guardedId === undefined || otherId === undefined) throw new Error('site id missing')
+  await db.run(
+    `UPDATE domains SET registrar_site_id = ${guardedId}, registrar_account_id = 1, dns_site_id = ${otherId}, dns_account_id = 1`,
+  )
+  // 账号挂着两个站点：两组都合规，不清。
+  await db.run(`UPDATE accounts SET site_ids = '[${guardedId},${otherId}]' WHERE id = 1`)
+  expect(
+    await db.all(
+      'SELECT registrar_site_id, registrar_account_id, dns_site_id, dns_account_id FROM domains',
+    ),
+  ).toEqual([
+    {
+      registrar_site_id: guardedId,
+      registrar_account_id: 1,
+      dns_site_id: otherId,
+      dns_account_id: 1,
+    },
+  ])
+  // 账号只挂第二个站点：注册商一组（第一个站点）的账号列被清空，DNS 组与站点列保留。
+  await db.run(`UPDATE accounts SET site_ids = '[${otherId}]' WHERE id = 1`)
+  expect(
+    await db.all(
+      'SELECT registrar_site_id, registrar_account_id, dns_site_id, dns_account_id FROM domains',
+    ),
+  ).toEqual([
+    {
+      registrar_site_id: guardedId,
+      registrar_account_id: null,
+      dns_site_id: otherId,
+      dns_account_id: 1,
+    },
+  ])
+  // 账号一个站点都不挂：通用账号，站点不在名单里也不清。
+  await db.run('UPDATE domains SET registrar_account_id = 1')
+  await db.run(`UPDATE accounts SET site_ids = '[]' WHERE id = 1`)
+  expect(
+    await db.all(
+      'SELECT registrar_site_id, registrar_account_id, dns_site_id, dns_account_id FROM domains',
+    ),
+  ).toEqual([
+    {
+      registrar_site_id: guardedId,
+      registrar_account_id: 1,
+      dns_site_id: otherId,
+      dns_account_id: 1,
+    },
+  ])
 }
 
 it('upgrades existing SQLite data with nullable domain link columns and foreign keys', async () => {

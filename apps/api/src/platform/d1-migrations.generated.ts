@@ -19,6 +19,7 @@ import m0016 from '../../../../packages/database/migrations/0016_domain_registra
 import m0017 from '../../../../packages/database/migrations/0017_domain_dns_site.sql'
 import m0018 from '../../../../packages/database/migrations/0018_domain_dns_account.sql'
 import m0019 from '../../../../packages/database/migrations/0019_domains_clear_accounts_of_deleted_site.sql'
+import m0020 from '../../../../packages/database/migrations/0020_domains_clear_accounts_on_account_sites_change.sql'
 
 export const D1_MIGRATIONS: Migration[] = [
   { name: '0001_domains.sql', sql: m0001 },
@@ -40,4 +41,5 @@ export const D1_MIGRATIONS: Migration[] = [
   { name: '0017_domain_dns_site.sql', sql: m0017 },
   { name: '0018_domain_dns_account.sql', sql: m0018 },
   { name: '0019_domains_clear_accounts_of_deleted_site.sql', sql: m0019 },
+  { name: '0020_domains_clear_accounts_on_account_sites_change.sql', sql: m0020 },
 ]
