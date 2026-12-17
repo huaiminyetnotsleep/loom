@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { copyAccountValue } from '../account-copy'
+import { copyAndNotify } from '../copy-and-notify'
 
 const mocks = vi.hoisted(() => ({
   copyText: vi.fn<() => Promise<boolean>>(),
@@ -16,35 +16,34 @@ beforeEach(() => {
   mocks.error.mockClear()
 })
 
-describe('copyAccountValue', () => {
-  it('copies the value as-is and announces the copied field', async () => {
+describe('copyAndNotify', () => {
+  it('copies the value as-is and announces success with the given message', async () => {
     mocks.copyText.mockResolvedValue(true)
 
-    await copyAccountValue('007-Dev@example.com', 'identifier')
+    await copyAndNotify('007-Dev@example.com', '已复制登录账号', '复制失败', '剪贴板不可用，请重试')
     expect(mocks.copyText).toHaveBeenCalledWith('007-Dev@example.com')
     expect(mocks.success).toHaveBeenCalledWith('已复制登录账号', { duration: 4000 })
     expect(mocks.error).not.toHaveBeenCalled()
   })
 
-  it('distinguishes the email field in the success message', async () => {
-    mocks.copyText.mockResolvedValue(true)
-
-    await copyAccountValue('Dev@Example.com', 'email')
-    expect(mocks.copyText).toHaveBeenCalledWith('Dev@Example.com')
-    expect(mocks.success).toHaveBeenCalledWith('已复制绑定邮箱', { duration: 4000 })
-  })
-
   it('keeps leading zeros and case of the value it was given', async () => {
     mocks.copyText.mockResolvedValue(true)
 
-    await copyAccountValue('00912', 'identifier')
+    await copyAndNotify('00912', '已复制', '复制失败', '剪贴板不可用，请重试')
     expect(mocks.copyText).toHaveBeenCalledWith('00912')
+  })
+
+  it('uses the copied message it was given verbatim', async () => {
+    mocks.copyText.mockResolvedValue(true)
+
+    await copyAndNotify('a@b.com', '已复制绑定邮箱', '复制失败', '剪贴板不可用，请重试')
+    expect(mocks.success).toHaveBeenCalledWith('已复制绑定邮箱', { duration: 4000 })
   })
 
   it('reports a failure without a success toast when the clipboard refuses', async () => {
     mocks.copyText.mockResolvedValue(false)
 
-    await copyAccountValue('007-Dev@example.com', 'identifier')
+    await copyAndNotify('x@example.com', '已复制', '复制失败', '剪贴板不可用，请重试')
     expect(mocks.error).toHaveBeenCalledWith('复制失败', {
       description: '剪贴板不可用，请重试',
       duration: 6000,
@@ -55,7 +54,9 @@ describe('copyAccountValue', () => {
   it('treats a thrown clipboard error as a failure', async () => {
     mocks.copyText.mockRejectedValue(new Error('denied'))
 
-    await expect(copyAccountValue('x@example.com', 'email')).resolves.toBeUndefined()
+    await expect(
+      copyAndNotify('x@example.com', '已复制', '复制失败', '剪贴板不可用，请重试'),
+    ).resolves.toBeUndefined()
     expect(mocks.error).toHaveBeenCalledWith('复制失败', {
       description: '剪贴板不可用，请重试',
       duration: 6000,

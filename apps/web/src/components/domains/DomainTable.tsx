@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { CopyPlus, Pencil, Trash2 } from 'lucide-react'
 import type { DomainAccountRef, DomainSiteRef } from '@loom/contracts/domains'
@@ -15,6 +16,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { CopyButton } from '@/components/shared/CopyButton'
 import { pageSelectionState } from './domain-selection'
 import { DomainEmptyState } from './DomainEmptyState'
 import { StatusBadge } from './StatusBadge'
@@ -27,6 +29,55 @@ const COUNTDOWN_DOT_STYLE: Record<DomainRow['status'], string> = {
   expired: 'bg-red-400',
   expiring_soon: 'bg-amber-400',
   active: 'bg-emerald-400',
+}
+
+/** 纯函数：元素内容是否横向溢出可视宽度（被截断）。 */
+export function isTextTruncated(el: { scrollWidth: number; clientWidth: number }): boolean {
+  return el.scrollWidth > el.clientWidth
+}
+
+/** 监听域名文字块的尺寸变化同步截断状态；环境没有 ResizeObserver 时按未截断处理。 */
+function useTextTruncated(ref: RefObject<HTMLElement | null>, text: string): boolean {
+  const [truncated, setTruncated] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    if (el === null || typeof ResizeObserver === 'undefined') return
+    const sync = () => setTruncated(isTextTruncated(el))
+    // 换了文字而文字块宽度恰好没变时 ResizeObserver 不会回调，先直接量一次，
+    // 避免上一轮的截断状态残留成 true、对完整可见的域名弹出悬停全文。
+    sync()
+    const observer = new ResizeObserver(sync)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [ref, text])
+  return truncated
+}
+
+/** 域名格：单行展示，放不下时省略号；被截断才悬停看全文，右侧一键复制。 */
+function DomainNameCell({ name }: { name: string }) {
+  const textRef = useRef<HTMLSpanElement | null>(null)
+  const truncated = useTextTruncated(textRef, name)
+  return (
+    <div className="flex min-w-0 items-center gap-0.5">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span
+            ref={textRef}
+            tabIndex={0}
+            className="min-w-0 truncate font-mono rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {name}
+          </span>
+        </TooltipTrigger>
+        {truncated && (
+          <TooltipContent side="top" sideOffset={6}>
+            {name}
+          </TooltipContent>
+        )}
+      </Tooltip>
+      <CopyButton value={name} label={`复制域名 ${name}`} copiedMessage="已复制域名" />
+    </div>
+  )
 }
 
 /**
@@ -192,8 +243,10 @@ export function DomainTable({
                           onCheckedChange={() => onToggleDomain(domain)}
                         />
                       </TableCell>
-                      <TableCell className="max-w-56 whitespace-normal">
-                        <span className="font-mono break-all">{domain.name}</span>
+                      {/* max-w-56 是这一列的上限（224px，含内边距）；内层文字块单行截断。
+                          短域名按内容取宽，长域名封顶在 224px，靠省略号消化超出部分。 */}
+                      <TableCell className="max-w-56">
+                        <DomainNameCell name={domain.name} />
                       </TableCell>
                       <TableCell className="whitespace-nowrap">
                         <StatusBadge status={domain.status} />

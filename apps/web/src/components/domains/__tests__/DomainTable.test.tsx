@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { DomainRow } from '@/api'
 import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
-import { DomainTable } from '../DomainTable'
+import { DomainTable, isTextTruncated } from '../DomainTable'
 
 const domain: DomainRow = {
   id: 1,
@@ -331,5 +331,61 @@ describe('DomainTable', () => {
     const theadClass = markup.match(/<thead[^>]*class="([^"]*)"/)?.[1] ?? ''
     expect(theadClass).toContain('[&amp;_tr]:border-b-0')
     expect(theadClass.replace('[&amp;_tr]:border-b-0', '')).not.toContain('border-b')
+  })
+
+  it('keeps the domain name on a single truncating line with a copy button', () => {
+    const markup = renderToStaticMarkup(
+      <DomainTable
+        domains={[domain]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+
+    // 列宽上限 max-w-56（224px）：域名不再逐字折行，内层文字块单行截断，
+    // 超出部分靠省略号消化，列不会把表格撑宽。
+    expect(markup).toContain('max-w-56')
+    // 域名文字块单行截断，不再逐字折行；右侧是可收缩文字加固定复制按钮的 flex 布局。
+    expect(markup).toContain('flex min-w-0 items-center gap-0.5')
+    expect(markup).toContain('min-w-0 truncate font-mono')
+    expect(markup).toContain('>example.com</span>')
+    // 悬停全文走 Tooltip，不用原生 title。
+    expect(markup).not.toContain('title="example.com"')
+    // 初始按未截断渲染（截断状态在 effect 里测，静态渲染测不到），全文只出现在
+    // 文字块本身：`>example.com<` 仅命中一次，即悬停全文在未确认截断前不渲染。
+    expect(markup.match(/>example\.com</g) ?? []).toHaveLength(1)
+    // 复制按钮写明复制的是哪个域名。
+    expect(markup).toContain('aria-label="复制域名 example.com"')
+  })
+
+  it('keeps nine columns and the tags column untouched when the domain cell changes', () => {
+    const tagged = renderToStaticMarkup(
+      <DomainTable
+        domains={[{ ...domain, tags: ['personal'] }]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+
+    expect((tagged.match(/<th[\s>]/g) ?? []).length).toBe(9)
+    expect(tagged).toContain('aria-label="example.com 的标签"')
+    expect(tagged).toContain('break-all')
+  })
+})
+
+describe('isTextTruncated', () => {
+  it('detects horizontal overflow by comparing scrollWidth with clientWidth', () => {
+    expect(isTextTruncated({ scrollWidth: 100, clientWidth: 100 })).toBe(false)
+    expect(isTextTruncated({ scrollWidth: 101, clientWidth: 100 })).toBe(true)
+    expect(isTextTruncated({ scrollWidth: 0, clientWidth: 0 })).toBe(false)
+    expect(isTextTruncated({ scrollWidth: 240, clientWidth: 208 })).toBe(true)
   })
 })

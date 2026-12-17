@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeAccount } from './account-fixture'
 import {
-  notifyAccountCopied,
-  notifyAccountCopyFailed,
+  ACCOUNT_COPIED_MESSAGES,
+  ACCOUNT_COPY_FAILED_DESCRIPTION,
+  ACCOUNT_COPY_FAILED_MESSAGE,
   notifyAccountCreated,
   notifyAccountDeleted,
   notifyAccountToggleFailed,
@@ -75,19 +76,11 @@ describe('account toast messages', () => {
     })
   })
 
-  it('announces the copied field on success', () => {
-    notifyAccountCopied('identifier')
-    expect(mocks.success).toHaveBeenCalledWith('已复制登录账号', { duration: 4000 })
-
-    notifyAccountCopied('email')
-    expect(mocks.success).toHaveBeenCalledWith('已复制绑定邮箱', { duration: 4000 })
-  })
-
-  it('reports copy failures with a retry hint', () => {
-    notifyAccountCopyFailed()
-    expect(mocks.error).toHaveBeenCalledWith('复制失败', {
-      description: '剪贴板不可用，请重试',
-      duration: 6000,
-    })
+  it('keeps the copy toast texts the account page has always shown', () => {
+    // 文案常量由账号模块持有，传给共享的 CopyButton 展示；这里钉住账号页提示的原文。
+    expect(ACCOUNT_COPIED_MESSAGES.identifier).toBe('已复制登录账号')
+    expect(ACCOUNT_COPIED_MESSAGES.email).toBe('已复制绑定邮箱')
+    expect(ACCOUNT_COPY_FAILED_MESSAGE).toBe('复制失败')
+    expect(ACCOUNT_COPY_FAILED_DESCRIPTION).toBe('剪贴板不可用，请重试')
   })
 })

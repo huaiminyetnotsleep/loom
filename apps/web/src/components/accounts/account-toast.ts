@@ -39,12 +39,10 @@ export function notifyAccountToggleFailed(
 /** 复制的字段；决定成功文案里说的是登录账号还是绑定邮箱。 */
 export type AccountCopyField = 'identifier' | 'email'
 
-/** 复制登录账号或绑定邮箱成功。 */
-export function notifyAccountCopied(field: AccountCopyField): void {
-  notifySuccess(field === 'identifier' ? '已复制登录账号' : '已复制绑定邮箱')
+/** 账号页复制提示的文案，由账号模块持有；种类与时长由共享的 copyAndNotify 统一决定。 */
+export const ACCOUNT_COPIED_MESSAGES: Record<AccountCopyField, string> = {
+  identifier: '已复制登录账号',
+  email: '已复制绑定邮箱',
 }
-
-/** 复制失败；剪贴板被拒绝或不可用时给出可重试的提示。 */
-export function notifyAccountCopyFailed(): void {
-  notifyError('复制失败', '剪贴板不可用，请重试')
-}
+export const ACCOUNT_COPY_FAILED_MESSAGE = '复制失败'
+export const ACCOUNT_COPY_FAILED_DESCRIPTION = '剪贴板不可用，请重试'
