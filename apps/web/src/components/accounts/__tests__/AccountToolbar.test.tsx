@@ -70,9 +70,9 @@ describe('AccountToolbar controls', () => {
     expect(markup).toContain('aria-label="站点筛选"')
     expect(markup).toContain('aria-label="状态筛选"')
     expect(markup).toContain('[&amp;&gt;span]:min-w-0 [&amp;&gt;span]:truncate')
-    // 下拉选项挂在 Portal 里，静态标记看不到。
-    expect(markup).not.toContain('全部标签')
-    expect(markup).not.toContain('全部站点')
+    // 触发器直接显示当前项文案：未筛选时是「全部」项的文案；选项列表仍挂在打开后的浮层里。
+    expect(markup).toContain('全部标签')
+    expect(markup).toContain('全部站点')
   })
 
   it('shows the clear-search action only when there is input', () => {

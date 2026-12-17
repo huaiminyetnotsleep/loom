@@ -2,14 +2,8 @@ import { X } from 'lucide-react'
 import { ACCOUNT_SITES_MAX } from '@loom/contracts/accounts'
 import { useSiteAllSites } from '@/components/sites/use-site-all'
 import { ListQueryErrorRow } from '@/components/shared/ListQueryErrorRow'
+import { FilterableSelect } from '@/components/shared/FilterableSelect'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 
 export interface AccountSitePickerProps {
   /** 已选站点的编号，保持选择的顺序。 */
@@ -22,12 +16,10 @@ export interface AccountSitePickerProps {
   onRemove: (siteId: number) => void
 }
 
-/** 下拉的受控取值恒为空串：选中项只经回调上交，触发器每次选完都回到占位状态。 */
-const ACTION_VALUE = ''
-
 /**
  * 账号表单的「所属站点」选择器：整表站点候选只在弹窗打开时请求，
  * 下拉只列还没选中且启用的站点；已选站点以可移除的小块展示（停用的标注「已停用」）。
+ * 下拉的受控值恒为 null：选中项只经回调上交，触发器每次选完都回到占位状态。
  */
 export function AccountSitePicker({ siteIds, open, onAdd, onRemove }: AccountSitePickerProps) {
   const sitesQuery = useSiteAllSites({ filters: {}, enabled: open })
@@ -68,8 +60,12 @@ export function AccountSitePicker({ siteIds, open, onAdd, onRemove }: AccountSit
             </span>
           )
         })}
-        <Select
-          value={ACTION_VALUE}
+        <FilterableSelect
+          ariaLabel="添加站点"
+          ariaDescribedBy={atMax ? 'account-form-sites-max' : undefined}
+          className="h-8 min-w-24 flex-1 border-0 px-1 shadow-none focus-visible:ring-0 sm:h-7"
+          options={addable.map((site) => ({ value: String(site.id), label: site.name }))}
+          value={null}
           onValueChange={(next) => {
             const siteId = Number(next)
             if (Number.isSafeInteger(siteId) && siteId > 0) onAdd(siteId)
@@ -77,26 +73,10 @@ export function AccountSitePicker({ siteIds, open, onAdd, onRemove }: AccountSit
           // 初次加载期间焦点在名称输入框上，允许用原生 disabled；加载中、没有站点、
           // 候选选完（addable 为空）与选满上限（atMax）都整体禁用，避免打开空菜单。
           disabled={atMax || addable.length === 0}
-        >
-          <SelectTrigger
-            aria-label="添加站点"
-            aria-describedby={atMax ? 'account-form-sites-max' : undefined}
-            className="h-8 min-w-24 flex-1 border-0 px-1 shadow-none focus-visible:ring-0 sm:h-7"
-          >
-            <SelectValue
-              placeholder={
-                noSites ? '还没有站点' : allActiveSelected && !atMax ? '站点都已选中' : '添加站点'
-              }
-            />
-          </SelectTrigger>
-          <SelectContent>
-            {addable.map((site) => (
-              <SelectItem key={site.id} value={String(site.id)} title={site.name}>
-                {site.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          placeholder={
+            noSites ? '还没有站点' : allActiveSelected && !atMax ? '站点都已选中' : '添加站点'
+          }
+        />
       </div>
       {atMax && (
         <p id="account-form-sites-max" className="text-xs text-muted-foreground">

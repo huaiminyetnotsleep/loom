@@ -1,12 +1,7 @@
 import type { Ref } from 'react'
 import { cn } from '@/lib/utils'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { FilterableSelect } from '@/components/shared/FilterableSelect'
+import type { FilterableSelectOption } from '@/components/shared/FilterableSelect'
 
 export interface ListFacetOption {
   name: string
@@ -76,39 +71,28 @@ export function ListFacetSelect({
 }: ListFacetSelectProps) {
   const effectiveOptions = facetOptionsForValue(options, value, missingLabel)
 
+  const selectOptions: FilterableSelectOption[] = [
+    { value: 'all', label: allLabel },
+    ...effectiveOptions.map((option) => ({
+      value: `${prefix}${facetOptionValue(option)}`,
+      label: option.name,
+      hint: String(option.count),
+    })),
+  ]
+
   return (
-    <Select
+    <FilterableSelect
+      options={selectOptions}
       value={value === null ? 'all' : `${prefix}${value}`}
       onValueChange={(next) => onChange(facetValueFromSelection(prefix, next))}
-    >
-      <SelectTrigger
-        ref={triggerRef}
-        className={cn(
-          'h-9 w-[calc(50%-0.25rem)] min-w-0 sm:h-8 sm:w-44 [&>span]:min-w-0 [&>span]:truncate',
-          className,
-        )}
-        aria-label={ariaLabel}
-      >
-        <SelectValue placeholder={allLabel} />
-      </SelectTrigger>
-      <SelectContent className="sm:max-w-80">
-        <SelectItem value="all">{allLabel}</SelectItem>
-        {effectiveOptions.map((option) => (
-          <SelectItem
-            key={facetOptionValue(option)}
-            value={`${prefix}${facetOptionValue(option)}`}
-            title={option.name}
-          >
-            <span className="flex w-full min-w-0 items-center justify-between gap-3">
-              <span className="min-w-0 truncate">{option.name}</span>
-              {/* 数量只出现在下拉列表里；触发器中的复制内容用该选择器隐藏。 */}
-              <span className="shrink-0 text-muted-foreground tabular-nums [&:is([data-slot=select-value]_*)]:hidden">
-                {option.count}
-              </span>
-            </span>
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+      placeholder={allLabel}
+      ariaLabel={ariaLabel}
+      triggerRef={triggerRef}
+      className={cn(
+        'h-9 w-[calc(50%-0.25rem)] min-w-0 sm:h-8 sm:w-44 [&>span]:min-w-0 [&>span]:truncate',
+        className,
+      )}
+      contentClassName="sm:max-w-80"
+    />
   )
 }

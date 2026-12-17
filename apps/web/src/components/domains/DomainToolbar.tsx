@@ -98,25 +98,17 @@ export function DomainToolbar({
 
       <ListStatusSelect options={STATUS_OPTIONS} value={status} onChange={onStatusChange} />
 
-      <Select
-        value={tag === null ? 'all' : `tag:${tag}`}
-        onValueChange={(value) => onTagChange(value === 'all' ? null : value.slice(4))}
-      >
-        <SelectTrigger
-          className="h-9 w-[calc(50%-0.25rem)] min-w-0 sm:h-8 sm:w-40 [&>span]:min-w-0 [&>span]:truncate"
-          aria-label="标签筛选"
-        >
-          <SelectValue placeholder="全部标签" />
-        </SelectTrigger>
-        <SelectContent className="sm:max-w-80">
-          <SelectItem value="all">全部标签</SelectItem>
-          {tagsQuery.data?.tags.map(({ name }) => (
-            <SelectItem key={name} value={`tag:${name}`} title={name}>
-              {name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      {/* 标签筛选与站点筛选同为「全部 + 前缀取值」的分面下拉，共用 ListFacetSelect；
+          取值前缀与清除筛选的行为不变，候选自带数量照常显示在下拉列表里。 */}
+      <ListFacetSelect
+        prefix="tag:"
+        options={(tagsQuery.data?.tags ?? []).map((tag) => ({ name: tag.name, count: tag.count }))}
+        value={tag}
+        onChange={onTagChange}
+        allLabel="全部标签"
+        ariaLabel="标签筛选"
+        className="sm:w-40"
+      />
       <ListFacetSelect
         prefix="site:"
         options={siteOptions}

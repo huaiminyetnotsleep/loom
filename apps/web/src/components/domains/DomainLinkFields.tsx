@@ -2,13 +2,7 @@ import { accountRowLabel } from '@/components/accounts/account-label'
 import { useAccountAllAccounts } from '@/components/accounts/use-account-all'
 import { useSiteAllSites } from '@/components/sites/use-site-all'
 import { ListQueryErrorRow } from '@/components/shared/ListQueryErrorRow'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { FilterableSelect } from '@/components/shared/FilterableSelect'
 import type { AccountRow, SiteListRow } from '@/api'
 import type { DomainAccountRef, DomainSiteRef } from '@loom/contracts/domains'
 import { keepAccountAfterSiteChange } from './domain-form'
@@ -228,30 +222,25 @@ export function DomainLinkFields({
             <div className="text-sm leading-none font-medium">{group.title}</div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div className="min-w-0 space-y-1">
-                <Select
+                <FilterableSelect
+                  id={`domain-form-${group.key}-site`}
+                  ariaLabel={group.siteAriaLabel}
+                  ariaInvalid={Boolean(siteError)}
+                  ariaDescribedBy={siteError ? siteErrorId : undefined}
+                  className="w-full"
+                  options={[
+                    { value: NONE_VALUE, label: '无' },
+                    ...siteOptions.map((option) => ({
+                      value: String(option.id),
+                      label: option.label,
+                    })),
+                  ]}
                   value={siteId === null ? NONE_VALUE : String(siteId)}
                   onValueChange={(next) =>
                     handleSiteChange(group.key, next === NONE_VALUE ? null : Number(next))
                   }
-                >
-                  <SelectTrigger
-                    id={`domain-form-${group.key}-site`}
-                    aria-label={group.siteAriaLabel}
-                    aria-invalid={siteError ? true : undefined}
-                    aria-describedby={siteError ? siteErrorId : undefined}
-                    className="w-full"
-                  >
-                    <SelectValue placeholder="无" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE_VALUE}>无</SelectItem>
-                    {siteOptions.map((option) => (
-                      <SelectItem key={option.id} value={String(option.id)} title={option.label}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  placeholder="无"
+                />
                 {siteError && (
                   <p id={siteErrorId} className="text-sm text-destructive">
                     {siteError}
@@ -259,41 +248,32 @@ export function DomainLinkFields({
                 )}
               </div>
               <div className="min-w-0 space-y-1">
-                <Select
-                  value={accountId === null ? NONE_VALUE : String(accountId)}
+                <FilterableSelect
+                  id={`domain-form-${group.key}-account`}
+                  ariaLabel={
+                    siteId === null ? `${group.accountAriaLabel}，先选站点` : group.accountAriaLabel
+                  }
+                  ariaInvalid={Boolean(accountError)}
+                  ariaDescribedBy={accountError ? accountErrorId : undefined}
+                  className="w-full"
+                  disabled={siteId === null}
+                  options={[
+                    { value: NONE_VALUE, label: '无' },
+                    ...accountOptions.map((option) => ({
+                      value: String(option.id),
+                      label: option.label,
+                    })),
+                  ]}
+                  // 没选站点时账号下拉整体禁用：值置为 null 让触发器直接显示占位文案，
+                  // 保证「先选站点」在静态标记里可见（选了站点时占位是「无」）。
+                  value={
+                    siteId === null ? null : accountId === null ? NONE_VALUE : String(accountId)
+                  }
                   onValueChange={(next) =>
                     onAccountChange(group.key, next === NONE_VALUE ? null : Number(next))
                   }
-                  disabled={siteId === null}
-                >
-                  <SelectTrigger
-                    id={`domain-form-${group.key}-account`}
-                    aria-label={
-                      siteId === null
-                        ? `${group.accountAriaLabel}，先选站点`
-                        : group.accountAriaLabel
-                    }
-                    aria-invalid={accountError ? true : undefined}
-                    aria-describedby={accountError ? accountErrorId : undefined}
-                    className="w-full"
-                  >
-                    {/* SSR 下 SelectValue 的占位不渲染：禁用态直接给提示文本，
-                        保证「先选站点」在首屏标记里可见。 */}
-                    {siteId === null ? (
-                      <span className="pointer-events-none text-muted-foreground">先选站点</span>
-                    ) : (
-                      <SelectValue placeholder="无" />
-                    )}
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE_VALUE}>无</SelectItem>
-                    {accountOptions.map((option) => (
-                      <SelectItem key={option.id} value={String(option.id)} title={option.label}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  placeholder={siteId === null ? '先选站点' : '无'}
+                />
                 {accountError && (
                   <p id={accountErrorId} className="text-sm text-destructive">
                     {accountError}

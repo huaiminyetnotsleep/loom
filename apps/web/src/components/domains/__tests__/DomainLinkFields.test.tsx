@@ -23,10 +23,8 @@ const mocks = vi.hoisted(() => ({
   accountsPending: false,
   accountsError: false,
   refetch: vi.fn(),
-  // 按渲染顺序捕获的下拉根替身 props：注册商站点、注册商账号、DNS 站点、DNS 账号。
+  // 按渲染顺序捕获的下拉替身 props：注册商站点、注册商账号、DNS 站点、DNS 账号。
   selects: [] as Record<string, unknown>[],
-  // 按触发器 id 捕获的触发器替身 props。
-  triggers: {} as Record<string, Record<string, unknown> | undefined>,
 }))
 
 vi.mock('@/components/sites/use-site-all', () => ({
@@ -51,37 +49,15 @@ vi.mock('@/components/accounts/use-account-all', () => ({
   }),
 }))
 
-// Radix 的下拉选项挂在 Portal 里，静态标记看不到，交互也驱动不了；用带 context 的
-// 透传替身展开结构：根替身按渲染顺序记录 props（供用例直接驱动 onValueChange），
-// 根上的 disabled 经 context 转发到触发器，触发器替身另按 id 记录 props 供 aria 断言。
-vi.mock('@/components/ui/select', async () => {
-  const { createContext, useContext } = await import('react')
-  const DisabledContext = createContext(false)
-  return {
-    Select: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
-      mocks.selects.push(props)
-      return (
-        <DisabledContext.Provider value={props.disabled === true}>
-          <div>{children}</div>
-        </DisabledContext.Provider>
-      )
-    },
-    SelectTrigger: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
-      const disabled = useContext(DisabledContext)
-      if (typeof props.id === 'string') mocks.triggers[props.id] = props
-      return (
-        <button type="button" {...props} disabled={disabled}>
-          {children}
-        </button>
-      )
-    },
-    SelectValue: () => null,
-    SelectContent: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-    SelectItem: ({ children, value }: { children?: ReactNode; value?: string }) => (
-      <div data-value={value}>{children}</div>
-    ),
-  }
-})
+// 可筛选下拉的选项与交互都在打开后的浮层里，静态标记看不到；替身按渲染顺序
+// 记录 props（供用例断言 aria 属性、disabled、占位文案与补位选项，并直接驱动
+// onValueChange 模拟用户选择）。
+vi.mock('@/components/shared/FilterableSelect', () => ({
+  FilterableSelect: (props: Record<string, unknown> & { children?: ReactNode }) => {
+    mocks.selects.push(props)
+    return <div data-stub="filterable-select">{props.children}</div>
+  },
+}))
 
 import {
   DomainLinkFields,
@@ -270,55 +246,62 @@ describe('DomainLinkFields rendering', () => {
     mocks.accountsPending = false
     mocks.accountsError = false
     mocks.selects = []
-    mocks.triggers = {}
   })
+
+  /** 取指定 id（触发器 id）的下拉替身 props；多次渲染时取最新一次（同原替身的覆盖语义）。 */
+  const selectById = (id: string) => {
+    for (let index = mocks.selects.length - 1; index >= 0; index -= 1) {
+      if (mocks.selects[index]?.id === id) return mocks.selects[index]
+    }
+    return undefined
+  }
+  /** 四个下拉全部选项的文案，按渲染顺序拼接。 */
+  const allOptionLabels = () =>
+    mocks.selects
+      .flatMap((select) => (select.options as { label: string }[]).map((option) => option.label))
+      .join('\n')
 
   it('names all four dropdowns and renders both groups in order', () => {
     const markup = renderFields()
 
     expect(markup).toContain('注册商')
     expect(markup).toContain('DNS')
-    expect(markup).toContain('aria-label="注册商站点"')
-    // 没选站点时账号下拉的可读名称带上原因：读屏只读 aria-label。
-    expect(markup).toContain('aria-label="注册商账号，先选站点"')
-    expect(markup).toContain('aria-label="DNS 站点"')
-    expect(markup).toContain('aria-label="DNS 账号，先选站点"')
-    const registrarAt = markup.indexOf('aria-label="注册商站点"')
-    const dnsAt = markup.indexOf('aria-label="DNS 站点"')
-    expect(registrarAt).toBeGreaterThan(-1)
-    expect(registrarAt).toBeLessThan(dnsAt)
+    // 替身按渲染顺序捕获四个下拉：可读名称全部就位，且注册商组在 DNS 组之前。
+    expect(mocks.selects.map((select) => select.ariaLabel)).toEqual([
+      '注册商站点',
+      '注册商账号，先选站点',
+      'DNS 站点',
+      'DNS 账号，先选站点',
+    ])
   })
 
   it('keeps the enabled account dropdown name free of the pick-a-site reason', () => {
     // 禁用：可读名称带「先选站点」；站点下拉的名称不带后缀。
     renderFields()
-    expect(mocks.triggers['domain-form-registrar-account']?.['aria-label']).toBe(
-      '注册商账号，先选站点',
-    )
-    expect(mocks.triggers['domain-form-dns-account']?.['aria-label']).toBe('DNS 账号，先选站点')
-    expect(mocks.triggers['domain-form-registrar-site']?.['aria-label']).toBe('注册商站点')
+    expect(selectById('domain-form-registrar-account')?.ariaLabel).toBe('注册商账号，先选站点')
+    expect(selectById('domain-form-dns-account')?.ariaLabel).toBe('DNS 账号，先选站点')
+    expect(selectById('domain-form-registrar-site')?.ariaLabel).toBe('注册商站点')
 
     // 启用：可读名称保持原样。
     renderFields({ values: { ...values, registrarSiteId: 1 } })
-    expect(mocks.triggers['domain-form-registrar-account']?.['aria-label']).toBe('注册商账号')
-    expect(mocks.triggers['domain-form-dns-account']?.['aria-label']).toBe('DNS 账号，先选站点')
+    expect(selectById('domain-form-registrar-account')?.ariaLabel).toBe('注册商账号')
+    expect(selectById('domain-form-dns-account')?.ariaLabel).toBe('DNS 账号，先选站点')
   })
 
-  /** 提取指定 id 的下拉触发器标记，供逐个断言 disabled 与提示。 */
-  const triggerOf = (markup: string, id: string) =>
-    markup.match(new RegExp(`<button[^>]*id="${id}"[^>]*>`))?.[0] ?? ''
-
   it('disables the account dropdown with a hint until its own site is chosen', () => {
-    const withoutSite = renderFields()
-    for (const id of ['domain-form-registrar-account', 'domain-form-dns-account']) {
-      expect(triggerOf(withoutSite, id)).toContain('disabled=""')
-    }
-    expect(withoutSite).toContain('先选站点')
+    renderFields()
+    expect(selectById('domain-form-registrar-account')?.disabled).toBe(true)
+    expect(selectById('domain-form-dns-account')?.disabled).toBe(true)
+    // 禁用态的触发器直接显示占位文案「先选站点」（真实组件的静态标记里可见，
+    // 由 DomainFormDialog 的测试覆盖）。
+    expect(selectById('domain-form-registrar-account')?.placeholder).toBe('先选站点')
+    expect(selectById('domain-form-dns-account')?.placeholder).toBe('先选站点')
 
     // 只选了注册商的站点：注册商账号可用，DNS 账号仍然禁用。
-    const withSite = renderFields({ values: { ...values, registrarSiteId: 1 } })
-    expect(triggerOf(withSite, 'domain-form-registrar-account')).not.toContain('disabled=""')
-    expect(triggerOf(withSite, 'domain-form-dns-account')).toContain('disabled=""')
+    renderFields({ values: { ...values, registrarSiteId: 1 } })
+    expect(selectById('domain-form-registrar-account')?.disabled).toBe(false)
+    expect(selectById('domain-form-dns-account')?.disabled).toBe(true)
+    expect(selectById('domain-form-registrar-account')?.placeholder).toBe('无')
   })
 
   it('shows a details message under the matching dropdown with aria-invalid', () => {
@@ -327,8 +310,10 @@ describe('DomainLinkFields rendering', () => {
     })
 
     expect(markup).toContain('该账号不属于所选站点')
-    expect(markup).toContain('aria-invalid="true"')
-    expect(markup).toContain('aria-describedby="domain-form-registrar-account-error"')
+    expect(selectById('domain-form-registrar-account')?.ariaInvalid).toBe(true)
+    expect(selectById('domain-form-registrar-account')?.ariaDescribedBy).toBe(
+      'domain-form-registrar-account-error',
+    )
     expect(markup).toContain('id="domain-form-registrar-account-error"')
   })
 
@@ -350,7 +335,7 @@ describe('DomainLinkFields rendering', () => {
   it('shows the selected site and account from the domain summaries while candidates load', () => {
     mocks.sitesPending = true
     mocks.accountsPending = true
-    const markup = renderFields({
+    renderFields({
       values: { ...values, registrarSiteId: 5, registrarAccountId: 7 },
       summaries: {
         registrarSite: { id: 5, name: 'Cloudflare' },
@@ -360,16 +345,19 @@ describe('DomainLinkFields rendering', () => {
       },
     })
 
-    expect(markup).toContain('data-value="5">Cloudflare<')
-    expect(markup).toContain('data-value="7">部署机器人<')
-    expect(markup).not.toContain('已停用')
-    expect(markup).not.toContain('已删除')
+    expect(selectById('domain-form-registrar-site')?.value).toBe('5')
+    expect(selectById('domain-form-registrar-account')?.value).toBe('7')
+    // 候选不可用时概要名原样进选项，不带停用/删除标注。
+    expect(allOptionLabels()).toContain('Cloudflare')
+    expect(allOptionLabels()).toContain('部署机器人')
+    expect(allOptionLabels()).not.toContain('已停用')
+    expect(allOptionLabels()).not.toContain('已删除')
   })
 
   it('still uses the domain summaries when the candidate queries fail', () => {
     mocks.sitesError = true
     mocks.accountsError = true
-    const markup = renderFields({
+    renderFields({
       values: { ...values, registrarSiteId: 5, registrarAccountId: 7 },
       summaries: {
         registrarSite: { id: 5, name: 'Cloudflare' },
@@ -379,15 +367,17 @@ describe('DomainLinkFields rendering', () => {
       },
     })
 
-    expect(markup).toContain('data-value="5">Cloudflare<')
-    expect(markup).toContain('data-value="7">部署机器人<')
-    expect(markup).not.toContain('已停用')
-    expect(markup).not.toContain('已删除')
+    expect(selectById('domain-form-registrar-site')?.value).toBe('5')
+    expect(selectById('domain-form-registrar-account')?.value).toBe('7')
+    expect(allOptionLabels()).toContain('Cloudflare')
+    expect(allOptionLabels()).toContain('部署机器人')
+    expect(allOptionLabels()).not.toContain('已停用')
+    expect(allOptionLabels()).not.toContain('已删除')
   })
 
   it('marks the selected site as deactivated once candidates load and include it', () => {
     mocks.sites = [{ ...site, id: 5, name: 'Cloudflare', is_active: false }]
-    const markup = renderFields({
+    renderFields({
       values: { ...values, registrarSiteId: 5 },
       summaries: {
         registrarSite: { id: 5, name: 'Cloudflare' },
@@ -397,13 +387,18 @@ describe('DomainLinkFields rendering', () => {
       },
     })
 
-    expect(markup).toContain('data-value="5">Cloudflare（已停用）<')
-    expect(markup).not.toContain('已删除')
+    const siteSelect = selectById('domain-form-registrar-site')
+    expect(siteSelect?.value).toBe('5')
+    expect((siteSelect?.options as { label: string }[]).map((option) => option.label)).toEqual([
+      '无',
+      'Cloudflare（已停用）',
+    ])
+    expect(allOptionLabels()).not.toContain('已删除')
   })
 
   it('marks the selected site as deleted once candidates load without it', () => {
     mocks.sites = [site]
-    const markup = renderFields({
+    renderFields({
       values: { ...values, registrarSiteId: 5 },
       summaries: {
         registrarSite: { id: 5, name: 'Cloudflare' },
@@ -413,14 +408,20 @@ describe('DomainLinkFields rendering', () => {
       },
     })
 
-    expect(markup).toContain('data-value="5">Cloudflare（已删除）<')
-    expect(markup).not.toContain('已停用')
+    const siteSelect = selectById('domain-form-registrar-site')
+    expect(siteSelect?.value).toBe('5')
+    expect((siteSelect?.options as { label: string }[]).map((option) => option.label)).toEqual([
+      '无',
+      'Home NAS',
+      'Cloudflare（已删除）',
+    ])
+    expect(allOptionLabels()).not.toContain('已停用')
   })
 
   it('marks the selected account as deleted once candidates load without it', () => {
     mocks.sites = [site]
     mocks.accounts = [makeAccount({ id: 7, site_ids: [1] })]
-    const markup = renderFields({
+    renderFields({
       values: { ...values, registrarSiteId: 1, registrarAccountId: 99 },
       summaries: {
         registrarSite: null,
@@ -430,8 +431,14 @@ describe('DomainLinkFields rendering', () => {
       },
     })
 
-    expect(markup).toContain('data-value="99">旧账号（已删除）<')
-    expect(markup).not.toContain('已停用')
+    const accountSelect = selectById('domain-form-registrar-account')
+    expect(accountSelect?.value).toBe('99')
+    expect((accountSelect?.options as { label: string }[]).map((option) => option.label)).toEqual([
+      '无',
+      'GitHub 工作号',
+      '旧账号（已删除）',
+    ])
+    expect(allOptionLabels()).not.toContain('已停用')
   })
 })
 
@@ -444,12 +451,11 @@ describe('DomainLinkFields site-change wiring', () => {
     mocks.accountsPending = false
     mocks.accountsError = false
     mocks.selects = []
-    mocks.triggers = {}
   })
 
-  /** 按渲染顺序取第 index 个下拉的根替身 props：0 注册商站点、1 注册商账号、2 DNS 站点、3 DNS 账号。 */
+  /** 按渲染顺序取第 index 个下拉替身的 props：0 注册商站点、1 注册商账号、2 DNS 站点、3 DNS 账号。 */
   const selectAt = (index: number) => mocks.selects[index]
-  /** 取指定下拉根替身的 onValueChange，直接驱动一次用户选择。 */
+  /** 取指定下拉替身的 onValueChange，直接驱动一次用户选择。 */
   const pick = (index: number, value: string) =>
     (selectAt(index)?.onValueChange as ((value: string) => void) | undefined)?.(value)
 

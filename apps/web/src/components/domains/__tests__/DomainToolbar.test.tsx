@@ -32,11 +32,12 @@ vi.mock('@tanstack/react-query', () => ({
 }))
 
 // 分面下拉用记录 props 的替身：候选、取值与回调的接线在这里断言，
-// ListFacetSelect 自身的渲染行为由 shared 的测试覆盖。
+// ListFacetSelect 自身的渲染行为由 shared 的测试覆盖。替身把可读名称
+// （ariaLabel prop）带进标记，供 DOM 顺序断言。
 vi.mock('@/components/shared/ListFacetSelect', () => ({
   ListFacetSelect: (props: Record<string, unknown> & { children?: ReactNode }) => {
     mocks.facetProps = props
-    return <div data-stub="list-facet-select" aria-label={String(props['aria-label'])} />
+    return <div data-stub="list-facet-select" aria-label={String(props['ariaLabel'])} />
   },
 }))
 
@@ -80,9 +81,9 @@ describe('DomainToolbar', () => {
     expect(markup).toContain('搜索域名或备注')
     expect(markup).toContain('aria-label="状态筛选"')
     expect(markup).toContain('aria-label="标签筛选"')
-    // 站点筛选经 ListFacetSelect 替身渲染，紧跟在标签筛选后面（DOM 顺序即视觉顺序）。
+    // 标签与站点都是 ListFacetSelect 替身，站点在标签之后（DOM 顺序即视觉顺序）。
     const tagAt = markup.indexOf('aria-label="标签筛选"')
-    const siteAt = markup.indexOf('data-stub="list-facet-select"')
+    const siteAt = markup.indexOf('aria-label="站点筛选"')
     expect(siteAt).toBeGreaterThan(tagAt)
     const sortAt = markup.indexOf('aria-label="排序方式"')
     expect(sortAt).toBeGreaterThan(siteAt)

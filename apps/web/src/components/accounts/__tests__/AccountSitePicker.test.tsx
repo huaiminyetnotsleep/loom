@@ -1,15 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ReactNode } from 'react'
 import type { SiteRow } from '@/api'
 import { AccountSitePicker } from '../AccountSitePicker'
 
 const mocks = vi.hoisted(() => ({
   useSiteAllSites: vi.fn(),
-  selectProps: undefined as Record<string, unknown> | undefined,
-  triggerProps: undefined as Record<string, unknown> | undefined,
-  valueProps: undefined as Record<string, unknown> | undefined,
-  selectItems: [] as { value?: string; children?: ReactNode }[],
+  filterProps: undefined as Record<string, unknown> | undefined,
   errorRowProps: undefined as Record<string, unknown> | undefined,
 }))
 
@@ -17,32 +13,14 @@ vi.mock('@/components/sites/use-site-all', () => ({
   useSiteAllSites: mocks.useSiteAllSites,
 }))
 
-// Radix 的下拉选项挂在 Portal 里，静态标记看不到；用透传替身展开结构并记录 props。
-vi.mock('@/components/ui/select', () => {
-  const passthrough =
-    (tag: string, capture?: (props: Record<string, unknown>) => void) =>
-    ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
-      capture?.(props)
-      return <div data-stub={tag}>{children}</div>
-    }
-  return {
-    Select: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
-      mocks.selectProps = props
-      return <div data-stub="select">{children}</div>
-    },
-    SelectTrigger: passthrough('select-trigger', (props) => {
-      mocks.triggerProps = props
-    }),
-    SelectValue: passthrough('select-value', (props) => {
-      mocks.valueProps = props
-    }),
-    SelectContent: passthrough('select-content'),
-    SelectItem: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
-      mocks.selectItems.push({ ...props, children })
-      return <div data-stub="select-item">{children}</div>
-    },
-  }
-})
+// 可筛选下拉的选项挂在打开后的浮层里，静态标记看不到；替身记录 props 供
+// 断言取值、占位、disabled 与 aria 属性，并直接驱动 onValueChange。
+vi.mock('@/components/shared/FilterableSelect', () => ({
+  FilterableSelect: (props: Record<string, unknown>) => {
+    mocks.filterProps = props
+    return <div data-stub="filterable-select" />
+  },
+}))
 
 vi.mock('@/components/shared/ListQueryErrorRow', () => ({
   ListQueryErrorRow: (props: { message?: string } & Record<string, unknown>) => {
@@ -123,10 +101,7 @@ function renderPicker(
 
 beforeEach(() => {
   mocks.useSiteAllSites.mockReset()
-  mocks.selectProps = undefined
-  mocks.triggerProps = undefined
-  mocks.valueProps = undefined
-  mocks.selectItems = []
+  mocks.filterProps = undefined
   mocks.errorRowProps = undefined
 })
 
@@ -147,21 +122,20 @@ describe('AccountSitePicker options', () => {
     mockQuery({ data: { sites, total: 3 }, isSuccess: true })
     renderPicker([11])
 
-    expect(mocks.selectItems.map((item) => item.value)).toEqual(['7'])
-    expect(mocks.selectItems.map((item) => item.children)).toEqual(['gamma'])
+    expect(mocks.filterProps?.options).toEqual([{ value: '7', label: 'gamma' }])
   })
 
-  it('stays on the action value so the trigger returns to the placeholder after a pick', () => {
+  it('stays unselected so the trigger returns to the placeholder after a pick', () => {
     mockQuery({ data: { sites, total: 3 }, isSuccess: true })
     const { onAdd } = renderPicker()
 
-    expect(mocks.selectProps?.value).toBe('')
+    // 受控值恒为 null：选完触发器自动回到占位状态。
+    expect(mocks.filterProps?.value).toBeNull()
 
-    const onValueChange = mocks.selectProps?.onValueChange as (value: string) => void
+    const onValueChange = mocks.filterProps?.onValueChange as (value: string) => void
     onValueChange('7')
     expect(onAdd).toHaveBeenCalledWith(7)
-    // 受控取值恒为空串：选完触发器自动回到占位状态。
-    expect(mocks.selectProps?.value).toBe('')
+    expect(mocks.filterProps?.value).toBeNull()
 
     // 非编号取值（「全部」等）不会进入添加流程。
     onValueChange('all')
@@ -172,17 +146,17 @@ describe('AccountSitePicker options', () => {
     mockQuery({ data: { sites, total: 3 }, isSuccess: true })
     const { markup } = renderPicker()
 
-    expect(mocks.selectProps?.disabled).toBeFalsy()
-    expect(mocks.triggerProps?.['aria-label']).toBe('添加站点')
-    expect(mocks.valueProps?.placeholder).toBe('添加站点')
+    expect(mocks.filterProps?.disabled).toBeFalsy()
+    expect(mocks.filterProps?.ariaLabel).toBe('添加站点')
+    expect(mocks.filterProps?.placeholder).toBe('添加站点')
     expect(markup).toContain('所属站点')
   })
 
   it('disables the trigger while the site table is loading', () => {
     mockQuery({ isPending: true })
 
-    expect(renderPicker().markup).toContain('data-stub="select-trigger"')
-    expect(mocks.selectProps?.disabled).toBe(true)
+    expect(renderPicker().markup).toContain('data-stub="filterable-select"')
+    expect(mocks.filterProps?.disabled).toBe(true)
   })
 
   it('disables the trigger and hints the cap once 100 sites are selected', () => {
@@ -190,27 +164,27 @@ describe('AccountSitePicker options', () => {
     const ids = Array.from({ length: 100 }, (_, index) => index + 1)
     const { markup } = renderPicker(ids)
 
-    expect(mocks.selectProps?.disabled).toBe(true)
+    expect(mocks.filterProps?.disabled).toBe(true)
     expect(markup).toContain('最多 100 个站点')
-    expect(mocks.triggerProps?.['aria-describedby']).toBe('account-form-sites-max')
+    expect(mocks.filterProps?.ariaDescribedBy).toBe('account-form-sites-max')
   })
 
   it('disables the trigger with a dedicated placeholder when no sites exist', () => {
     mockQuery({ data: { sites: [], total: 0 }, isSuccess: true })
-    const { markup } = renderPicker()
+    renderPicker()
 
-    expect(mocks.selectProps?.disabled).toBe(true)
-    expect(mocks.valueProps?.placeholder).toBe('还没有站点')
-    expect(markup).not.toContain('data-stub="select-item"')
+    expect(mocks.filterProps?.disabled).toBe(true)
+    expect(mocks.filterProps?.placeholder).toBe('还没有站点')
+    expect(mocks.filterProps?.options).toEqual([])
   })
 
   it('disables the trigger when every active site is already selected', () => {
     mockQuery({ data: { sites, total: 3 }, isSuccess: true })
     renderPicker([11, 7])
 
-    expect(mocks.selectProps?.disabled).toBe(true)
+    expect(mocks.filterProps?.disabled).toBe(true)
     // 启用站点被选满但还没到上限：占位说明原因，不再写「添加站点」。
-    expect(mocks.valueProps?.placeholder).toBe('站点都已选中')
+    expect(mocks.filterProps?.placeholder).toBe('站点都已选中')
   })
 
   it('keeps the add placeholder once the 100-site cap is reached', () => {
@@ -219,7 +193,7 @@ describe('AccountSitePicker options', () => {
     renderPicker(ids)
 
     // 到达上限时占位文案不变：原因由「最多 100 个站点」的提示说明。
-    expect(mocks.valueProps?.placeholder).toBe('添加站点')
+    expect(mocks.filterProps?.placeholder).toBe('添加站点')
   })
 })
 

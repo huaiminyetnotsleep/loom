@@ -84,8 +84,25 @@ describe('facetValueFromSelection', () => {
   })
 })
 
+describe('a facet item literally named all', () => {
+  it('selects to the prefixed value and maps back to the name, distinct from the bare all', () => {
+    // 名称恰好叫 all 的标签：选项取值是名称本身（组件拼上 tag: 前缀后是
+    // tag:all），与表示全部的裸 all 不是同一个取值。
+    expect(facetOptionValue({ name: 'all', count: 1 })).toBe('all')
+
+    // 当前值 all（选中了名叫 all 的标签）能在候选里按取值找回，不补零数量项，
+    // 触发器不会错误显示成「全部」。
+    const options: ListFacetOption[] = [{ name: 'all', count: 1 }]
+    expect(facetOptionsForValue(options, 'all')).toBe(options)
+
+    // 选它映射回名称 all；选「全部」项（裸 all，不带前缀）映射回 null。
+    expect(facetValueFromSelection('tag:', 'tag:all')).toBe('all')
+    expect(facetValueFromSelection('tag:', 'all')).toBeNull()
+  })
+})
+
 describe('ListFacetSelect rendering', () => {
-  it('renders the trigger with its aria label and keeps options in the portal', () => {
+  it('renders the trigger showing the all label with options kept out of static markup', () => {
     const markup = renderToStaticMarkup(
       <ListFacetSelect
         prefix="tag:"
@@ -98,8 +115,9 @@ describe('ListFacetSelect rendering', () => {
     )
 
     expect(markup).toContain('aria-label="标签筛选"')
-    // 下拉选项挂在 Portal 里，静态标记看不到。
-    expect(markup).not.toContain('全部标签')
+    // 触发器直接显示当前项文案：未筛选时是「全部」项的文案。
+    expect(markup).toContain('全部标签')
+    // 下拉选项仍挂在打开后的浮层里，静态标记看不到。
     expect(markup).not.toContain('work')
   })
 })
