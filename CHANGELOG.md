@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.4.0](https://github.com/huaiminyetnotsleep/loom/compare/v0.3.0...v0.4.0) (2026-12-17)
+
+
+### Features
+
+* **accounts:** 账号支持挂多个站点并让站点列表带账号数 ([b8adc74](https://github.com/huaiminyetnotsleep/loom/commit/b8adc7420181c0b042522d898541f7c8941db238))
+* **accounts:** 账号页支持选择多个站点并按站点筛选 ([ed957fe](https://github.com/huaiminyetnotsleep/loom/commit/ed957fe5317aa0aef4fd291398b3eb66f58fdf33))
+* **domains:** 域名支持关联注册商与 DNS 的站点和账号 ([ea8f85b](https://github.com/huaiminyetnotsleep/loom/commit/ea8f85ba17dc4d59772a2723bfa5e526cf3b0c77))
+* **domains:** 域名页支持选择注册商与 DNS 的站点和账号 ([9156290](https://github.com/huaiminyetnotsleep/loom/commit/91562903e1609ba0d429a522c7eb424f698b0192))
+* **domains:** 批量删除改为单次请求原子删除 ([0617f63](https://github.com/huaiminyetnotsleep/loom/commit/0617f63fad5f5803aca196ac20a8feffb614f3d5))
+* **sites:** 支持常用站点拖拽排序与顺序持久化 ([a2461c4](https://github.com/huaiminyetnotsleep/loom/commit/a2461c424afd8818f912407345d02bfdc6855367))
+* **sites:** 支持站点分类分组、锚点导航与卡片视图全量加载 ([8c563e4](https://github.com/huaiminyetnotsleep/loom/commit/8c563e4909819e897f96cd7233e1129cedb0011e))
+* **sites:** 支持站点收藏、常用分组与收藏状态持久化 ([25d88f6](https://github.com/huaiminyetnotsleep/loom/commit/25d88f674419b2b1e0a8ec5efc1fc418b0bb056f))
+* **sites:** 支持表格与卡片视图切换及紧凑站点卡片 ([17d7d1d](https://github.com/huaiminyetnotsleep/loom/commit/17d7d1d96b41d8622daaa70abcce4a3cba860214))
+* **sites:** 支持表格多选与批量删除 ([346d688](https://github.com/huaiminyetnotsleep/loom/commit/346d688108849e1243ea661ae722ebda304befe0))
+* **sites:** 站点页显示账号数量并可查看账号清单 ([9ac5835](https://github.com/huaiminyetnotsleep/loom/commit/9ac5835d54fb0f389541ccf321185715ac3ef4bc))
+* **web:** 统一三页列表分页、表格自适应高度与骨架屏加载 ([a2ab93a](https://github.com/huaiminyetnotsleep/loom/commit/a2ab93a3022ddcaab001b3e640d860c17edb6eb3))
+
+
+### Bug Fixes
+
+* **accounts:** 账号站点关联变更后刷新站点列表的账号数 ([dcd151e](https://github.com/huaiminyetnotsleep/loom/commit/dcd151e15e20f3c56562eae0579b1d97c85361b5))
+* **auth:** 移动端卡片分隔棋盘时高亮点只刷在蛇头可达的一侧 ([c59dd86](https://github.com/huaiminyetnotsleep/loom/commit/c59dd86e4293fb14d39c281b087851580bf33726))
+* **domains:** 删除站点时一并清掉域名上同组的账号 ([fba2e46](https://github.com/huaiminyetnotsleep/loom/commit/fba2e462fc9034f36a8564447576ed58de8a4a05))
+* **sites:** 搜索防抖间隙内忽略新建勾选 ([341dd8e](https://github.com/huaiminyetnotsleep/loom/commit/341dd8eedabcf69589ed4367c8f6e4d386a28de4))
+* **web:** 列表按内容收边并让底部多选栏悬浮不占位 ([46871e8](https://github.com/huaiminyetnotsleep/loom/commit/46871e8a5419bf1b95b4aacb09a8873d553b56e6))
+
 ## [0.3.0](https://github.com/huaiminyetnotsleep/loom/compare/v0.2.0...v0.3.0) (2026-12-14)
 
 
