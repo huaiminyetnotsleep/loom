@@ -16,9 +16,16 @@ import { SITE_NOTES_MAX_LENGTH } from '@loom/contracts/sites'
 import { ApiError } from '@/api/client'
 import { cn } from '@/lib/utils'
 import { useDebouncedValue } from '@/lib/use-debounced-value'
-import { useAccountAllAccounts } from '@/components/accounts/use-account-all'
+import { allAccountsQueryKey, useAccountAllAccounts } from '@/components/accounts/use-account-all'
 import { invalidateSiteCounts } from '@/components/accounts/invalidate-site-counts'
 import { AccountFormDialog } from '@/components/accounts/AccountFormDialog'
+import { DomainImpactDialog } from '@/components/domains/DomainImpactDialog'
+import {
+  DOMAIN_IMPACT_CHECK_FAILED_MESSAGE,
+  SiteImpactBlockedError,
+  checkSiteDomainImpact,
+} from '@/components/domains/domain-account-impact'
+import { useImpactSaveFlow } from '@/components/domains/impact-save-flow'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -49,10 +56,11 @@ import {
   canManageSiteAccounts,
   initialSiteAccountIds,
   isSiteAccountsQueryFresh,
-  planSiteSave,
+  planSiteSubmit,
   siteAccountsQueryStatus,
   withCreatedSiteAccount,
 } from './site-form-accounts'
+import type { SiteFormSubmit, SiteSaveRequest } from './site-form-accounts'
 
 /** 字段顺序；提交校验失败时按此顺序聚焦第一个出错的输入框。 */
 const FIELD_ORDER: SiteFormField[] = ['name', 'url', 'category', 'iconUrl', 'notes']
@@ -62,16 +70,6 @@ const SITE_PREVIEW_DEBOUNCE_MS = 500
 
 /** 账号整表还没加载时的稳定空数组，避免 effect 依赖每次渲染都变。 */
 const EMPTY_ACCOUNTS: readonly AccountRow[] = []
-
-/** 单次提交冻结的载荷：回调只读这里，不依赖迟到的闭包状态。 */
-interface SiteFormSubmit {
-  values: SiteFormValues
-  site: SiteRow | null
-  /** 是否写入站点字段（新建恒为 true；编辑仅在字段有变化时为 true）。 */
-  writeFields: boolean
-  /** 要 PUT 的完整名单；null 表示没有名单变化、不发 PUT。 */
-  putAccountIds: number[] | null
-}
 
 type SiteSaveSiteOutcome = 'none' | 'updated' | 'created'
 
@@ -135,6 +133,41 @@ export function SiteFormDialog({
   // 之后整表刷新只更新显示，不覆盖草稿名单。
   const openSessionRef = useRef(0)
   const rosterSessionRef = useRef(0)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+
+  const impactFlow = useImpactSaveFlow<SiteSaveRequest>({
+    check: async ({ check }) => {
+      const plan = await checkSiteDomainImpact(check)
+      if (plan.kind === 'blocked') throw new SiteImpactBlockedError(plan.message)
+      return plan.kind === 'confirm' ? plan.impacts : []
+    },
+    save: ({ submit }) => {
+      submittingRef.current = true
+      mutation.mutate(submit)
+    },
+    onCheckFailed: (error) => {
+      if (error instanceof SiteImpactBlockedError) {
+        // 站点名单或账号与整表缓存不一致被拦截：让整表账号缓存失效，按提示重开时拿到新基准。
+        void queryClient.invalidateQueries({ queryKey: allAccountsQueryKey })
+        setMessage(error.message)
+        return
+      }
+      setMessage(DOMAIN_IMPACT_CHECK_FAILED_MESSAGE)
+    },
+  })
+
+  const captureReturnFocus = () => {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      returnFocusRef.current = document.activeElement
+    }
+  }
+
+  const handleImpactCloseAutoFocus = (event: Event) => {
+    event.preventDefault()
+    const target = returnFocusRef.current
+    returnFocusRef.current = null
+    if (target?.isConnected) target.focus()
+  }
 
   // 分类快捷按钮的数据只在弹窗打开时请求；加载失败时按钮不显示，也不影响填表单。
   const categoriesQuery = useQuery({
@@ -196,6 +229,13 @@ export function SiteFormDialog({
     })
     return () => cancelAnimationFrame(frame)
   }, [open, site])
+
+  // 打开、关闭或切换站点时丢弃在途检查与确认结果，避免旧响应落到新表单上。
+  useEffect(() => {
+    impactFlow.reset()
+  }, [open, site, impactFlow.reset])
+
+  useEffect(() => () => impactFlow.dispose(), [impactFlow.dispose])
 
   // 编辑时，等整表账号完整新取回成功后建立初值与基准；之后就绪状态下的刷新不覆盖草稿。
   useEffect(() => {
@@ -282,6 +322,7 @@ export function SiteFormDialog({
       return { kind: 'saved', row: savedRow }
     },
     onSuccess: (result, variables) => {
+      impactFlow.clearConfirm()
       const editingMode = variables.site != null
       if (result.kind === 'unchanged') {
         onOpenChange(false)
@@ -315,6 +356,7 @@ export function SiteFormDialog({
       onOpenChange(false)
     },
     onError: (error: unknown) => {
+      impactFlow.clearConfirm()
       // 与账号、域名表单的 404 行为一致：目标站点已被别处删除时刷新受影响的缓存，
       // 但保留弹窗与草稿显示错误，允许用户自行关闭。
       if (error instanceof ApiError && error.status === 404) {
@@ -329,11 +371,20 @@ export function SiteFormDialog({
     },
     onSettled: () => {
       submittingRef.current = false
+      impactFlow.settle()
     },
   })
 
-  const userActionsBlocked = () => submittingRef.current || mutation.isPending
+  const busy = mutation.isPending || impactFlow.isBusy()
+  const userActionsBlocked = () =>
+    submittingRef.current || mutation.isPending || impactFlow.isBusy()
   const outerCloseBlocked = () => userActionsBlocked() || accountDialogOpen
+  /** 检查、确认与真正写入期间阻止任何草稿变更，保证预览、确认与写入同一份输入。 */
+  const editValues = (updater: (prev: SiteFormValues) => SiteFormValues) => {
+    if (userActionsBlocked()) return false
+    setValues(updater)
+    return true
+  }
   const rosterEditable = canManageSiteAccounts({
     editing,
     accountsStatus,
@@ -355,8 +406,10 @@ export function SiteFormDialog({
     }
     const editingCurrent = site != null
     const fieldsChanged = site ? siteFieldsChanged(values, site) : true
-    const plan = planSiteSave({
+    const plan = planSiteSubmit({
       editing: editingCurrent,
+      site: site ?? null,
+      values,
       fieldsChanged,
       accountIds,
       baselineAccountIds: editingCurrent ? baselineAccountIds : [],
@@ -368,13 +421,15 @@ export function SiteFormDialog({
       return
     }
     setMessage(null)
-    submittingRef.current = true
-    mutation.mutate({
-      values,
-      site: site ?? null,
-      writeFields: plan.writeFields,
-      putAccountIds: plan.putAccountIds,
-    })
+    if (plan.kind === 'direct') {
+      submittingRef.current = true
+      mutation.mutate(plan.submit)
+      return
+    }
+    // 任何名单 PUT 之前都要先检查这次保存会不会触发 0020 清空域名账号；
+    // 没有影响时检查流程会直接按原载荷保存。
+    captureReturnFocus()
+    impactFlow.request(plan.request)
   }
 
   // 用户关闭的统一入口（右上角 × / Esc / 遮罩 / 取消都经 Dialog 根级或按钮走到这里）：
@@ -430,7 +485,7 @@ export function SiteFormDialog({
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent
           onCloseAutoFocus={onCloseAutoFocus}
-          closeDisabled={mutation.isPending || undefined}
+          closeDisabled={busy || undefined}
           // 保存中或嵌套账号弹窗打开时不允许 Esc 或点遮罩关闭：迟到的响应会落到下一次打开的表单上，
           // 嵌套弹窗打开时点它也可能被外层误判为「点在外面」。
           onEscapeKeyDown={(event) => {
@@ -457,8 +512,9 @@ export function SiteFormDialog({
                   id="site-form-name"
                   ref={nameRef}
                   value={values.name}
+                  readOnly={busy}
                   onChange={(event) => {
-                    setValues((prev) => ({ ...prev, name: event.target.value }))
+                    if (!editValues((prev) => ({ ...prev, name: event.target.value }))) return
                     clearError('name')
                   }}
                   aria-invalid={errors.name ? true : undefined}
@@ -478,8 +534,9 @@ export function SiteFormDialog({
                   id="site-form-url"
                   ref={urlRef}
                   value={values.url}
+                  readOnly={busy}
                   onChange={(event) => {
-                    setValues((prev) => ({ ...prev, url: event.target.value }))
+                    if (!editValues((prev) => ({ ...prev, url: event.target.value }))) return
                     clearError('url')
                   }}
                   aria-invalid={errors.url ? true : undefined}
@@ -499,8 +556,9 @@ export function SiteFormDialog({
                   id="site-form-category"
                   ref={categoryRef}
                   value={values.category}
+                  readOnly={busy}
                   onChange={(event) => {
-                    setValues((prev) => ({ ...prev, category: event.target.value }))
+                    if (!editValues((prev) => ({ ...prev, category: event.target.value }))) return
                     clearError('category')
                   }}
                   aria-invalid={errors.category ? true : undefined}
@@ -524,13 +582,15 @@ export function SiteFormDialog({
                           variant="outline"
                           size="sm"
                           aria-pressed={pressed}
+                          aria-disabled={busy || undefined}
                           title={name}
                           className={cn(
                             'h-7 max-w-44 px-2.5 text-xs',
                             pressed && 'bg-secondary text-secondary-foreground',
+                            busy && 'cursor-not-allowed opacity-50',
                           )}
                           onClick={() => {
-                            setValues((prev) => ({ ...prev, category: name }))
+                            if (!editValues((prev) => ({ ...prev, category: name }))) return
                             clearError('category')
                             categoryRef.current?.focus()
                           }}
@@ -549,8 +609,9 @@ export function SiteFormDialog({
                     id="site-form-icon-url"
                     ref={iconUrlRef}
                     value={values.iconUrl}
+                    readOnly={busy}
                     onChange={(event) => {
-                      setValues((prev) => ({ ...prev, iconUrl: event.target.value }))
+                      if (!editValues((prev) => ({ ...prev, iconUrl: event.target.value }))) return
                       clearError('iconUrl')
                     }}
                     aria-invalid={errors.iconUrl ? true : undefined}
@@ -578,9 +639,10 @@ export function SiteFormDialog({
                   id="site-form-notes"
                   ref={notesRef}
                   value={values.notes}
-                  onChange={(event) =>
-                    setValues((prev) => ({ ...prev, notes: event.target.value }))
-                  }
+                  readOnly={busy}
+                  onChange={(event) => {
+                    editValues((prev) => ({ ...prev, notes: event.target.value }))
+                  }}
                   maxLength={SITE_NOTES_MAX_LENGTH}
                   aria-invalid={errors.notes ? true : undefined}
                   aria-describedby={errors.notes ? 'site-form-notes-error' : undefined}
@@ -597,7 +659,7 @@ export function SiteFormDialog({
                 accountIds={accountIds}
                 accounts={accounts}
                 status={pickerStatus}
-                busy={mutation.isPending}
+                busy={busy}
                 locked={!rosterEditable}
                 onAdd={addAccount}
                 onRemove={removeAccount}
@@ -616,10 +678,10 @@ export function SiteFormDialog({
               <Button
                 type="button"
                 variant="outline"
-                aria-disabled={mutation.isPending || undefined}
+                aria-disabled={busy || undefined}
                 className={cn(
                   'h-10 w-full touch-manipulation sm:h-8 sm:w-auto',
-                  mutation.isPending && 'opacity-50',
+                  busy && 'opacity-50',
                 )}
                 onClick={() => handleOpenChange(false)}
               >
@@ -627,13 +689,19 @@ export function SiteFormDialog({
               </Button>
               <Button
                 type="submit"
-                aria-disabled={mutation.isPending || undefined}
+                aria-disabled={busy || undefined}
                 className={cn(
                   'h-10 w-full touch-manipulation sm:h-8 sm:w-auto',
-                  mutation.isPending && 'opacity-50',
+                  busy && 'opacity-50',
                 )}
               >
-                {mutation.isPending ? '保存中…' : editing ? '保存' : '新建'}
+                {mutation.isPending
+                  ? '保存中…'
+                  : impactFlow.checking
+                    ? '检查中…'
+                    : editing
+                      ? '保存'
+                      : '新建'}
               </Button>
             </div>
           </form>
@@ -646,6 +714,16 @@ export function SiteFormDialog({
         createSiteId={site?.id}
         onCreated={handleAccountCreated}
         onCloseAutoFocus={handleAccountDialogCloseAutoFocus}
+      />
+      <DomainImpactDialog
+        open={open && impactFlow.confirmOpen}
+        impacts={impactFlow.impacts}
+        pending={mutation.isPending}
+        onOpenChange={(next) => {
+          if (!next) impactFlow.cancel()
+        }}
+        onConfirm={() => impactFlow.confirm()}
+        onCloseAutoFocus={handleImpactCloseAutoFocus}
       />
     </>
   )

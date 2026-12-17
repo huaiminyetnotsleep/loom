@@ -82,6 +82,7 @@ function renderPicker(
   siteIds: number[] = [],
   overrides: {
     open?: boolean
+    busy?: boolean
     onAdd?: ReturnType<typeof vi.fn>
     onRemove?: ReturnType<typeof vi.fn>
   } = {},
@@ -92,6 +93,7 @@ function renderPicker(
     <AccountSitePicker
       siteIds={siteIds}
       open={overrides.open ?? true}
+      busy={overrides.busy}
       onAdd={onAdd}
       onRemove={onRemove}
     />,
@@ -242,5 +244,27 @@ describe('AccountSitePicker failure', () => {
     // 重试入口透传 refetch：点击即重新拉取整表站点。
     ;(mocks.errorRowProps?.onRetry as () => void)()
     expect(refetch).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AccountSitePicker busy', () => {
+  it('intercepts selection changes while busy and disables the selecting trigger', () => {
+    mockQuery({ data: { sites, total: 3 }, isSuccess: true })
+    const onAdd = vi.fn()
+    renderPicker([], { busy: true, onAdd })
+
+    expect(mocks.filterProps?.disabled).toBe(true)
+    const onValueChange = mocks.filterProps?.onValueChange as (value: string) => void
+    onValueChange('7')
+    expect(onAdd).not.toHaveBeenCalled()
+  })
+
+  it('keeps remove buttons focusable and suppresses removals while busy', () => {
+    mockQuery({ data: { sites, total: 3 }, isSuccess: true })
+    const { markup } = renderPicker([7])
+
+    expect(markup).toContain('aria-label="移除站点 gamma"')
+    expect(markup).not.toContain('disabled=""')
+    expect(renderPicker([7], { busy: true }).markup).toContain('aria-disabled="true"')
   })
 })

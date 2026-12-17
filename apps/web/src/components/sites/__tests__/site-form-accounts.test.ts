@@ -8,6 +8,7 @@ import {
   initialSiteAccountIds,
   isSiteAccountsQueryFresh,
   planSiteSave,
+  planSiteSubmit,
   sameSiteAccountSet,
   siteAccountChips,
   siteAccountRosterChanged,
@@ -495,5 +496,114 @@ describe('planSiteSave', () => {
       writeFields: true,
       putAccountIds: null,
     })
+  })
+})
+
+describe('planSiteSubmit', () => {
+  const values = {
+    name: 'V2EX',
+    url: 'https://v2ex.com',
+    category: '论坛',
+    iconUrl: '',
+    notes: '',
+  }
+  const site = {
+    id: 5,
+    name: 'V2EX',
+    url: 'https://v2ex.com',
+    category: '论坛',
+    icon_url: null,
+    notes: null,
+    is_active: true,
+  }
+
+  it('freezes a create without a roster as a direct submit', () => {
+    const plan = planSiteSubmit({
+      editing: false,
+      site: null,
+      values,
+      fieldsChanged: true,
+      accountIds: [],
+      baselineAccountIds: [],
+      rosterEstablished: true,
+      accountsStatus: 'ready',
+    })
+    expect(plan).toEqual({
+      kind: 'direct',
+      submit: { values, site: null, writeFields: true, putAccountIds: null },
+    })
+  })
+
+  it('routes a create with a roster through the impact check with an empty baseline', () => {
+    const plan = planSiteSubmit({
+      editing: false,
+      site: null,
+      values,
+      fieldsChanged: true,
+      accountIds: [2, 1],
+      baselineAccountIds: [],
+      rosterEstablished: true,
+      accountsStatus: 'ready',
+    })
+    expect(plan).toEqual({
+      kind: 'check',
+      request: {
+        submit: { values, site: null, writeFields: true, putAccountIds: [2, 1] },
+        check: { editingSiteId: null, baselineAccountIds: [], draftAccountIds: [2, 1] },
+      },
+    })
+  })
+
+  it('routes an edited roster change through the check with the opened baseline and site id', () => {
+    const plan = planSiteSubmit({
+      editing: true,
+      site,
+      values,
+      fieldsChanged: false,
+      accountIds: [1, 3],
+      baselineAccountIds: [1, 2],
+      rosterEstablished: true,
+      accountsStatus: 'ready',
+    })
+    expect(plan).toEqual({
+      kind: 'check',
+      request: {
+        submit: { values, site, writeFields: false, putAccountIds: [1, 3] },
+        check: { editingSiteId: 5, baselineAccountIds: [1, 2], draftAccountIds: [1, 3] },
+      },
+    })
+  })
+
+  it('saves edited fields directly when the roster is unchanged', () => {
+    const plan = planSiteSubmit({
+      editing: true,
+      site,
+      values,
+      fieldsChanged: true,
+      accountIds: [2, 1],
+      baselineAccountIds: [1, 2],
+      rosterEstablished: true,
+      accountsStatus: 'ready',
+    })
+    expect(plan).toEqual({
+      kind: 'direct',
+      submit: { values, site, writeFields: true, putAccountIds: null },
+    })
+  })
+
+  it('propagates blocked plans without building a request payload', () => {
+    const plan = planSiteSubmit({
+      editing: true,
+      site,
+      values,
+      fieldsChanged: true,
+      accountIds: [1],
+      baselineAccountIds: [1, 2],
+      rosterEstablished: false,
+      accountsStatus: 'error',
+    })
+    expect(plan.kind).toBe('blocked')
+    if (plan.kind !== 'blocked') return
+    expect(plan.reason).toBe('roster_not_ready')
   })
 })

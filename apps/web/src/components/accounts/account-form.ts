@@ -9,6 +9,8 @@ import {
 } from '@loom/contracts/accounts'
 import type { AccountPatch } from '@loom/contracts/accounts'
 import type { AccountRow, CreateAccountInput } from '@/api'
+import { accountEditImpactCheckSiteIds } from '@/components/domains/domain-account-impact'
+import type { AccountDomainImpactInput } from '@/components/domains/domain-account-impact'
 
 /** 表单字段；标签输入框里的未确认文本单独存放在 tagInput。 */
 export interface AccountFormValues {
@@ -167,4 +169,52 @@ export function diffAccountPatch(
 /** 把一个新标签并入已选列表；规范化沿用账号契约（去空格、折叠英文大小写、去重、上限）。 */
 export function addTag(values: string[], value: string): { tags: string[]; error: string | null } {
   return normalizeAccountTags([...values, value])
+}
+
+/** 单次提交冻结的载荷：回调只读 variables，不读组件闭包。 */
+export type AccountFormSubmit =
+  | { mode: 'create'; input: CreateAccountInput; round: number }
+  | { mode: 'edit'; accountId: number; input: AccountPatch; round: number }
+
+/** 一次保存请求及其域名影响检查所需的冻结输入。 */
+export interface AccountSaveRequest {
+  submit: AccountFormSubmit
+  check: AccountDomainImpactInput
+}
+
+/** 账号编辑提交的走向：零改动关闭、直接 PATCH，或先检查域名影响。 */
+export type AccountEditSubmitPlan =
+  | { kind: 'unchanged' }
+  | { kind: 'direct'; submit: AccountFormSubmit }
+  | { kind: 'check'; request: AccountSaveRequest }
+
+/**
+ * 账号编辑提交决策：PATCH 真正写入非空 site_ids 时一律先检查域名影响，
+ * 不凭打开表单时的本地站点快照跳过；未写 site_ids 或最终清空站点才直接保存。
+ */
+export function planAccountEditSubmit(
+  account: AccountRow,
+  values: AccountFormValues,
+  round: number,
+): AccountEditSubmitPlan {
+  const patch = diffAccountPatch(account, values)
+  if (patch === null) return { kind: 'unchanged' }
+  const submit: AccountFormSubmit = {
+    mode: 'edit',
+    accountId: account.id,
+    input: patch,
+    round,
+  }
+  const nextSiteIds = accountEditImpactCheckSiteIds(patch.site_ids)
+  if (nextSiteIds === null) return { kind: 'direct', submit }
+  return {
+    kind: 'check',
+    request: {
+      submit,
+      check: {
+        account: { id: account.id, name: account.name, identifier: account.identifier },
+        nextSiteIds,
+      },
+    },
+  }
 }

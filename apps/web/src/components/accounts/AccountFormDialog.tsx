@@ -6,12 +6,12 @@ import {
   accountTagsQueryKey,
   accountsQueryKey,
   createAccount,
+  domainsQueryKey,
   listAccountTags,
   updateAccount,
 } from '@/api'
-import type { AccountRow, CreateAccountInput } from '@/api'
+import type { AccountRow } from '@/api'
 import { ACCOUNT_NOTES_MAX_LENGTH } from '@loom/contracts/accounts'
-import type { AccountPatch } from '@loom/contracts/accounts'
 import { ApiError } from '@/api/client'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -27,6 +27,12 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { confirmPendingTag } from '@/components/shared/tag-input'
+import { DomainImpactDialog } from '@/components/domains/DomainImpactDialog'
+import {
+  DOMAIN_IMPACT_CHECK_FAILED_MESSAGE,
+  checkAccountDomainImpact,
+} from '@/components/domains/domain-account-impact'
+import { useImpactSaveFlow } from '@/components/domains/impact-save-flow'
 import { AccountTagInput } from './AccountTagInput'
 import { AccountSitePicker } from './AccountSitePicker'
 import { describeAccountError } from './account-errors'
@@ -34,12 +40,18 @@ import { invalidateSiteCounts } from './invalidate-site-counts'
 import { notifyAccountCreated, notifyAccountUpdated } from './account-toast'
 import {
   addTag,
-  diffAccountPatch,
   initialFormValues,
+  planAccountEditSubmit,
   toAccountInput,
   validateAccountForm,
 } from './account-form'
-import type { AccountFormField, AccountFormErrors, AccountFormValues } from './account-form'
+import type {
+  AccountFormField,
+  AccountFormErrors,
+  AccountFormSubmit,
+  AccountFormValues,
+  AccountSaveRequest,
+} from './account-form'
 
 /** 字段顺序；提交校验失败时按此顺序聚焦第一个出错的输入框。 */
 const FIELD_ORDER: AccountFormField[] = ['name', 'identifier', 'email', 'passwordLocation', 'notes']
@@ -53,14 +65,6 @@ function changesSiteCounts(variables: AccountFormSubmit): boolean {
   if (variables.mode === 'create') return (variables.input.site_ids?.length ?? 0) > 0
   return variables.input.site_ids !== undefined
 }
-
-/**
- * 单次提交冻结的目标与载荷：回调只读 variables，不读组件闭包，
- * 迟到的响应不会落到别的账号或下一次打开的表单上。
- */
-type AccountFormSubmit =
-  | { mode: 'create'; input: CreateAccountInput; round: number }
-  | { mode: 'edit'; accountId: number; input: AccountPatch; round: number }
 
 export interface AccountFormDialogProps {
   open: boolean
@@ -121,6 +125,29 @@ export function AccountFormDialog({
   // 提交失败不标记，允许原地重试。上一轮的迟到响应凭轮次号被丢弃。
   const roundRef = useRef(0)
   const roundClosedRef = useRef(0)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+
+  const impactFlow = useImpactSaveFlow<AccountSaveRequest>({
+    check: ({ check }) => checkAccountDomainImpact(check.account, check.nextSiteIds),
+    save: ({ submit }) => {
+      submittingRef.current = true
+      mutation.mutate(submit)
+    },
+    onCheckFailed: () => setMessage(DOMAIN_IMPACT_CHECK_FAILED_MESSAGE),
+  })
+
+  const captureReturnFocus = () => {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      returnFocusRef.current = document.activeElement
+    }
+  }
+
+  const handleImpactCloseAutoFocus = (event: Event) => {
+    event.preventDefault()
+    const target = returnFocusRef.current
+    returnFocusRef.current = null
+    if (target?.isConnected) target.focus()
+  }
 
   // 每次打开时按目标账号重置：编辑完整回填，新建可带模板（“以此新建”）或预选站点、或清空并默认启用；同时清掉上次的校验与请求错误。
   useEffect(() => {
@@ -138,20 +165,17 @@ export function AccountFormDialog({
     return () => cancelAnimationFrame(frame)
   }, [open, account, template, createSiteId])
 
+  // 打开、关闭或切换目标时丢弃在途检查与确认结果，避免旧响应落到新表单上。
+  useEffect(() => {
+    impactFlow.reset()
+  }, [open, account, template, createSiteId, impactFlow.reset])
+
+  useEffect(() => () => impactFlow.dispose(), [impactFlow.dispose])
+
   // 程序化关闭当前轮次（保存成功或零改动）：先标记本轮已结束再通知外部。
   const closeRound = () => {
     roundClosedRef.current = roundRef.current
     onOpenChange(false)
-  }
-
-  // 用户关闭的统一入口（右上角 × / Esc / 遮罩 / 取消都经 Dialog 根级走到这里）：
-  // 提交中一律拦截，其余情况结束当前轮次，防止关闭动画期间再次提交。
-  const handleOpenChange = (next: boolean) => {
-    if (!next) {
-      if (submittingRef.current) return
-      roundClosedRef.current = roundRef.current
-    }
-    onOpenChange(next)
   }
 
   const mutation = useMutation({
@@ -171,7 +195,12 @@ export function AccountFormDialog({
       // 站点关联变化会让站点列表的账号数过期：标记 sites 前缀，回到站点页即重取；
       // refetchType 'none' 不触发立即取数，不给正打开的表单（订阅整表站点候选）添请求。
       if (changesSiteCounts(variables)) void invalidateSiteCounts(queryClient)
+      // 账号站点集合变化可能触发 0020 清空域名上的账号关联（含首次挂站点）；写成功后失效域名缓存。
+      if (variables.mode === 'edit' && variables.input.site_ids !== undefined) {
+        void queryClient.invalidateQueries({ queryKey: domainsQueryKey })
+      }
       if (variables.round !== roundRef.current) return
+      impactFlow.clearConfirm()
       if (variables.mode === 'edit') {
         notifyAccountUpdated(row)
       } else {
@@ -182,6 +211,7 @@ export function AccountFormDialog({
     },
     onError: (error: unknown, variables) => {
       if (variables.round !== roundRef.current) return
+      impactFlow.clearConfirm()
       // 404 说明目标账号已被删除：刷新列表、标签候选、站点候选与邮箱候选；其站点关联也随之消失，
       // 站点列表的账号数一并标记过期；草稿保留、弹窗不关，可直接修改后重试。
       if (error instanceof ApiError && error.status === 404) {
@@ -197,8 +227,29 @@ export function AccountFormDialog({
     },
     onSettled: () => {
       submittingRef.current = false
+      impactFlow.settle()
     },
   })
+
+  const busy = mutation.isPending || impactFlow.isBusy()
+  const userActionsBlocked = () =>
+    submittingRef.current || mutation.isPending || impactFlow.isBusy()
+  /** 检查、确认与真正写入期间阻止任何草稿变更，保证预览、确认与写入同一份输入。 */
+  const editDraft = (updater: (prev: AccountFormValues) => AccountFormValues) => {
+    if (userActionsBlocked()) return false
+    setValues(updater)
+    return true
+  }
+
+  // 用户关闭的统一入口（右上角 × / Esc / 遮罩 / 取消都经 Dialog 根级走到这里）：
+  // 检查或提交中一律拦截，其余情况结束当前轮次，防止关闭动画期间再次提交。
+  const handleOpenChange = (next: boolean) => {
+    if (!next) {
+      if (userActionsBlocked()) return
+      roundClosedRef.current = roundRef.current
+    }
+    onOpenChange(next)
+  }
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
@@ -206,7 +257,8 @@ export function AccountFormDialog({
       !open ||
       roundClosedRef.current === roundRef.current ||
       submittingRef.current ||
-      mutation.isPending
+      mutation.isPending ||
+      impactFlow.isBusy()
     ) {
       return
     }
@@ -235,18 +287,18 @@ export function AccountFormDialog({
 
     if (account) {
       // 编辑只发真正变化的字段；全部未变时不发空 PATCH（后端会 400），直接关闭。
-      const patch = diffAccountPatch(account, next)
-      if (patch === null) {
+      const plan = planAccountEditSubmit(account, next, roundRef.current)
+      if (plan.kind === 'unchanged') {
         closeRound()
         return
       }
-      submittingRef.current = true
-      mutation.mutate({
-        mode: 'edit',
-        accountId: account.id,
-        input: patch,
-        round: roundRef.current,
-      })
+      if (plan.kind === 'direct') {
+        submittingRef.current = true
+        mutation.mutate(plan.submit)
+        return
+      }
+      captureReturnFocus()
+      impactFlow.request(plan.request)
       return
     }
     submittingRef.current = true
@@ -258,217 +310,263 @@ export function AccountFormDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent
-        onCloseAutoFocus={onCloseAutoFocus}
-        closeDisabled={mutation.isPending || undefined}
-        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg md:max-w-xl"
-      >
-        <div className="shrink-0 border-b border-border/70 px-5 py-4">
-          <DialogHeader className="pr-8">
-            <DialogTitle>{editing ? '编辑账号' : '新建账号'}</DialogTitle>
-            <DialogDescription className="sr-only">
-              填写账号名称、登录账号、绑定邮箱、所属站点、标签、密码库位置与备注
-            </DialogDescription>
-          </DialogHeader>
-        </div>
-        {/* 浏览器会把「登录账号 + 邮箱」识别成登录表单：整体关闭自动填充与原生校验气泡，错误一律就近显示。 */}
-        <form
-          onSubmit={submit}
-          autoComplete="off"
-          noValidate
-          className="flex min-h-0 flex-1 flex-col"
+    <>
+      <Dialog open={open} onOpenChange={handleOpenChange}>
+        <DialogContent
+          onCloseAutoFocus={onCloseAutoFocus}
+          closeDisabled={busy || undefined}
+          onEscapeKeyDown={(event) => {
+            if (userActionsBlocked()) event.preventDefault()
+          }}
+          onInteractOutside={(event) => {
+            if (userActionsBlocked()) event.preventDefault()
+          }}
+          className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg md:max-w-xl"
         >
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="account-form-name">账号名称</Label>
-              <Input
-                id="account-form-name"
-                ref={nameRef}
-                value={values.name}
-                onChange={(event) => {
-                  setValues((prev) => ({ ...prev, name: event.target.value }))
-                  clearError('name')
-                }}
-                aria-invalid={errors.name ? true : undefined}
-                aria-describedby={errors.name ? 'account-form-name-error' : undefined}
-                placeholder="可选，例如 GitHub 工作号"
-                className="h-10 sm:h-8"
-              />
-              {errors.name && (
-                <p id="account-form-name-error" className="text-sm text-destructive">
-                  {errors.name}
-                </p>
-              )}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="account-form-identifier">登录账号</Label>
-              <Input
-                id="account-form-identifier"
-                ref={identifierRef}
-                value={values.identifier}
-                onChange={(event) => {
-                  setValues((prev) => ({ ...prev, identifier: event.target.value }))
-                  clearError('identifier')
-                }}
-                aria-invalid={errors.identifier ? true : undefined}
-                aria-describedby={errors.identifier ? 'account-form-identifier-error' : undefined}
-                placeholder="网站上的用户名、邮箱或手机号"
-                className="h-10 sm:h-8"
-              />
-              {errors.identifier && (
-                <p id="account-form-identifier-error" className="text-sm text-destructive">
-                  {errors.identifier}
-                </p>
-              )}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="account-form-email">绑定邮箱</Label>
-              <Input
-                id="account-form-email"
-                ref={emailRef}
-                type="email"
-                value={values.email}
-                onChange={(event) => {
-                  setValues((prev) => ({ ...prev, email: event.target.value }))
-                  clearError('email')
-                }}
-                aria-invalid={errors.email ? true : undefined}
-                aria-describedby={errors.email ? 'account-form-email-error' : undefined}
-                placeholder="可选，可与登录账号不同"
-                className="h-10 sm:h-8"
-              />
-              {errors.email && (
-                <p id="account-form-email-error" className="text-sm text-destructive">
-                  {errors.email}
-                </p>
-              )}
-            </div>
-            <AccountSitePicker
-              siteIds={values.siteIds}
-              open={open}
-              onAdd={(siteId) =>
-                setValues((prev) =>
-                  prev.siteIds.includes(siteId)
-                    ? prev
-                    : { ...prev, siteIds: [...prev.siteIds, siteId] },
-                )
-              }
-              onRemove={(siteId) =>
-                setValues((prev) => ({
-                  ...prev,
-                  siteIds: prev.siteIds.filter((id) => id !== siteId),
-                }))
-              }
-            />
-            <AccountTagInput
-              tags={values.tags}
-              tagInput={values.tagInput}
-              error={tagMessage}
-              inputRef={tagInputRef}
-              suggestions={tagsQuery.data?.tags}
-              queryError={tagsQuery.isError}
-              onRetry={() => void tagsQuery.refetch()}
-              onChange={(tags, tagInput) => setValues((prev) => ({ ...prev, tags, tagInput }))}
-              onTagsChange={(tags) => setValues((prev) => ({ ...prev, tags }))}
-              onTagInputChange={(tagInput) => setValues((prev) => ({ ...prev, tagInput }))}
-              onErrorChange={setTagMessage}
-            />
-            <div className="space-y-1.5">
-              <Label htmlFor="account-form-password-location">密码库位置</Label>
-              <Input
-                id="account-form-password-location"
-                ref={passwordLocationRef}
-                value={values.passwordLocation}
-                onChange={(event) => {
-                  setValues((prev) => ({ ...prev, passwordLocation: event.target.value }))
-                  clearError('passwordLocation')
-                }}
-                aria-invalid={errors.passwordLocation ? true : undefined}
-                aria-describedby={
-                  errors.passwordLocation
-                    ? 'account-form-password-location-error'
-                    : 'account-form-password-location-help'
-                }
-                placeholder="可选，例如 Bitwarden → 工作 / 网站登录"
-                className="h-10 sm:h-8"
-              />
-              <p id="account-form-password-location-help" className="text-xs text-muted-foreground">
-                只记录密码在密码库中的存放位置，请勿填写真实密码。
-              </p>
-              {errors.passwordLocation && (
-                <p id="account-form-password-location-error" className="text-sm text-destructive">
-                  {errors.passwordLocation}
-                </p>
-              )}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="account-form-notes">备注</Label>
-              <Textarea
-                id="account-form-notes"
-                ref={notesRef}
-                value={values.notes}
-                onChange={(event) => {
-                  setValues((prev) => ({ ...prev, notes: event.target.value }))
-                  clearError('notes')
-                }}
-                maxLength={ACCOUNT_NOTES_MAX_LENGTH}
-                aria-invalid={errors.notes ? true : undefined}
-                aria-describedby={errors.notes ? 'account-form-notes-error' : undefined}
-                className="min-h-20 sm:min-h-16"
-                placeholder="可选，比如用途、注册方式或其他提醒"
-              />
-              {errors.notes && (
-                <p id="account-form-notes-error" className="text-sm text-destructive">
-                  {errors.notes}
-                </p>
-              )}
-            </div>
-            <div className="flex items-center justify-between gap-3 rounded-md border border-input px-3 py-2.5">
-              <div className="space-y-0.5">
-                <Label htmlFor="account-form-active">启用</Label>
-                <p className="text-xs text-muted-foreground">停用后账号仍会留在列表中</p>
+          <div className="shrink-0 border-b border-border/70 px-5 py-4">
+            <DialogHeader className="pr-8">
+              <DialogTitle>{editing ? '编辑账号' : '新建账号'}</DialogTitle>
+              <DialogDescription className="sr-only">
+                填写账号名称、登录账号、绑定邮箱、所属站点、标签、密码库位置与备注
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+          {/* 浏览器会把「登录账号 + 邮箱」识别成登录表单：整体关闭自动填充与原生校验气泡，错误一律就近显示。 */}
+          <form
+            onSubmit={submit}
+            autoComplete="off"
+            noValidate
+            className="flex min-h-0 flex-1 flex-col"
+          >
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="account-form-name">账号名称</Label>
+                <Input
+                  id="account-form-name"
+                  ref={nameRef}
+                  value={values.name}
+                  readOnly={busy}
+                  onChange={(event) => {
+                    if (!editDraft((prev) => ({ ...prev, name: event.target.value }))) return
+                    clearError('name')
+                  }}
+                  aria-invalid={errors.name ? true : undefined}
+                  aria-describedby={errors.name ? 'account-form-name-error' : undefined}
+                  placeholder="可选，例如 GitHub 工作号"
+                  className="h-10 sm:h-8"
+                />
+                {errors.name && (
+                  <p id="account-form-name-error" className="text-sm text-destructive">
+                    {errors.name}
+                  </p>
+                )}
               </div>
-              <Switch
-                id="account-form-active"
-                checked={values.isActive}
-                onCheckedChange={(checked) => setValues((prev) => ({ ...prev, isActive: checked }))}
-                aria-label="启用该账号"
+              <div className="space-y-1.5">
+                <Label htmlFor="account-form-identifier">登录账号</Label>
+                <Input
+                  id="account-form-identifier"
+                  ref={identifierRef}
+                  value={values.identifier}
+                  readOnly={busy}
+                  onChange={(event) => {
+                    if (!editDraft((prev) => ({ ...prev, identifier: event.target.value }))) return
+                    clearError('identifier')
+                  }}
+                  aria-invalid={errors.identifier ? true : undefined}
+                  aria-describedby={errors.identifier ? 'account-form-identifier-error' : undefined}
+                  placeholder="网站上的用户名、邮箱或手机号"
+                  className="h-10 sm:h-8"
+                />
+                {errors.identifier && (
+                  <p id="account-form-identifier-error" className="text-sm text-destructive">
+                    {errors.identifier}
+                  </p>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="account-form-email">绑定邮箱</Label>
+                <Input
+                  id="account-form-email"
+                  ref={emailRef}
+                  type="email"
+                  value={values.email}
+                  readOnly={busy}
+                  onChange={(event) => {
+                    if (!editDraft((prev) => ({ ...prev, email: event.target.value }))) return
+                    clearError('email')
+                  }}
+                  aria-invalid={errors.email ? true : undefined}
+                  aria-describedby={errors.email ? 'account-form-email-error' : undefined}
+                  placeholder="可选，可与登录账号不同"
+                  className="h-10 sm:h-8"
+                />
+                {errors.email && (
+                  <p id="account-form-email-error" className="text-sm text-destructive">
+                    {errors.email}
+                  </p>
+                )}
+              </div>
+              <AccountSitePicker
+                siteIds={values.siteIds}
+                open={open}
+                busy={busy}
+                onAdd={(siteId) =>
+                  editDraft((prev) =>
+                    prev.siteIds.includes(siteId)
+                      ? prev
+                      : { ...prev, siteIds: [...prev.siteIds, siteId] },
+                  )
+                }
+                onRemove={(siteId) =>
+                  editDraft((prev) => ({
+                    ...prev,
+                    siteIds: prev.siteIds.filter((id) => id !== siteId),
+                  }))
+                }
               />
+              <AccountTagInput
+                tags={values.tags}
+                tagInput={values.tagInput}
+                error={tagMessage}
+                inputRef={tagInputRef}
+                suggestions={tagsQuery.data?.tags}
+                queryError={tagsQuery.isError}
+                onRetry={() => void tagsQuery.refetch()}
+                onChange={(tags, tagInput) => editDraft((prev) => ({ ...prev, tags, tagInput }))}
+                onTagsChange={(tags) => editDraft((prev) => ({ ...prev, tags }))}
+                onTagInputChange={(tagInput) => editDraft((prev) => ({ ...prev, tagInput }))}
+                onErrorChange={(error) => {
+                  if (userActionsBlocked()) return
+                  setTagMessage(error)
+                }}
+              />
+              <div className="space-y-1.5">
+                <Label htmlFor="account-form-password-location">密码库位置</Label>
+                <Input
+                  id="account-form-password-location"
+                  ref={passwordLocationRef}
+                  value={values.passwordLocation}
+                  readOnly={busy}
+                  onChange={(event) => {
+                    if (
+                      !editDraft((prev) => ({
+                        ...prev,
+                        passwordLocation: event.target.value,
+                      }))
+                    )
+                      return
+                    clearError('passwordLocation')
+                  }}
+                  aria-invalid={errors.passwordLocation ? true : undefined}
+                  aria-describedby={
+                    errors.passwordLocation
+                      ? 'account-form-password-location-error'
+                      : 'account-form-password-location-help'
+                  }
+                  placeholder="可选，例如 Bitwarden → 工作 / 网站登录"
+                  className="h-10 sm:h-8"
+                />
+                <p
+                  id="account-form-password-location-help"
+                  className="text-xs text-muted-foreground"
+                >
+                  只记录密码在密码库中的存放位置，请勿填写真实密码。
+                </p>
+                {errors.passwordLocation && (
+                  <p id="account-form-password-location-error" className="text-sm text-destructive">
+                    {errors.passwordLocation}
+                  </p>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="account-form-notes">备注</Label>
+                <Textarea
+                  id="account-form-notes"
+                  ref={notesRef}
+                  value={values.notes}
+                  readOnly={busy}
+                  onChange={(event) => {
+                    if (!editDraft((prev) => ({ ...prev, notes: event.target.value }))) return
+                    clearError('notes')
+                  }}
+                  maxLength={ACCOUNT_NOTES_MAX_LENGTH}
+                  aria-invalid={errors.notes ? true : undefined}
+                  aria-describedby={errors.notes ? 'account-form-notes-error' : undefined}
+                  className="min-h-20 sm:min-h-16"
+                  placeholder="可选，比如用途、注册方式或其他提醒"
+                />
+                {errors.notes && (
+                  <p id="account-form-notes-error" className="text-sm text-destructive">
+                    {errors.notes}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-3 rounded-md border border-input px-3 py-2.5">
+                <div className="space-y-0.5">
+                  <Label htmlFor="account-form-active">启用</Label>
+                  <p className="text-xs text-muted-foreground">停用后账号仍会留在列表中</p>
+                </div>
+                <Switch
+                  id="account-form-active"
+                  checked={values.isActive}
+                  onCheckedChange={(checked) => {
+                    editDraft((prev) => ({ ...prev, isActive: checked }))
+                  }}
+                  aria-label="启用该账号"
+                  aria-disabled={busy || undefined}
+                  className={cn(busy && 'cursor-not-allowed opacity-50')}
+                />
+              </div>
+              {message && (
+                <p role="alert" className="text-sm text-destructive">
+                  {message}
+                </p>
+              )}
             </div>
-            {message && (
-              <p role="alert" className="text-sm text-destructive">
-                {message}
-              </p>
-            )}
-          </div>
-          {/* 保存中不用 disabled（会把焦点甩到 body），改用 aria-disabled 外观并在各入口拦截触发。 */}
-          <div className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-border/70 bg-muted/40 px-5 py-3 sm:flex sm:flex-row sm:justify-end sm:gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              aria-disabled={mutation.isPending || undefined}
-              className={cn(
-                'h-10 w-full touch-manipulation sm:h-8 sm:w-auto',
-                mutation.isPending && 'opacity-50',
-              )}
-              onClick={() => handleOpenChange(false)}
-            >
-              取消
-            </Button>
-            <Button
-              type="submit"
-              aria-disabled={mutation.isPending || undefined}
-              className={cn(
-                'h-10 w-full touch-manipulation sm:h-8 sm:w-auto',
-                mutation.isPending && 'opacity-50',
-              )}
-            >
-              {mutation.isPending ? '保存中…' : editing ? '保存' : '新建'}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+            {/* 保存中不用 disabled（会把焦点甩到 body），改用 aria-disabled 外观并在各入口拦截触发。 */}
+            <div className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-border/70 bg-muted/40 px-5 py-3 sm:flex sm:flex-row sm:justify-end sm:gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                aria-disabled={busy || undefined}
+                className={cn(
+                  'h-10 w-full touch-manipulation sm:h-8 sm:w-auto',
+                  busy && 'opacity-50',
+                )}
+                onClick={() => handleOpenChange(false)}
+              >
+                取消
+              </Button>
+              <Button
+                type="submit"
+                aria-disabled={busy || undefined}
+                className={cn(
+                  'h-10 w-full touch-manipulation sm:h-8 sm:w-auto',
+                  busy && 'opacity-50',
+                )}
+              >
+                {mutation.isPending
+                  ? '保存中…'
+                  : impactFlow.checking
+                    ? '检查中…'
+                    : editing
+                      ? '保存'
+                      : '新建'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <DomainImpactDialog
+        open={open && impactFlow.confirmOpen}
+        impacts={impactFlow.impacts}
+        pending={mutation.isPending}
+        onOpenChange={(next) => {
+          if (!next) impactFlow.cancel()
+        }}
+        onConfirm={() => impactFlow.confirm()}
+        onCloseAutoFocus={handleImpactCloseAutoFocus}
+      />
+    </>
   )
 }

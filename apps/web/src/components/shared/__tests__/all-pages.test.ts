@@ -239,3 +239,104 @@ describe('fetchAllPages', () => {
     expect(calls).toEqual([1, 2])
   })
 })
+
+describe('fetchAllPages strict mode', () => {
+  const strictOptions = (fetchPage: (page: number) => Promise<FakePage>, concurrency = 3) => ({
+    concurrency,
+    fetchPage: (page: number, signal?: AbortSignal) => {
+      void signal
+      return fetchPage(page)
+    },
+    pageRows: (page: FakePage) => page.rows,
+    rowKey: (row: number) => row,
+    strict: { pageSize: 100 },
+  })
+
+  it('accepts a complete multi-page list', async () => {
+    const server = fakeServer(230)
+    const result = await fetchAllPages(strictOptions(server.fetchPage))
+
+    expect(result.rows).toHaveLength(230)
+    expect(result.total).toBe(230)
+    expect(server.calls).toEqual([
+      { page: 1, pageSize: 100 },
+      { page: 2, pageSize: 100 },
+      { page: 3, pageSize: 100 },
+    ])
+  })
+
+  it('accepts an empty list with total 0', async () => {
+    const server = fakeServer(0)
+    const result = await fetchAllPages(strictOptions(server.fetchPage))
+
+    expect(result).toEqual({ rows: [], total: 0 })
+    expect(server.calls).toEqual([{ page: 1, pageSize: 100 }])
+  })
+
+  it('rejects a repeated id on the second page instead of silently deduplicating', async () => {
+    const server = fakeServer(101)
+    const fetchPage = async (page: number) => {
+      const dto = await server.fetchPage(page)
+      // total=101 的第二页本应只有 id 101；这里返回第一页已出现过的 id 100。
+      return page === 2 ? { ...dto, rows: [100] } : dto
+    }
+
+    await expect(fetchAllPages(strictOptions(fetchPage))).rejects.toThrow()
+  })
+
+  it('rejects when the total grows or shrinks between pages', async () => {
+    for (const changedTotal of [100, 102]) {
+      const server = fakeServer(101)
+      const fetchPage = async (page: number) => {
+        const dto = await server.fetchPage(page)
+        return page === 2 ? { ...dto, total: changedTotal } : dto
+      }
+
+      await expect(fetchAllPages(strictOptions(fetchPage))).rejects.toThrow()
+    }
+  })
+
+  it('rejects when a page has fewer or more rows than the total requires', async () => {
+    const missingFirst = async (page: number) => {
+      const dto = await fakeServer(101).fetchPage(page)
+      return page === 1 ? { ...dto, rows: dto.rows.slice(0, 99) } : dto
+    }
+    await expect(fetchAllPages(strictOptions(missingFirst))).rejects.toThrow()
+
+    const missingLast = async (page: number) => {
+      const dto = await fakeServer(101).fetchPage(page)
+      return page === 2 ? { ...dto, rows: [] } : dto
+    }
+    await expect(fetchAllPages(strictOptions(missingLast))).rejects.toThrow()
+
+    const extraLast = async (page: number) => {
+      const dto = await fakeServer(101).fetchPage(page)
+      return page === 2 ? { ...dto, rows: [101, 102] } : dto
+    }
+    await expect(fetchAllPages(strictOptions(extraLast))).rejects.toThrow()
+  })
+
+  it('rejects when a page reports the wrong page number or page size', async () => {
+    const wrongPage = async (page: number) => {
+      const dto = await fakeServer(101).fetchPage(page)
+      return page === 2 ? { ...dto, page: 1 } : dto
+    }
+    await expect(fetchAllPages(strictOptions(wrongPage))).rejects.toThrow()
+
+    const wrongSize = async (page: number) => {
+      const dto = await fakeServer(101).fetchPage(page)
+      return page === 1 ? { ...dto, pageSize: 50 } : dto
+    }
+    await expect(fetchAllPages(strictOptions(wrongSize))).rejects.toThrow()
+  })
+
+  it('rejects an empty page that still claims rows remain on a later page', async () => {
+    const server = fakeServer(500)
+    const fetchPage = async (page: number) => {
+      const dto = await server.fetchPage(page)
+      return page === 2 ? { ...dto, rows: [] } : dto
+    }
+
+    await expect(fetchAllPages(strictOptions(fetchPage))).rejects.toThrow()
+  })
+})

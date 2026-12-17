@@ -47,7 +47,58 @@ async function mapWithConcurrency<T, R>(
   return results
 }
 
-export interface AllPagesOptions<Row, Page extends { total: number; pageSize: number }> {
+/** 严格模式下列表分页元数据或行完整性不一致时抛出的错误。 */
+export class AllPagesIntegrityError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'AllPagesIntegrityError'
+  }
+}
+
+export interface AllPagesStrictOptions {
+  /** 调用方请求时使用的页大小；每页响应的 pageSize 必须等于它。 */
+  pageSize: number
+}
+
+/** 严格模式下核对一页响应并返回其总数。 */
+function assertStrictPage<Page extends { total: number; pageSize: number; page?: number }>(
+  page: number,
+  dto: Page,
+  rowCount: number,
+  expected: { total: number | null; pageSize: number },
+): number {
+  if (dto.page !== page) {
+    throw new AllPagesIntegrityError(
+      `第 ${page} 页响应的页码不一致（预期 ${page}，收到 ${String(dto.page)}）`,
+    )
+  }
+  if (dto.pageSize !== expected.pageSize) {
+    throw new AllPagesIntegrityError(
+      `第 ${page} 页响应的每页条数不一致（预期 ${expected.pageSize}，收到 ${String(dto.pageSize)}）`,
+    )
+  }
+  if (!Number.isSafeInteger(dto.total) || dto.total < 0) {
+    throw new AllPagesIntegrityError(`第 ${page} 页响应的总数无效（收到 ${String(dto.total)}）`)
+  }
+  if (expected.total !== null && dto.total !== expected.total) {
+    throw new AllPagesIntegrityError(
+      `第 ${page} 页响应的总数与首页不一致（预期 ${expected.total}，收到 ${dto.total}）`,
+    )
+  }
+  const start = (page - 1) * expected.pageSize
+  const expectedRows = start >= dto.total ? 0 : Math.min(expected.pageSize, dto.total - start)
+  if (rowCount !== expectedRows) {
+    throw new AllPagesIntegrityError(
+      `第 ${page} 页响应行数与总数不一致（预期 ${expectedRows}，收到 ${rowCount}）`,
+    )
+  }
+  return dto.total
+}
+
+export interface AllPagesOptions<
+  Row,
+  Page extends { total: number; pageSize: number; page?: number },
+> {
   /** 取指定页码的单页响应（筛选条件与页大小由调用方在闭包里带上；第一页即页码 1）。 */
   fetchPage: (page: number, signal?: AbortSignal) => Promise<Page>
   /** 从单页响应里取出本页的行（各模块的行字段名不同）。 */
@@ -56,6 +107,12 @@ export interface AllPagesOptions<Row, Page extends { total: number; pageSize: nu
   rowKey: (row: Row) => number
   /** 同时在途的补页请求上限。 */
   concurrency: number
+  /**
+   * 严格模式（默认关闭）：核对每页的页号、pageSize、total 与预期行数，并要求聚合后
+   * 按 rowKey 无重复、去重行数与首页 total 一致；任何不一致都抛出 AllPagesIntegrityError，
+   * 不返回不完整结果。缺省时保持原有宽松行为（按 rowKey 去重并容忍缺行）。
+   */
+  strict?: AllPagesStrictOptions
 }
 
 /** 整表加载的结果：去重后的全部行（按页码顺序）与首页响应给出的总数。 */
@@ -75,27 +132,55 @@ export interface AllPagesResult<Row> {
  * 派发任何后续页，并以 AbortError 向上结束（由 Query 识别为取消，不进入
  * 用户可见的错误态）。
  */
-export async function fetchAllPages<Row, Page extends { total: number; pageSize: number }>(
-  options: AllPagesOptions<Row, Page>,
-  signal?: AbortSignal,
-): Promise<AllPagesResult<Row>> {
+export async function fetchAllPages<
+  Row,
+  Page extends { total: number; pageSize: number; page?: number },
+>(options: AllPagesOptions<Row, Page>, signal?: AbortSignal): Promise<AllPagesResult<Row>> {
   // 进入时已中止（查询在排队期间被取消）则直接抛出，不发出任何请求。
   signal?.throwIfAborted()
+  const strict = options.strict
+  if (strict && (!Number.isSafeInteger(strict.pageSize) || strict.pageSize <= 0)) {
+    throw new AllPagesIntegrityError(`页大小无效（收到 ${String(strict.pageSize)}）`)
+  }
+
   const first = await options.fetchPage(1, signal)
+  const firstRows = options.pageRows(first)
+  if (strict) {
+    assertStrictPage(1, first, firstRows.length, { total: null, pageSize: strict.pageSize })
+  }
 
   const collected = new Map<number, Row>()
   const collect = (rows: readonly Row[]) => {
-    for (const row of rows) collected.set(options.rowKey(row), row)
+    for (const row of rows) {
+      const key = options.rowKey(row)
+      if (strict && collected.has(key)) {
+        throw new AllPagesIntegrityError(`列表中出现了重复的记录编号 ${key}`)
+      }
+      collected.set(key, row)
+    }
   }
-  collect(options.pageRows(first))
+  collect(firstRows)
 
   const pages = remainingPages(first.total, first.pageSize, 1)
   const rest = await mapWithConcurrency(pages, options.concurrency, async (page) => {
     // 中止后停止调度后续页：中止信号就地转成异常，走与页失败相同的收尾路径。
     signal?.throwIfAborted()
-    return options.fetchPage(page, signal)
+    const dto = await options.fetchPage(page, signal)
+    if (strict) {
+      assertStrictPage(page, dto, options.pageRows(dto).length, {
+        total: first.total,
+        pageSize: strict.pageSize,
+      })
+    }
+    return dto
   })
   for (const pageDto of rest) collect(options.pageRows(pageDto))
+
+  if (strict && collected.size !== first.total) {
+    throw new AllPagesIntegrityError(
+      `聚合后的记录数与总数不一致（预期 ${first.total}，收到 ${collected.size}）`,
+    )
+  }
 
   return { rows: [...collected.values()], total: first.total }
 }

@@ -8,16 +8,22 @@ import {
   siteCategoriesQueryKey,
   sitesQueryKey,
 } from '@/api'
-import type { AccountRow, SiteRow } from '@/api'
+import type { AccountRow, DomainRow, SiteRow } from '@/api'
 import { ApiError } from '@/api/client'
+import { createImpactSaveFlow } from '@/components/domains/impact-save-flow'
+import type { ImpactSaveFlowOptions } from '@/components/domains/impact-save-flow'
 import { SiteFormDialog } from '../SiteFormDialog'
-import { planSiteSave } from '../site-form-accounts'
+import { planSiteSave, planSiteSubmit } from '../site-form-accounts'
+import type { SiteSaveRequest } from '../site-form-accounts'
+import { initialFormValues } from '../site-form'
 
 const mocks = vi.hoisted(() => ({
   invalidate: vi.fn().mockResolvedValue(undefined),
   create: vi.fn(),
   update: vi.fn(),
   putAccounts: vi.fn(),
+  listAccounts: vi.fn(),
+  listDomains: vi.fn(),
   mutate: vi.fn(),
   isPending: false,
   mutationFn: undefined as ((variables: unknown) => Promise<unknown>) | undefined,
@@ -40,6 +46,15 @@ const mocks = vi.hoisted(() => ({
   dialogProps: undefined as Record<string, unknown> | undefined,
   contentProps: undefined as Record<string, unknown> | undefined,
   accountDialogProps: undefined as Record<string, unknown> | undefined,
+  impactOptions: undefined as ImpactSaveFlowOptions<SiteSaveRequest> | undefined,
+  flowState: { checking: false, confirmOpen: false, busy: false },
+  flowRequest: vi.fn(),
+  flowConfirm: vi.fn(),
+  flowCancel: vi.fn(),
+  flowClearConfirm: vi.fn(),
+  flowSettle: vi.fn(),
+  flowReset: vi.fn(),
+  flowDispose: vi.fn(),
 }))
 
 vi.mock('@tanstack/react-query', () => ({
@@ -63,6 +78,7 @@ vi.mock('@tanstack/react-query', () => ({
 }))
 
 vi.mock('@/components/accounts/use-account-all', () => ({
+  allAccountsQueryKey: ['accounts', 'all'],
   useAccountAllAccounts: (options: { enabled: boolean }) => {
     mocks.accountsHookOptions = options
     return {
@@ -81,10 +97,32 @@ vi.mock('@/api', async (importOriginal) => ({
   createSite: mocks.create,
   updateSite: mocks.update,
   setSiteAccounts: mocks.putAccounts,
+  listAccounts: mocks.listAccounts,
+  listDomains: mocks.listDomains,
 }))
 
 vi.mock('sonner', () => ({
   toast: { success: mocks.toastSuccess, error: mocks.toastError },
+}))
+
+vi.mock('@/components/domains/impact-save-flow', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/domains/impact-save-flow')>()),
+  useImpactSaveFlow: (options: ImpactSaveFlowOptions<SiteSaveRequest>) => {
+    mocks.impactOptions = options
+    return {
+      checking: mocks.flowState.checking,
+      confirmOpen: mocks.flowState.confirmOpen,
+      impacts: [],
+      request: mocks.flowRequest,
+      confirm: mocks.flowConfirm,
+      cancel: mocks.flowCancel,
+      clearConfirm: mocks.flowClearConfirm,
+      settle: mocks.flowSettle,
+      reset: mocks.flowReset,
+      dispose: mocks.flowDispose,
+      isBusy: () => mocks.flowState.busy || mocks.flowState.checking || mocks.flowState.confirmOpen,
+    }
+  },
 }))
 
 vi.mock('@/components/accounts/AccountFormDialog', () => ({
@@ -218,6 +256,8 @@ beforeEach(() => {
   mocks.create.mockReset().mockResolvedValue(createdSite)
   mocks.update.mockReset().mockResolvedValue(site)
   mocks.putAccounts.mockReset().mockResolvedValue({ accountIds: [] })
+  mocks.listAccounts.mockReset()
+  mocks.listDomains.mockReset()
   mocks.mutate.mockClear()
   mocks.accountsRefetch.mockClear()
   mocks.toastSuccess.mockClear()
@@ -239,6 +279,8 @@ beforeEach(() => {
   mocks.dialogProps = undefined
   mocks.contentProps = undefined
   mocks.accountDialogProps = undefined
+  mocks.impactOptions = undefined
+  mocks.flowState = { checking: false, confirmOpen: false, busy: false }
 })
 
 describe('SiteFormDialog', () => {
@@ -903,6 +945,36 @@ describe('SiteFormDialog nested new-account dialog', () => {
 })
 
 describe('SiteFormDialog pending state', () => {
+  it('locks text fields with readOnly and category shortcuts with aria-disabled while checking', () => {
+    mocks.flowState.checking = true
+    const markup = renderDialog({ site })
+    const element = (marker: string) => markup.match(new RegExp(`<[^>]*${marker}[^>]*>`))?.[0] ?? ''
+
+    for (const id of [
+      'site-form-name',
+      'site-form-url',
+      'site-form-category',
+      'site-form-icon-url',
+      'site-form-notes',
+    ]) {
+      const field = element(`id="${id}"`)
+      expect(field).toContain('readOnly=""')
+      expect(field).not.toContain('disabled=""')
+    }
+    const category = element('title="论坛"')
+    expect(category).toContain('aria-disabled="true"')
+    expect(category).not.toContain('disabled=""')
+    const newAccount = markup.match(/<button[^>]*>新建账号<\/button>/)?.[0] ?? ''
+    expect(newAccount).toContain('aria-disabled="true"')
+  })
+
+  it('keeps the draft locked while the impact confirmation is open', () => {
+    mocks.flowState.confirmOpen = true
+    const markup = renderDialog({ site })
+
+    expect(markup.match(/<[^>]*id="site-form-name"[^>]*>/)?.[0] ?? '').toContain('readOnly=""')
+  })
+
   it('uses aria-disabled and intercepts close attempts while saving', () => {
     mocks.isPending = true
     const onOpenChange = vi.fn()
@@ -933,5 +1005,236 @@ describe('SiteFormDialog pending state', () => {
 
     ;(mocks.dialogProps?.onOpenChange as (next: boolean) => void)(false)
     expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+})
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+function makeDomain(overrides: Partial<DomainRow> = {}): DomainRow {
+  return {
+    id: 1,
+    name: 'alpha.example.com',
+    expires_on: '2030-01-01',
+    notes: null,
+    tags: [],
+    registered_on: null,
+    registrar_site_id: null,
+    registrar_account_id: null,
+    dns_site_id: null,
+    dns_account_id: null,
+    registrar_site: null,
+    registrar_account: null,
+    dns_site: null,
+    dns_account: null,
+    status: 'active',
+    ...overrides,
+  }
+}
+
+type AccountPage = { accounts: AccountRow[]; total: number; page: number; pageSize: number }
+type DomainPage = { domains: DomainRow[]; total: number; page: number; pageSize: number }
+
+const accountsPage = (rows: AccountRow[] = accounts): AccountPage => ({
+  accounts: rows,
+  total: rows.length,
+  page: 1,
+  pageSize: 100,
+})
+
+const domainsPage = (rows: DomainRow[]): DomainPage => ({
+  domains: rows,
+  total: rows.length,
+  page: 1,
+  pageSize: 100,
+})
+
+describe('SiteFormDialog impact save wiring', () => {
+  function setupFlow(props: Partial<Parameters<typeof SiteFormDialog>[0]> = {}) {
+    renderDialog(props)
+    if (!mocks.impactOptions) throw new Error('missing impact flow options')
+    let savePromise: Promise<unknown> | undefined
+    mocks.mutate.mockImplementation((variables: unknown) => {
+      savePromise = mocks.mutationFn?.(variables)
+    })
+    const options = mocks.impactOptions
+    const flow = createImpactSaveFlow({
+      check: options.check,
+      save: options.save,
+      onCheckFailed: options.onCheckFailed,
+      onCheckingChange: vi.fn(),
+      onConfirmNeeded: vi.fn(),
+      onConfirmClosed: vi.fn(),
+    })
+    return { flow, savePromise: () => savePromise }
+  }
+
+  function createPlan(accountIds: number[]) {
+    const plan = planSiteSubmit({
+      editing: false,
+      site: null,
+      values: formValues,
+      fieldsChanged: true,
+      accountIds,
+      baselineAccountIds: [],
+      rosterEstablished: true,
+      accountsStatus: 'ready',
+    })
+    if (plan.kind !== 'check') throw new Error(`expected check plan, got ${plan.kind}`)
+    return plan.request
+  }
+
+  const genericAccountHit = makeDomain({
+    id: 71,
+    name: 'generic.example.com',
+    registrar_account_id: 2,
+    registrar_site_id: 5,
+    registrar_account: { id: 2, name: null, identifier: 'personal@example.com' },
+  })
+
+  it('does not POST before confirmation for a new site with an impacted generic account', async () => {
+    const accountsPending = deferred<AccountPage>()
+    const domainsPending = deferred<DomainPage>()
+    mocks.listAccounts.mockReturnValueOnce(accountsPending.promise)
+    mocks.listDomains.mockReturnValueOnce(domainsPending.promise)
+    const { flow } = setupFlow()
+    const request = createPlan([2])
+
+    flow.request(request)
+    expect(flow.isBusy()).toBe(true)
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.putAccounts).not.toHaveBeenCalled()
+
+    accountsPending.resolve(accountsPage())
+    await flush()
+    // 账号列表已返回但域名检查仍在途：依然不能先创建站点。
+    expect(mocks.create).not.toHaveBeenCalled()
+
+    domainsPending.resolve(domainsPage([genericAccountHit]))
+    await flush()
+    // 有影响时停在确认，确认前没有任何 POST。
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.putAccounts).not.toHaveBeenCalled()
+
+    flow.cancel()
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.putAccounts).not.toHaveBeenCalled()
+  })
+
+  it('creates the new site and puts its roster once after confirming impacts', async () => {
+    mocks.listAccounts.mockResolvedValueOnce(accountsPage())
+    mocks.listDomains.mockResolvedValueOnce(domainsPage([genericAccountHit]))
+    const { flow, savePromise } = setupFlow()
+    const request = createPlan([2])
+
+    flow.request(request)
+    await flush()
+    expect(mocks.create).not.toHaveBeenCalled()
+
+    flow.confirm()
+    flow.confirm()
+    expect(mocks.create).toHaveBeenCalledTimes(1)
+    await savePromise()
+    await flush()
+    // 确认后只创建一次，随后 PUT 一次名单。
+    expect(mocks.create).toHaveBeenCalledTimes(1)
+    expect(mocks.create).toHaveBeenCalledWith({
+      name: 'V2EX',
+      url: 'https://v2ex.com',
+      category: '论坛',
+      icon_url: null,
+      notes: '每天逛逛',
+    })
+    expect(mocks.putAccounts).toHaveBeenCalledTimes(1)
+    expect(mocks.putAccounts).toHaveBeenCalledWith(11, { account_ids: [2] })
+    expect(mocks.create.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.putAccounts.mock.invocationCallOrder[0],
+    )
+    flow.settle()
+  })
+
+  it('pauses a no-impact new site during the account check, then writes exactly once', async () => {
+    const pending = deferred<AccountPage>()
+    mocks.listAccounts.mockReturnValueOnce(pending.promise)
+    const { flow, savePromise } = setupFlow()
+    const request = createPlan([1])
+
+    flow.request(request)
+    flow.request(request)
+    expect(mocks.listAccounts).toHaveBeenCalledTimes(1)
+    expect(mocks.create).not.toHaveBeenCalled()
+
+    pending.resolve(accountsPage())
+    await flush()
+    await savePromise()
+    await flush()
+
+    expect(mocks.listDomains).not.toHaveBeenCalled()
+    expect(mocks.create).toHaveBeenCalledTimes(1)
+    expect(mocks.putAccounts).toHaveBeenCalledTimes(1)
+    expect(mocks.putAccounts).toHaveBeenCalledWith(11, { account_ids: [1] })
+    flow.settle()
+  })
+
+  it('writes nothing when the check fails and completes once on retry', async () => {
+    mocks.listAccounts
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce(accountsPage())
+    mocks.listDomains.mockResolvedValueOnce(domainsPage([genericAccountHit]))
+    const { flow, savePromise } = setupFlow()
+    const request = createPlan([2])
+
+    flow.request(request)
+    await flush()
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.putAccounts).not.toHaveBeenCalled()
+    expect(flow.isBusy()).toBe(false)
+
+    flow.request(request)
+    await flush()
+    expect(mocks.create).not.toHaveBeenCalled()
+    flow.confirm()
+    await savePromise()
+    await flush()
+    expect(mocks.create).toHaveBeenCalledTimes(1)
+    expect(mocks.putAccounts).toHaveBeenCalledTimes(1)
+    flow.settle()
+  })
+
+  it('invalidates the all-accounts cache when the server roster drifted from the baseline', async () => {
+    const editingSite = site
+    const requestPlan = planSiteSubmit({
+      editing: true,
+      site: editingSite,
+      values: initialFormValues(editingSite),
+      fieldsChanged: false,
+      accountIds: [],
+      baselineAccountIds: [2],
+      rosterEstablished: true,
+      accountsStatus: 'ready',
+    })
+    if (requestPlan.kind !== 'check')
+      throw new Error(`expected check plan, got ${requestPlan.kind}`)
+    // 服务端当前站点 5 的名单是账号 1，而打开时的基准记的是账号 2。
+    mocks.listAccounts.mockResolvedValueOnce(accountsPage())
+    const { flow } = setupFlow({ site: editingSite })
+
+    flow.request(requestPlan.request)
+    await flush()
+
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: ['accounts', 'all'] })
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(mocks.putAccounts).not.toHaveBeenCalled()
+    expect(flow.isBusy()).toBe(false)
   })
 })

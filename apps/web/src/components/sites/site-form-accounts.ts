@@ -1,6 +1,8 @@
 import { SITE_ACCOUNTS_MAX_ITEMS } from '@loom/contracts/sites'
-import type { AccountRow } from '@/api'
+import type { AccountRow, SiteRow } from '@/api'
 import { accountRowLabel } from '@/components/accounts/account-label'
+import type { SiteDomainImpactInput } from '@/components/domains/domain-account-impact'
+import type { SiteFormValues } from './site-form'
 
 /** 已选账号小块：显示名、停用标注与「整表里已不存在」兜底都在这里决定。 */
 export interface SiteAccountChip {
@@ -180,6 +182,61 @@ export function planSiteSave(input: SiteSavePlanInput): SiteSavePlan {
   }
   if (input.accountIds.length > SITE_ACCOUNTS_MAX_ITEMS) return tooLarge()
   return { kind: 'ready', writeFields: input.fieldsChanged, putAccountIds: [...input.accountIds] }
+}
+
+/** 单次站点表单提交冻结的载荷：回调只读这里，不依赖迟到的闭包状态。 */
+export interface SiteFormSubmit {
+  values: SiteFormValues
+  site: SiteRow | null
+  /** 是否写入站点字段（新建恒为 true；编辑仅在字段有变化时为 true）。 */
+  writeFields: boolean
+  /** 要 PUT 的完整名单；null 表示没有名单变化、不发 PUT。 */
+  putAccountIds: number[] | null
+}
+
+/** 一次保存请求及确认前的域名影响检查输入（在发起检查时冻结）。 */
+export interface SiteSaveRequest {
+  submit: SiteFormSubmit
+  check: SiteDomainImpactInput
+}
+
+/** 站点表单提交的走向：直接写入，或先检查名单 PUT 的域名影响。 */
+export type SiteSubmitPlan =
+  | { kind: 'blocked'; reason: 'roster_not_ready' | 'roster_too_large'; message: string }
+  | { kind: 'direct'; submit: SiteFormSubmit }
+  | { kind: 'check'; request: SiteSaveRequest }
+
+export interface SiteSubmitPlanInput extends SiteSavePlanInput {
+  site: SiteRow | null
+  values: SiteFormValues
+}
+
+/**
+ * 站点表单的完整提交决策：先由 planSiteSave 判断字段与名单是否写入，
+ * 再冻结本次提交载荷；只要会发名单 PUT，就带上打开时的基准名单与完整草稿名单，
+ * 让域名影响检查在真正写入前核对服务端名单是否漂移并计算清空影响。
+ */
+export function planSiteSubmit(input: SiteSubmitPlanInput): SiteSubmitPlan {
+  const plan = planSiteSave(input)
+  if (plan.kind === 'blocked') return plan
+  const submit: SiteFormSubmit = {
+    values: input.values,
+    site: input.site,
+    writeFields: plan.writeFields,
+    putAccountIds: plan.putAccountIds,
+  }
+  if (plan.putAccountIds === null) return { kind: 'direct', submit }
+  return {
+    kind: 'check',
+    request: {
+      submit,
+      check: {
+        editingSiteId: input.site?.id ?? null,
+        baselineAccountIds: input.site ? [...input.baselineAccountIds] : [],
+        draftAccountIds: [...plan.putAccountIds],
+      },
+    },
+  }
 }
 
 /**

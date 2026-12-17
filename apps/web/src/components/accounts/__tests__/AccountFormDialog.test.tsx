@@ -6,11 +6,16 @@ import {
   accountSitesQueryKey,
   accountTagsQueryKey,
   accountsQueryKey,
+  domainsQueryKey,
   sitesQueryKey,
 } from '@/api'
-import type { AccountRow } from '@/api'
+import type { AccountRow, DomainRow } from '@/api'
 import { ApiError } from '@/api/client'
+import { createImpactSaveFlow } from '@/components/domains/impact-save-flow'
+import type { ImpactSaveFlowOptions } from '@/components/domains/impact-save-flow'
 import { AccountFormDialog } from '../AccountFormDialog'
+import { initialFormValues, planAccountEditSubmit } from '../account-form'
+import type { AccountFormValues, AccountSaveRequest } from '../account-form'
 import { makeAccount } from './account-fixture'
 
 const mocks = vi.hoisted(() => ({
@@ -35,6 +40,17 @@ const mocks = vi.hoisted(() => ({
     { sites: { id: number; name: string; is_active: boolean }[]; total: number } | undefined,
   sitesError: false,
   sitesRefetch: vi.fn().mockResolvedValue(undefined),
+  listDomains: vi.fn(),
+  listAccounts: vi.fn(),
+  impactOptions: undefined as ImpactSaveFlowOptions<AccountSaveRequest> | undefined,
+  flowState: { checking: false, confirmOpen: false, busy: false },
+  flowRequest: vi.fn(),
+  flowConfirm: vi.fn(),
+  flowCancel: vi.fn(),
+  flowClearConfirm: vi.fn(),
+  flowSettle: vi.fn(),
+  flowReset: vi.fn(),
+  flowDispose: vi.fn(),
 }))
 
 vi.mock('@tanstack/react-query', () => ({
@@ -67,6 +83,28 @@ vi.mock('@/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api')>()),
   createAccount: mocks.create,
   updateAccount: mocks.update,
+  listDomains: mocks.listDomains,
+  listAccounts: mocks.listAccounts,
+}))
+
+vi.mock('@/components/domains/impact-save-flow', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/domains/impact-save-flow')>()),
+  useImpactSaveFlow: (options: ImpactSaveFlowOptions<AccountSaveRequest>) => {
+    mocks.impactOptions = options
+    return {
+      checking: mocks.flowState.checking,
+      confirmOpen: mocks.flowState.confirmOpen,
+      impacts: [],
+      request: mocks.flowRequest,
+      confirm: mocks.flowConfirm,
+      cancel: mocks.flowCancel,
+      clearConfirm: mocks.flowClearConfirm,
+      settle: mocks.flowSettle,
+      reset: mocks.flowReset,
+      dispose: mocks.flowDispose,
+      isBusy: () => mocks.flowState.busy || mocks.flowState.checking || mocks.flowState.confirmOpen,
+    }
+  },
 }))
 
 vi.mock('@/components/shared/ListQueryErrorRow', () => ({
@@ -121,6 +159,10 @@ beforeEach(() => {
   mocks.queryOptionsList = []
   mocks.sites = undefined
   mocks.sitesError = false
+  mocks.impactOptions = undefined
+  mocks.flowState = { checking: false, confirmOpen: false, busy: false }
+  mocks.listDomains.mockReset()
+  mocks.listAccounts.mockReset()
 })
 
 /**
@@ -380,6 +422,63 @@ describe('AccountFormDialog', () => {
     })
   })
 
+  it('invalidates domains when an edit changes site associations, including first assignment', () => {
+    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
+
+    // 首次挂站点（[] → [7]）也会触发 0020 清空所有旧的域名账号关联。
+    mocks.onSuccess?.(
+      { ...account, site_ids: [7], sites: [{ id: 7, name: '站点七' }] },
+      { mode: 'edit', accountId: 5, input: { site_ids: [7] }, round: currentRound },
+    )
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: domainsQueryKey })
+
+    mocks.invalidate.mockClear()
+    // 移除站点（[A, B] → [B]）同样可能清空域名上的账号关联。
+    mocks.onSuccess?.(
+      { ...account, site_ids: [3] },
+      { mode: 'edit', accountId: 5, input: { site_ids: [3] }, round: currentRound },
+    )
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: domainsQueryKey })
+
+    mocks.invalidate.mockClear()
+    // 清空站点变成通用账号（[A] → []）：触发器不会清空，但关联确实变了，域名缓存也要失效。
+    mocks.onSuccess?.(
+      { ...account, site_ids: [], sites: [] },
+      { mode: 'edit', accountId: 5, input: { site_ids: [] }, round: currentRound },
+    )
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: domainsQueryKey })
+  })
+
+  it('does not invalidate domains for text-only edits or account creation', () => {
+    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
+
+    mocks.onSuccess?.(
+      { ...account },
+      { mode: 'edit', accountId: 5, input: { notes: '新备注' }, round: currentRound },
+    )
+    expect(mocks.invalidate).not.toHaveBeenCalledWith({ queryKey: domainsQueryKey })
+
+    mocks.invalidate.mockClear()
+    mocks.onSuccess?.(
+      { ...account, id: 9 },
+      { mode: 'create', input: { site_ids: [7] }, round: currentRound },
+    )
+    // 新建账号是 INSERT，不触发 0020 的 UPDATE 触发器，不需要失效域名缓存。
+    expect(mocks.invalidate).not.toHaveBeenCalledWith({ queryKey: domainsQueryKey })
+  })
+
+  it('still invalidates domains for a late edit response that changed associations', () => {
+    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+
+    mocks.onSuccess?.(
+      { ...account, id: 9 },
+      { mode: 'edit', accountId: 9, input: { site_ids: [7] }, round: staleRound },
+    )
+    // 写确实发生了，即使响应迟到也要刷新域名缓存；新弹窗不受影响。
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: domainsQueryKey })
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
+  })
+
   it('ignores a late response from an earlier round without touching the new dialog', async () => {
     const onOpenChange = vi.fn()
     renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
@@ -477,14 +576,280 @@ describe('AccountFormDialog', () => {
     expect(onCreated).not.toHaveBeenCalled()
   })
 
+  it('locks text fields with readOnly and actions with aria-disabled while checking', () => {
+    mocks.flowState.checking = true
+    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    const element = (marker: string) => markup.match(new RegExp(`<[^>]*${marker}[^>]*>`))?.[0] ?? ''
+
+    expect(mocks.contentProps?.closeDisabled).toBe(true)
+    for (const id of [
+      'account-form-name',
+      'account-form-identifier',
+      'account-form-email',
+      'account-form-password-location',
+      'account-form-notes',
+    ]) {
+      const field = element(`id="${id}"`)
+      expect(field).toContain('readOnly=""')
+      expect(field).not.toContain('disabled=""')
+    }
+    const active = element('id="account-form-active"')
+    expect(active).toContain('aria-disabled="true"')
+    expect(active).not.toContain('disabled=""')
+  })
+
+  it('keeps the draft locked while the impact confirmation is open', () => {
+    mocks.flowState.confirmOpen = true
+    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+
+    expect(markup.match(/<[^>]*id="account-form-name"[^>]*>/)?.[0] ?? '').toContain('readOnly=""')
+  })
+
   it('marks all close and save entries unavailable while submitting', () => {
     mocks.isPending = true
     const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
 
     // 右上角 × 通过 closeDisabled 收到同样的视觉提示。
     expect(mocks.contentProps?.closeDisabled).toBe(true)
-    // 取消与保存两处带 aria-disabled；不加原生 disabled 以免焦点甩到 body。
+    // 取消、保存与开关三处带 aria-disabled；不加原生 disabled 以免焦点甩到 body。
     // （替身不渲染 × 本体，它的提示已由上面的 closeDisabled 断言覆盖。）
-    expect(markup.match(/aria-disabled="true"/g)).toHaveLength(2)
+    expect(markup.match(/aria-disabled="true"/g)).toHaveLength(3)
+  })
+})
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+function makeDomain(overrides: Partial<DomainRow> = {}): DomainRow {
+  return {
+    id: 1,
+    name: 'alpha.example.com',
+    expires_on: '2030-01-01',
+    notes: null,
+    tags: [],
+    registered_on: null,
+    registrar_site_id: null,
+    registrar_account_id: null,
+    dns_site_id: null,
+    dns_account_id: null,
+    registrar_site: null,
+    registrar_account: null,
+    dns_site: null,
+    dns_account: null,
+    status: 'active',
+    ...overrides,
+  }
+}
+
+type DomainPage = { domains: DomainRow[]; total: number; page: number; pageSize: number }
+
+describe('AccountFormDialog impact save wiring', () => {
+  const editAccount = makeAccount({
+    id: 5,
+    name: '工作号',
+    identifier: 'work@example.com',
+    site_ids: [5],
+  })
+  const nextValues = (): AccountFormValues => ({
+    ...initialFormValues(editAccount),
+    siteIds: [5, 7],
+  })
+
+  function setupFlow() {
+    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={editAccount} />)
+    if (!mocks.impactOptions) throw new Error('missing impact flow options')
+    let savePromise: Promise<unknown> | undefined
+    mocks.mutate.mockImplementation((variables: unknown) => {
+      savePromise = mocks.mutationFn?.(variables)
+    })
+    const options = mocks.impactOptions
+    const flow = createImpactSaveFlow({
+      check: options.check,
+      save: options.save,
+      onCheckFailed: options.onCheckFailed,
+      onCheckingChange: vi.fn(),
+      onConfirmNeeded: vi.fn(),
+      onConfirmClosed: vi.fn(),
+    })
+    return { flow, savePromise: () => savePromise }
+  }
+
+  function planCheckRequest() {
+    const plan = planAccountEditSubmit(editAccount, nextValues(), 1)
+    if (plan.kind !== 'check') throw new Error(`expected check plan, got ${plan.kind}`)
+    return plan.request
+  }
+
+  const staleHit = makeDomain({
+    id: 61,
+    name: 'stale.example.com',
+    registrar_account_id: 5,
+    registrar_site_id: 8,
+    registrar_account: { id: 5, name: '工作号', identifier: 'work@example.com' },
+  })
+
+  it('checks even a local pure addition, waits for confirmation and cancels with zero writes', async () => {
+    const pending = deferred<DomainPage>()
+    mocks.listDomains.mockReturnValueOnce(pending.promise)
+    const { flow } = setupFlow()
+    const request = planCheckRequest()
+
+    flow.request(request)
+    expect(flow.isBusy()).toBe(true)
+    expect(mocks.mutate).not.toHaveBeenCalled()
+    expect(mocks.update).not.toHaveBeenCalled()
+
+    pending.resolve({ domains: [staleHit], total: 1, page: 1, pageSize: 100 })
+    await flush()
+
+    // 有影响时只打开确认，不写入；取消后保持零写入。
+    expect(mocks.mutate).not.toHaveBeenCalled()
+    flow.cancel()
+    expect(mocks.mutate).not.toHaveBeenCalled()
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(mocks.listDomains).toHaveBeenCalledWith({ page: 1, pageSize: 100 })
+  })
+
+  it('writes the frozen payload once after confirming an impacted account edit', async () => {
+    mocks.listDomains.mockResolvedValueOnce({
+      domains: [staleHit],
+      total: 1,
+      page: 1,
+      pageSize: 100,
+    })
+    const { flow, savePromise } = setupFlow()
+    const request = planCheckRequest()
+
+    flow.request(request)
+    await flush()
+    expect(mocks.mutate).not.toHaveBeenCalled()
+
+    flow.confirm()
+    flow.confirm()
+    expect(mocks.mutate).toHaveBeenCalledTimes(1)
+    expect(mocks.mutate).toHaveBeenCalledWith(request.submit)
+    await savePromise()
+    await flush()
+
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    expect(mocks.update).toHaveBeenCalledWith(5, { site_ids: [5, 7] })
+    flow.settle()
+  })
+
+  it('pauses a normal pure addition, then writes directly once without any extra write', async () => {
+    const pending = deferred<DomainPage>()
+    mocks.listDomains.mockReturnValueOnce(pending.promise)
+    const { flow, savePromise } = setupFlow()
+    const request = planCheckRequest()
+
+    flow.request(request)
+    // 检查进行中重复触发被忽略，也不会提前写入。
+    flow.request(request)
+    expect(mocks.listDomains).toHaveBeenCalledTimes(1)
+    expect(mocks.mutate).not.toHaveBeenCalled()
+
+    pending.resolve({
+      domains: [
+        makeDomain({
+          id: 62,
+          registrar_account_id: 5,
+          registrar_site_id: 5,
+          registrar_account: { id: 5, name: '工作号', identifier: 'work@example.com' },
+        }),
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 100,
+    })
+    await flush()
+    await savePromise()
+    await flush()
+
+    expect(mocks.mutate).toHaveBeenCalledTimes(1)
+    expect(mocks.mutate).toHaveBeenCalledWith(request.submit)
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    expect(mocks.update).toHaveBeenCalledWith(5, { site_ids: [5, 7] })
+    // 写入进行中再次提交不会重复写。
+    flow.request(request)
+    expect(mocks.mutate).toHaveBeenCalledTimes(1)
+    flow.settle()
+  })
+
+  it('reports a failed check without writing and allows a retry to complete once', async () => {
+    mocks.listDomains.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({
+      domains: [
+        makeDomain({
+          id: 63,
+          registrar_account_id: 5,
+          registrar_site_id: 5,
+          registrar_account: { id: 5, name: '工作号', identifier: 'work@example.com' },
+        }),
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 100,
+    })
+    const { flow, savePromise } = setupFlow()
+    const request = planCheckRequest()
+
+    flow.request(request)
+    await flush()
+    expect(mocks.mutate).not.toHaveBeenCalled()
+    expect(flow.isBusy()).toBe(false)
+
+    flow.request(request)
+    await flush()
+    await savePromise()
+    await flush()
+    expect(mocks.mutate).toHaveBeenCalledTimes(1)
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    flow.settle()
+  })
+
+  it('discards a stale check response after reset and only saves the new round', async () => {
+    const first = deferred<DomainPage>()
+    const second = deferred<DomainPage>()
+    mocks.listDomains.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const { flow, savePromise } = setupFlow()
+    const request = planCheckRequest()
+
+    flow.request(request)
+    flow.reset()
+    flow.request(request)
+    expect(mocks.listDomains).toHaveBeenCalledTimes(2)
+
+    first.resolve({ domains: [staleHit], total: 1, page: 1, pageSize: 100 })
+    await flush()
+    // 旧轮次的迟到响应不能打开确认或保存。
+    expect(mocks.mutate).not.toHaveBeenCalled()
+
+    second.resolve({
+      domains: [
+        makeDomain({
+          id: 64,
+          registrar_account_id: 5,
+          registrar_site_id: 5,
+          registrar_account: { id: 5, name: '工作号', identifier: 'work@example.com' },
+        }),
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 100,
+    })
+    await flush()
+    await savePromise()
+    await flush()
+    expect(mocks.mutate).toHaveBeenCalledTimes(1)
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    flow.settle()
   })
 })

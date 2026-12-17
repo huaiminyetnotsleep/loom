@@ -5,6 +5,7 @@ import {
   addTag,
   diffAccountPatch,
   initialFormValues,
+  planAccountEditSubmit,
   toAccountInput,
   validateAccountForm,
 } from '../account-form'
@@ -384,5 +385,61 @@ describe('confirmPendingTag', () => {
     expect(result.values.tagInput).toBe('标'.repeat(21))
     expect(result.values.tags).toEqual([])
     expect(result.error).toBe('标签最多 20 个字符')
+  })
+})
+
+describe('planAccountEditSubmit', () => {
+  const editable = makeAccount({
+    id: 5,
+    name: '工作号',
+    identifier: 'work@example.com',
+    email: 'work@example.com',
+    site_ids: [5],
+  })
+
+  it('closes without writing when nothing changed', () => {
+    expect(planAccountEditSubmit(editable, initialFormValues(editable), 1)).toEqual({
+      kind: 'unchanged',
+    })
+  })
+
+  it('saves directly when the patch does not write site_ids', () => {
+    const values = { ...initialFormValues(editable), notes: '只改备注' }
+    expect(planAccountEditSubmit(editable, values, 3)).toEqual({
+      kind: 'direct',
+      submit: { mode: 'edit', accountId: 5, input: { notes: '只改备注' }, round: 3 },
+    })
+  })
+
+  it('saves directly when the final site set is cleared to empty', () => {
+    const values = { ...initialFormValues(editable), siteIds: [] }
+    expect(planAccountEditSubmit(editable, values, 2)).toEqual({
+      kind: 'direct',
+      submit: { mode: 'edit', accountId: 5, input: { site_ids: [] }, round: 2 },
+    })
+  })
+
+  it('checks fresh domains for a local pure addition instead of trusting the snapshot', () => {
+    const values = { ...initialFormValues(editable), siteIds: [5, 7] }
+    expect(planAccountEditSubmit(editable, values, 4)).toEqual({
+      kind: 'check',
+      request: {
+        submit: { mode: 'edit', accountId: 5, input: { site_ids: [5, 7] }, round: 4 },
+        check: {
+          account: { id: 5, name: '工作号', identifier: 'work@example.com' },
+          nextSiteIds: [5, 7],
+        },
+      },
+    })
+  })
+
+  it('checks fresh domains even for a local reorder of the same site snapshot', () => {
+    const multiSite = makeAccount({ ...editable, site_ids: [5, 9] })
+    const values = { ...initialFormValues(multiSite), siteIds: [9, 5] }
+    const plan = planAccountEditSubmit(multiSite, values, 1)
+    expect(plan.kind).toBe('check')
+    if (plan.kind !== 'check') return
+    expect(plan.request.submit).toMatchObject({ input: { site_ids: [9, 5] } })
+    expect(plan.request.check.nextSiteIds).toEqual([9, 5])
   })
 })

@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
 import { ACCOUNT_SITES_MAX } from '@loom/contracts/accounts'
+import { cn } from '@/lib/utils'
 import { useSiteAllSites } from '@/components/sites/use-site-all'
 import { ListQueryErrorRow } from '@/components/shared/ListQueryErrorRow'
 import { FilterableSelect } from '@/components/shared/FilterableSelect'
@@ -10,6 +11,8 @@ export interface AccountSitePickerProps {
   siteIds: number[]
   /** 所属弹窗是否打开；只在打开时请求整表站点。 */
   open: boolean
+  /** 检查、确认或保存中：拦截增删与选择，不用会丢焦点的原生 disabled。 */
+  busy?: boolean
   /** 把一个站点追加到已选列表末尾。 */
   onAdd: (siteId: number) => void
   /** 从已选列表里移除一个站点。 */
@@ -21,7 +24,13 @@ export interface AccountSitePickerProps {
  * 下拉只列还没选中且启用的站点；已选站点以可移除的小块展示（停用的标注「已停用」）。
  * 下拉的受控值恒为 null：选中项只经回调上交，触发器每次选完都回到占位状态。
  */
-export function AccountSitePicker({ siteIds, open, onAdd, onRemove }: AccountSitePickerProps) {
+export function AccountSitePicker({
+  siteIds,
+  open,
+  busy = false,
+  onAdd,
+  onRemove,
+}: AccountSitePickerProps) {
   const sitesQuery = useSiteAllSites({ filters: {}, enabled: open })
   const sites = sitesQuery.data?.sites ?? []
   const byId = new Map(sites.map((site) => [site.id, site]))
@@ -51,9 +60,16 @@ export function AccountSitePicker({ siteIds, open, onAdd, onRemove }: AccountSit
               {site && !site.is_active && <span className="text-muted-foreground">已停用</span>}
               <button
                 type="button"
-                className="-mr-0.5 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+                aria-disabled={busy || undefined}
+                className={cn(
+                  '-mr-0.5 rounded-sm p-0.5 text-muted-foreground hover:text-foreground',
+                  busy && 'cursor-not-allowed opacity-50',
+                )}
                 aria-label={`移除站点 ${label}`}
-                onClick={() => onRemove(siteId)}
+                onClick={() => {
+                  if (busy) return
+                  onRemove(siteId)
+                }}
               >
                 <X aria-hidden="true" className="size-3.5" />
               </button>
@@ -67,12 +83,13 @@ export function AccountSitePicker({ siteIds, open, onAdd, onRemove }: AccountSit
           options={addable.map((site) => ({ value: String(site.id), label: site.name }))}
           value={null}
           onValueChange={(next) => {
+            if (busy) return
             const siteId = Number(next)
             if (Number.isSafeInteger(siteId) && siteId > 0) onAdd(siteId)
           }}
           // 初次加载期间焦点在名称输入框上，允许用原生 disabled；加载中、没有站点、
-          // 候选选完（addable 为空）与选满上限（atMax）都整体禁用，避免打开空菜单。
-          disabled={atMax || addable.length === 0}
+          // 候选选完（addable 为空）、选满上限（atMax）或忙碌时整体禁用，避免打开空菜单。
+          disabled={busy || atMax || addable.length === 0}
           placeholder={
             noSites ? '还没有站点' : allActiveSelected && !atMax ? '站点都已选中' : '添加站点'
           }
