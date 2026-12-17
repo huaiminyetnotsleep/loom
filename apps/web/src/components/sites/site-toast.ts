@@ -18,6 +18,33 @@ export function notifySiteUpdated(name: string): void {
   notifySuccess(`已保存「${name}」的修改`)
 }
 
+/** 名单保存失败时站点真实写入到哪一步。 */
+export type SiteAccountsSaveOutcome = 'created' | 'updated' | 'roster_only'
+
+/**
+ * 账号名单保存失败：按站点实际写入结果区分文案——真实创建或更新过站点时说明
+ * 「站点已成功、账号未成功」，只改名单时不能声称站点字段已保存；均保留原因与重试指导。
+ */
+export function notifySiteAccountsSaveFailed(
+  outcome: SiteAccountsSaveOutcome,
+  description: string,
+): void {
+  const message =
+    outcome === 'created'
+      ? '站点已创建，但账号没能关联上'
+      : outcome === 'updated'
+        ? '站点信息已保存，但账号没能关联上'
+        : '账号名单保存失败'
+  notifyError(message, description)
+}
+
+/**
+ * 名单 PUT 返回 404：站点已被别处删除，不再提示站点已保存或引导编辑该站点。
+ */
+export function notifySiteAccountsNotFound(): void {
+  notifyError('站点已不存在，账号名单未能保存', '该站点可能已被删除，列表已刷新。')
+}
+
 export function notifySiteDeleted(name: string): void {
   notifySuccess(`已删除「${name}」`)
 }

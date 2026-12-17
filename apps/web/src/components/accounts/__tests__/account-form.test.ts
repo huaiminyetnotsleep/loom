@@ -137,6 +137,19 @@ describe('initialFormValues', () => {
 
     expect(initialFormValues(account, other)).toEqual(initialFormValues(account))
   })
+
+  it('preselects the given site when creating without duplicating existing template sites', () => {
+    expect(initialFormValues(null, null, 12).siteIds).toEqual([12])
+    expect(initialFormValues(null, account, 12).siteIds).toEqual([5, 9, 12])
+    expect(initialFormValues(null, account, 5).siteIds).toEqual([5, 9])
+    // 不修改模板账号自己的站点数组。
+    expect(account.site_ids).toEqual([5, 9])
+  })
+
+  it('ignores the create preset site when editing an account', () => {
+    expect(initialFormValues(account, null, 12).siteIds).toEqual([5, 9])
+    expect(initialFormValues(account, { ...account, site_ids: [1] }, 12).siteIds).toEqual([5, 9])
+  })
 })
 
 describe('validateAccountForm', () => {

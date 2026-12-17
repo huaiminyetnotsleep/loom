@@ -453,6 +453,30 @@ describe('AccountFormDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
+  it('reports a successfully created account through onCreated for the current create round only', () => {
+    const onCreated = vi.fn()
+    renderToStaticMarkup(
+      <AccountFormDialog open onOpenChange={vi.fn()} createSiteId={7} onCreated={onCreated} />,
+    )
+
+    const created = makeAccount({ id: 9, site_ids: [7] })
+    mocks.onSuccess?.(created, { mode: 'create', input: { site_ids: [7] }, round: currentRound })
+    expect(onCreated).toHaveBeenCalledWith(created)
+
+    // 编辑成功与上一轮的迟到响应都不通知新建回调。
+    onCreated.mockClear()
+    mocks.onSuccess?.(created, {
+      mode: 'edit',
+      accountId: 9,
+      input: { notes: '改备注' },
+      round: currentRound,
+    })
+    expect(onCreated).not.toHaveBeenCalled()
+
+    mocks.onSuccess?.(created, { mode: 'create', input: {}, round: staleRound })
+    expect(onCreated).not.toHaveBeenCalled()
+  })
+
   it('marks all close and save entries unavailable while submitting', () => {
     mocks.isPending = true
     const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)

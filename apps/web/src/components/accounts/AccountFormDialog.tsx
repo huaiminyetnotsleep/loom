@@ -69,6 +69,10 @@ export interface AccountFormDialogProps {
   account?: AccountRow | null
   /** 新建时可传模板账号（“以此新建”）：沿用其登录账号、邮箱、标签与密码库位置；编辑时忽略。 */
   template?: AccountRow | null
+  /** 新建时预选的站点编号（例如在站点表单里新建账号）；编辑账号时忽略。 */
+  createSiteId?: number | null
+  /** 新建成功后的回调（编辑成功不触发）；站点表单借此把新账号加入已选名单。 */
+  onCreated?: (account: AccountRow) => void
   /** 对话框关闭动画结束后的回调；用于把焦点还给打开前的元素。 */
   onCloseAutoFocus?: (event: Event) => void
 }
@@ -78,6 +82,8 @@ export function AccountFormDialog({
   onOpenChange,
   account,
   template,
+  createSiteId,
+  onCreated,
   onCloseAutoFocus,
 }: AccountFormDialogProps) {
   const queryClient = useQueryClient()
@@ -116,12 +122,12 @@ export function AccountFormDialog({
   const roundRef = useRef(0)
   const roundClosedRef = useRef(0)
 
-  // 每次打开时按目标账号重置：编辑完整回填，新建可带模板（“以此新建”）或清空并默认启用；同时清掉上次的校验与请求错误。
+  // 每次打开时按目标账号重置：编辑完整回填，新建可带模板（“以此新建”）或预选站点、或清空并默认启用；同时清掉上次的校验与请求错误。
   useEffect(() => {
     if (!open) return
     roundRef.current += 1
     roundClosedRef.current = 0
-    setValues(initialFormValues(account, template))
+    setValues(initialFormValues(account, template, createSiteId))
     setErrors({})
     setMessage(null)
     setTagMessage(null)
@@ -130,7 +136,7 @@ export function AccountFormDialog({
       nameRef.current?.focus()
     })
     return () => cancelAnimationFrame(frame)
-  }, [open, account, template])
+  }, [open, account, template, createSiteId])
 
   // 程序化关闭当前轮次（保存成功或零改动）：先标记本轮已结束再通知外部。
   const closeRound = () => {
@@ -170,6 +176,7 @@ export function AccountFormDialog({
         notifyAccountUpdated(row)
       } else {
         notifyAccountCreated(row)
+        onCreated?.(row)
       }
       closeRound()
     },

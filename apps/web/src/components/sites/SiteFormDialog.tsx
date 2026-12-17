@@ -1,16 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  accountSitesQueryKey,
+  accountsQueryKey,
   createSite,
+  domainsQueryKey,
   listSiteCategories,
+  setSiteAccounts,
   siteCategoriesQueryKey,
   sitesQueryKey,
   updateSite,
 } from '@/api'
-import type { SiteRow } from '@/api'
+import type { AccountRow, SiteRow } from '@/api'
 import { SITE_NOTES_MAX_LENGTH } from '@loom/contracts/sites'
+import { ApiError } from '@/api/client'
 import { cn } from '@/lib/utils'
 import { useDebouncedValue } from '@/lib/use-debounced-value'
+import { useAccountAllAccounts } from '@/components/accounts/use-account-all'
+import { invalidateSiteCounts } from '@/components/accounts/invalidate-site-counts'
+import { AccountFormDialog } from '@/components/accounts/AccountFormDialog'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -22,18 +30,61 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { SiteAccountPicker } from './SiteAccountPicker'
+import type { SiteAccountPickerStatus } from './SiteAccountPicker'
 import { SiteIcon } from './SiteIcon'
 import { previewIconUrl, previewSiteUrl } from './site-icon'
-import { describeSiteError } from './site-errors'
-import { notifySiteCreated, notifySiteUpdated } from './site-toast'
-import { initialFormValues, toSiteInput, validateSiteForm } from './site-form'
+import { describeSiteAccountsSaveError, describeSiteError } from './site-errors'
+import {
+  notifySiteAccountsNotFound,
+  notifySiteAccountsSaveFailed,
+  notifySiteCreated,
+  notifySiteUpdated,
+} from './site-toast'
+import type { SiteAccountsSaveOutcome } from './site-toast'
+import { initialFormValues, siteFieldsChanged, toSiteInput, validateSiteForm } from './site-form'
 import type { SiteFormField, SiteFormErrors, SiteFormValues } from './site-form'
+import {
+  canAddSiteAccount,
+  canManageSiteAccounts,
+  initialSiteAccountIds,
+  isSiteAccountsQueryFresh,
+  planSiteSave,
+  siteAccountsQueryStatus,
+  withCreatedSiteAccount,
+} from './site-form-accounts'
 
 /** 字段顺序；提交校验失败时按此顺序聚焦第一个出错的输入框。 */
 const FIELD_ORDER: SiteFormField[] = ['name', 'url', 'category', 'iconUrl', 'notes']
 
 /** 预览地址跟随输入的防抖时长；期间不更新预览、不发图片请求。 */
 const SITE_PREVIEW_DEBOUNCE_MS = 500
+
+/** 账号整表还没加载时的稳定空数组，避免 effect 依赖每次渲染都变。 */
+const EMPTY_ACCOUNTS: readonly AccountRow[] = []
+
+/** 单次提交冻结的载荷：回调只读这里，不依赖迟到的闭包状态。 */
+interface SiteFormSubmit {
+  values: SiteFormValues
+  site: SiteRow | null
+  /** 是否写入站点字段（新建恒为 true；编辑仅在字段有变化时为 true）。 */
+  writeFields: boolean
+  /** 要 PUT 的完整名单；null 表示没有名单变化、不发 PUT。 */
+  putAccountIds: number[] | null
+}
+
+type SiteSaveSiteOutcome = 'none' | 'updated' | 'created'
+
+type SiteSaveOutcome =
+  | { kind: 'unchanged' }
+  | { kind: 'saved'; row: SiteRow }
+  | { kind: 'accounts_not_found' }
+  | {
+      kind: 'roster_save_failed'
+      siteOutcome: SiteSaveSiteOutcome
+      row: SiteRow | null
+      error: unknown
+    }
 
 export interface SiteFormDialogProps {
   open: boolean
@@ -59,12 +110,17 @@ export function SiteFormDialog({
   const [values, setValues] = useState<SiteFormValues>(initialFormValues)
   const [errors, setErrors] = useState<SiteFormErrors>({})
   const [message, setMessage] = useState<string | null>(null)
+  const [accountIds, setAccountIds] = useState<number[]>([])
+  const [baselineAccountIds, setBaselineAccountIds] = useState<number[]>([])
+  const [rosterEstablished, setRosterEstablished] = useState(false)
+  const [accountDialogOpen, setAccountDialogOpen] = useState(false)
 
   const nameRef = useRef<HTMLInputElement>(null)
   const urlRef = useRef<HTMLInputElement>(null)
   const categoryRef = useRef<HTMLInputElement>(null)
   const iconUrlRef = useRef<HTMLInputElement>(null)
   const notesRef = useRef<HTMLTextAreaElement>(null)
+  const newAccountButtonRef = useRef<HTMLButtonElement>(null)
   const fieldRefs: Record<SiteFormField, { current: { focus(): void } | null }> = {
     name: nameRef,
     url: urlRef,
@@ -73,11 +129,35 @@ export function SiteFormDialog({
     notes: notesRef,
   }
 
+  // 提交进行中的重复触发用 ref 同步拦截：state 更新前的第二次触发拦不住。
+  const submittingRef = useRef(false)
+  // 每次打开递增的轮次：编辑初值只在当前轮次首次完整加载后建立一次，
+  // 之后整表刷新只更新显示，不覆盖草稿名单。
+  const openSessionRef = useRef(0)
+  const rosterSessionRef = useRef(0)
+
   // 分类快捷按钮的数据只在弹窗打开时请求；加载失败时按钮不显示，也不影响填表单。
   const categoriesQuery = useQuery({
     queryKey: siteCategoriesQueryKey,
     queryFn: listSiteCategories,
     enabled: open,
+  })
+
+  // 账号整表（含停用）只在弹窗打开时请求；用于编辑初值、已选显示名与添加候选。
+  const accountsQuery = useAccountAllAccounts({ enabled: open })
+  const accounts = accountsQuery.data?.rows ?? EMPTY_ACCOUNTS
+  const accountsStatus = siteAccountsQueryStatus({
+    data: accountsQuery.data,
+    isError: accountsQuery.isError,
+    isFetching: accountsQuery.isFetching,
+  })
+  // 初始基准只从本次完整新取回的数据建立：过期缓存（含正在重取）绝不先锁定基准。
+  const accountsFresh = isSiteAccountsQueryFresh({
+    data: accountsQuery.data,
+    isSuccess: accountsQuery.isSuccess,
+    isError: accountsQuery.isError,
+    isFetching: accountsQuery.isFetching,
+    isStale: accountsQuery.isStale,
   })
 
   // 预览用的地址只跟随「停下来」的输入：停止输入 500ms 后才更新，值清空立即更新；
@@ -91,6 +171,8 @@ export function SiteFormDialog({
   // 每次打开时按目标站点重置：编辑取当前值，新建清空；同时清掉上次的校验与请求错误。
   useEffect(() => {
     if (!open) return
+    openSessionRef.current += 1
+    rosterSessionRef.current = 0
     const initial = initialFormValues(site)
     setValues(initial)
     // 预览的防抖值直接取本次初始值：打开编辑弹窗时预览立刻是本站点的图标，
@@ -99,6 +181,15 @@ export function SiteFormDialog({
     setDebouncedIconUrl(initial.iconUrl.trim())
     setErrors({})
     setMessage(null)
+    setAccountDialogOpen(false)
+    setAccountIds([])
+    setBaselineAccountIds([])
+    if (site) {
+      setRosterEstablished(false)
+    } else {
+      setRosterEstablished(true)
+      rosterSessionRef.current = openSessionRef.current
+    }
     // 初始值在本 effect 里才写入，晚于 Radix 打开时的自动聚焦；等一帧让值先进入 DOM 再聚焦名称输入框。
     const frame = requestAnimationFrame(() => {
       nameRef.current?.focus()
@@ -106,33 +197,155 @@ export function SiteFormDialog({
     return () => cancelAnimationFrame(frame)
   }, [open, site])
 
+  // 编辑时，等整表账号完整新取回成功后建立初值与基准；之后就绪状态下的刷新不覆盖草稿。
+  useEffect(() => {
+    if (!open || !site) return
+    if (rosterSessionRef.current === openSessionRef.current) return
+    if (!accountsFresh) return
+    const initialIds = initialSiteAccountIds(accounts, site.id)
+    setAccountIds(initialIds)
+    setBaselineAccountIds(initialIds)
+    setRosterEstablished(true)
+    rosterSessionRef.current = openSessionRef.current
+  }, [open, site, accountsFresh, accounts])
+
   const mutation = useMutation({
-    mutationFn: async (current: SiteFormValues) => {
-      const input = toSiteInput(current)
-      const row = site ? await updateSite(site.id, input) : await createSite(input)
-      // 列表与分类列表刷新完成后再关闭对话框，避免焦点还给一行即将变更的旧行。
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: sitesQueryKey }),
-        queryClient.invalidateQueries({ queryKey: siteCategoriesQueryKey }),
-      ])
-      return row
-    },
-    onSuccess: (row) => {
-      if (editing) {
-        notifySiteUpdated(row.name)
-        onUpdated?.(row)
+    mutationFn: async (variables: SiteFormSubmit): Promise<SiteSaveOutcome> => {
+      const input = toSiteInput(variables.values)
+      let row: SiteRow | null = null
+      let siteOutcome: SiteSaveSiteOutcome = 'none'
+      let targetSiteId: number
+      if (variables.site) {
+        targetSiteId = variables.site.id
+        if (variables.writeFields) {
+          row = await updateSite(variables.site.id, input)
+          siteOutcome = 'updated'
+        }
       } else {
-        notifySiteCreated(row.name)
+        row = await createSite(input)
+        targetSiteId = row.id
+        siteOutcome = 'created'
       }
+
+      const putAccountIds = variables.putAccountIds
+      const shouldPut = putAccountIds !== null
+      if (siteOutcome === 'none' && !shouldPut) return { kind: 'unchanged' }
+
+      let putFailed = false
+      let putError: unknown = undefined
+      if (putAccountIds !== null) {
+        try {
+          await setSiteAccounts(targetSiteId, { account_ids: putAccountIds })
+        } catch (error) {
+          putFailed = true
+          putError = error
+        }
+      }
+
+      const isNotFound = putFailed && putError instanceof ApiError && putError.status === 404
+      const invalidations: Promise<unknown>[] = []
+      let sitesInvalidated = false
+      const invalidateSites = () => {
+        if (sitesInvalidated) return
+        sitesInvalidated = true
+        invalidations.push(queryClient.invalidateQueries({ queryKey: sitesQueryKey }))
+      }
+
+      if (siteOutcome !== 'none') {
+        invalidateSites()
+        invalidations.push(queryClient.invalidateQueries({ queryKey: siteCategoriesQueryKey }))
+      }
+      if (shouldPut) {
+        // 只要实际尝试过名单 PUT（成功、部分生效或失败），账号挂载关系就可能变化：
+        // 账号、站点计数与域名上因 0020 触发器被清空的账号列都需要重新取数。
+        invalidations.push(queryClient.invalidateQueries({ queryKey: accountsQueryKey }))
+        invalidations.push(queryClient.invalidateQueries({ queryKey: accountSitesQueryKey }))
+        invalidations.push(invalidateSiteCounts(queryClient))
+        // 即使站点字段没改，也要让正在展示的站点列表重新取数刷新账号数。
+        invalidateSites()
+        invalidations.push(queryClient.invalidateQueries({ queryKey: domainsQueryKey }))
+      }
+      // 等缓存刷新完成再结算关闭，避免焦点还给一行即将变更的旧数据。
+      await Promise.all(invalidations)
+
+      if (isNotFound) return { kind: 'accounts_not_found' }
+      if (putFailed) {
+        return {
+          kind: 'roster_save_failed',
+          siteOutcome,
+          row: siteOutcome === 'updated' ? row : null,
+          error: putError,
+        }
+      }
+      const savedRow = row ?? variables.site
+      if (savedRow === null) return { kind: 'unchanged' }
+      return { kind: 'saved', row: savedRow }
+    },
+    onSuccess: (result, variables) => {
+      const editingMode = variables.site != null
+      if (result.kind === 'unchanged') {
+        onOpenChange(false)
+        return
+      }
+      if (result.kind === 'saved') {
+        if (editingMode) {
+          notifySiteUpdated(result.row.name)
+          onUpdated?.(result.row)
+        } else {
+          notifySiteCreated(result.row.name)
+        }
+        onOpenChange(false)
+        return
+      }
+      if (result.kind === 'accounts_not_found') {
+        notifySiteAccountsNotFound()
+        onOpenChange(false)
+        return
+      }
+      // 名单保存失败但站点仍在：只有站点字段确实写入过才同步更新后的行；
+      // 按真实写入结果选文案，不把「只改名单」说成站点信息已保存。
+      if (result.siteOutcome === 'updated' && result.row) onUpdated?.(result.row)
+      const outcome: SiteAccountsSaveOutcome =
+        result.siteOutcome === 'created'
+          ? 'created'
+          : result.siteOutcome === 'updated'
+            ? 'updated'
+            : 'roster_only'
+      notifySiteAccountsSaveFailed(outcome, describeSiteAccountsSaveError(result.error))
       onOpenChange(false)
     },
     onError: (error: unknown) => {
+      // 与账号、域名表单的 404 行为一致：目标站点已被别处删除时刷新受影响的缓存，
+      // 但保留弹窗与草稿显示错误，允许用户自行关闭。
+      if (error instanceof ApiError && error.status === 404) {
+        void queryClient.invalidateQueries({ queryKey: sitesQueryKey })
+        void queryClient.invalidateQueries({ queryKey: siteCategoriesQueryKey })
+        void queryClient.invalidateQueries({ queryKey: accountsQueryKey })
+        void queryClient.invalidateQueries({ queryKey: accountSitesQueryKey })
+        void invalidateSiteCounts(queryClient)
+        void queryClient.invalidateQueries({ queryKey: domainsQueryKey })
+      }
       setMessage(describeSiteError(error, '保存失败'))
+    },
+    onSettled: () => {
+      submittingRef.current = false
     },
   })
 
+  const userActionsBlocked = () => submittingRef.current || mutation.isPending
+  const outerCloseBlocked = () => userActionsBlocked() || accountDialogOpen
+  const rosterEditable = canManageSiteAccounts({
+    editing,
+    accountsStatus,
+    rosterEstablished,
+  })
+  // 编辑时基准还没建立的短暂时刻也按加载中展示，避免误以为名单可操作。
+  const pickerStatus: SiteAccountPickerStatus =
+    editing && !rosterEstablished && accountsStatus === 'ready' ? 'loading' : accountsStatus
+
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
+    if (!open || outerCloseBlocked()) return
     const nextErrors = validateSiteForm(values)
     const firstField = FIELD_ORDER.find((field) => nextErrors[field])
     if (firstField) {
@@ -140,8 +353,71 @@ export function SiteFormDialog({
       fieldRefs[firstField].current?.focus()
       return
     }
+    const editingCurrent = site != null
+    const fieldsChanged = site ? siteFieldsChanged(values, site) : true
+    const plan = planSiteSave({
+      editing: editingCurrent,
+      fieldsChanged,
+      accountIds,
+      baselineAccountIds: editingCurrent ? baselineAccountIds : [],
+      rosterEstablished: editingCurrent ? rosterEstablished : true,
+      accountsStatus,
+    })
+    if (plan.kind === 'blocked') {
+      setMessage(plan.message)
+      return
+    }
     setMessage(null)
-    mutation.mutate(values)
+    submittingRef.current = true
+    mutation.mutate({
+      values,
+      site: site ?? null,
+      writeFields: plan.writeFields,
+      putAccountIds: plan.putAccountIds,
+    })
+  }
+
+  // 用户关闭的统一入口（右上角 × / Esc / 遮罩 / 取消都经 Dialog 根级或按钮走到这里）：
+  // 保存中或嵌套账号弹窗打开时拦截，避免迟到响应或误关外层丢失草稿。
+  const handleOpenChange = (next: boolean) => {
+    if (!next && outerCloseBlocked()) return
+    onOpenChange(next)
+  }
+
+  const addAccount = (accountId: number) => {
+    if (userActionsBlocked() || !rosterEditable) return
+    setAccountIds((prev) =>
+      prev.includes(accountId) || !canAddSiteAccount(prev) ? prev : [...prev, accountId],
+    )
+  }
+
+  const removeAccount = (accountId: number) => {
+    if (userActionsBlocked() || !rosterEditable) return
+    setAccountIds((prev) => prev.filter((id) => id !== accountId))
+  }
+
+  const openNewAccountDialog = () => {
+    if (userActionsBlocked() || !rosterEditable || !canAddSiteAccount(accountIds)) return
+    setAccountDialogOpen(true)
+  }
+
+  const handleAccountDialogOpenChange = (next: boolean) => {
+    if (!next && userActionsBlocked()) return
+    setAccountDialogOpen(next)
+  }
+
+  const handleAccountCreated = (account: AccountRow) => {
+    const next = withCreatedSiteAccount(
+      { accountIds, baselineAccountIds, editingSiteId: site?.id ?? null },
+      account,
+    )
+    setAccountIds(next.accountIds)
+    setBaselineAccountIds(next.baselineAccountIds)
+  }
+
+  const handleAccountDialogCloseAutoFocus = (event: Event) => {
+    event.preventDefault()
+    newAccountButtonRef.current?.focus()
   }
 
   // 备注用 maxLength 拦截超长输入，校验函数里的长度规则作为兜底。
@@ -150,194 +426,227 @@ export function SiteFormDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        onCloseAutoFocus={onCloseAutoFocus}
-        // 保存中不允许 Esc 或点遮罩关闭：迟到的响应会落到下一次打开的表单上。
-        onEscapeKeyDown={(event) => {
-          if (mutation.isPending) event.preventDefault()
-        }}
-        onInteractOutside={(event) => {
-          if (mutation.isPending) event.preventDefault()
-        }}
-        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg md:max-w-xl"
-      >
-        <div className="shrink-0 border-b border-border/70 px-5 py-4">
-          <DialogHeader className="pr-8">
-            <DialogTitle>{editing ? '编辑站点' : '新建站点'}</DialogTitle>
-            <DialogDescription className="sr-only">
-              填写站点名称、网站地址、分类、图标地址与备注
-            </DialogDescription>
-          </DialogHeader>
-        </div>
-        <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="site-form-name">名称</Label>
-              <Input
-                id="site-form-name"
-                ref={nameRef}
-                value={values.name}
-                onChange={(event) => {
-                  setValues((prev) => ({ ...prev, name: event.target.value }))
-                  clearError('name')
-                }}
-                aria-invalid={errors.name ? true : undefined}
-                aria-describedby={errors.name ? 'site-form-name-error' : undefined}
-                placeholder="例如 Cloudflare、V2EX"
-                className="h-10 sm:h-8"
-              />
-              {errors.name && (
-                <p id="site-form-name-error" className="text-sm text-destructive">
-                  {errors.name}
-                </p>
-              )}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="site-form-url">网站地址</Label>
-              <Input
-                id="site-form-url"
-                ref={urlRef}
-                value={values.url}
-                onChange={(event) => {
-                  setValues((prev) => ({ ...prev, url: event.target.value }))
-                  clearError('url')
-                }}
-                aria-invalid={errors.url ? true : undefined}
-                aria-describedby={errors.url ? 'site-form-url-error' : undefined}
-                placeholder="https://example.com"
-                className="h-10 sm:h-8"
-              />
-              {errors.url && (
-                <p id="site-form-url-error" className="text-sm text-destructive">
-                  {errors.url}
-                </p>
-              )}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="site-form-category">分类（选填）</Label>
-              <Input
-                id="site-form-category"
-                ref={categoryRef}
-                value={values.category}
-                onChange={(event) => {
-                  setValues((prev) => ({ ...prev, category: event.target.value }))
-                  clearError('category')
-                }}
-                aria-invalid={errors.category ? true : undefined}
-                aria-describedby={errors.category ? 'site-form-category-error' : undefined}
-                placeholder="可选，例如 论坛、工具"
-                className="h-10 sm:h-8"
-              />
-              {errors.category && (
-                <p id="site-form-category-error" className="text-sm text-destructive">
-                  {errors.category}
-                </p>
-              )}
-              {categoriesQuery.data && categoriesQuery.data.categories.length > 0 && (
-                <div role="group" className="flex flex-wrap gap-1.5 pt-0.5" aria-label="已建分类">
-                  {categoriesQuery.data.categories.map(({ name }) => {
-                    const pressed = values.category.trim() === name
-                    return (
-                      <Button
-                        key={name}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-pressed={pressed}
-                        title={name}
-                        className={cn(
-                          'h-7 max-w-44 px-2.5 text-xs',
-                          pressed && 'bg-secondary text-secondary-foreground',
-                        )}
-                        onClick={() => {
-                          setValues((prev) => ({ ...prev, category: name }))
-                          clearError('category')
-                          categoryRef.current?.focus()
-                        }}
-                      >
-                        <span className="truncate">{name}</span>
-                      </Button>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="site-form-icon-url">图标地址（选填）</Label>
-              <div className="flex items-center gap-2">
+    <>
+      <Dialog open={open} onOpenChange={handleOpenChange}>
+        <DialogContent
+          onCloseAutoFocus={onCloseAutoFocus}
+          closeDisabled={mutation.isPending || undefined}
+          // 保存中或嵌套账号弹窗打开时不允许 Esc 或点遮罩关闭：迟到的响应会落到下一次打开的表单上，
+          // 嵌套弹窗打开时点它也可能被外层误判为「点在外面」。
+          onEscapeKeyDown={(event) => {
+            if (outerCloseBlocked()) event.preventDefault()
+          }}
+          onInteractOutside={(event) => {
+            if (outerCloseBlocked()) event.preventDefault()
+          }}
+          className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg md:max-w-xl"
+        >
+          <div className="shrink-0 border-b border-border/70 px-5 py-4">
+            <DialogHeader className="pr-8">
+              <DialogTitle>{editing ? '编辑站点' : '新建站点'}</DialogTitle>
+              <DialogDescription className="sr-only">
+                填写站点名称、网站地址、分类、图标地址、备注与账号
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+          <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="site-form-name">名称</Label>
                 <Input
-                  id="site-form-icon-url"
-                  ref={iconUrlRef}
-                  value={values.iconUrl}
+                  id="site-form-name"
+                  ref={nameRef}
+                  value={values.name}
                   onChange={(event) => {
-                    setValues((prev) => ({ ...prev, iconUrl: event.target.value }))
-                    clearError('iconUrl')
+                    setValues((prev) => ({ ...prev, name: event.target.value }))
+                    clearError('name')
                   }}
-                  aria-invalid={errors.iconUrl ? true : undefined}
-                  aria-describedby={errors.iconUrl ? 'site-form-icon-url-error' : undefined}
-                  placeholder="可选，留空则自动使用网站图标"
-                  className="h-10 flex-1 sm:h-8"
+                  aria-invalid={errors.name ? true : undefined}
+                  aria-describedby={errors.name ? 'site-form-name-error' : undefined}
+                  placeholder="例如 Cloudflare、V2EX"
+                  className="h-10 sm:h-8"
                 />
-                <SiteIcon
-                  site={{
-                    name: values.name,
-                    url: previewSiteUrl(debouncedUrl),
-                    icon_url: previewIconUrl(debouncedIconUrl),
-                  }}
-                />
+                {errors.name && (
+                  <p id="site-form-name-error" className="text-sm text-destructive">
+                    {errors.name}
+                  </p>
+                )}
               </div>
-              {errors.iconUrl && (
-                <p id="site-form-icon-url-error" className="text-sm text-destructive">
-                  {errors.iconUrl}
-                </p>
-              )}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="site-form-notes">备注</Label>
-              <Textarea
-                id="site-form-notes"
-                ref={notesRef}
-                value={values.notes}
-                onChange={(event) => setValues((prev) => ({ ...prev, notes: event.target.value }))}
-                maxLength={SITE_NOTES_MAX_LENGTH}
-                aria-invalid={errors.notes ? true : undefined}
-                aria-describedby={errors.notes ? 'site-form-notes-error' : undefined}
-                className="min-h-20 sm:min-h-16"
-                placeholder="可选，比如用来做什么、怎么访问"
+              <div className="space-y-1.5">
+                <Label htmlFor="site-form-url">网站地址</Label>
+                <Input
+                  id="site-form-url"
+                  ref={urlRef}
+                  value={values.url}
+                  onChange={(event) => {
+                    setValues((prev) => ({ ...prev, url: event.target.value }))
+                    clearError('url')
+                  }}
+                  aria-invalid={errors.url ? true : undefined}
+                  aria-describedby={errors.url ? 'site-form-url-error' : undefined}
+                  placeholder="https://example.com"
+                  className="h-10 sm:h-8"
+                />
+                {errors.url && (
+                  <p id="site-form-url-error" className="text-sm text-destructive">
+                    {errors.url}
+                  </p>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="site-form-category">分类（选填）</Label>
+                <Input
+                  id="site-form-category"
+                  ref={categoryRef}
+                  value={values.category}
+                  onChange={(event) => {
+                    setValues((prev) => ({ ...prev, category: event.target.value }))
+                    clearError('category')
+                  }}
+                  aria-invalid={errors.category ? true : undefined}
+                  aria-describedby={errors.category ? 'site-form-category-error' : undefined}
+                  placeholder="可选，例如 论坛、工具"
+                  className="h-10 sm:h-8"
+                />
+                {errors.category && (
+                  <p id="site-form-category-error" className="text-sm text-destructive">
+                    {errors.category}
+                  </p>
+                )}
+                {categoriesQuery.data && categoriesQuery.data.categories.length > 0 && (
+                  <div role="group" className="flex flex-wrap gap-1.5 pt-0.5" aria-label="已建分类">
+                    {categoriesQuery.data.categories.map(({ name }) => {
+                      const pressed = values.category.trim() === name
+                      return (
+                        <Button
+                          key={name}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-pressed={pressed}
+                          title={name}
+                          className={cn(
+                            'h-7 max-w-44 px-2.5 text-xs',
+                            pressed && 'bg-secondary text-secondary-foreground',
+                          )}
+                          onClick={() => {
+                            setValues((prev) => ({ ...prev, category: name }))
+                            clearError('category')
+                            categoryRef.current?.focus()
+                          }}
+                        >
+                          <span className="truncate">{name}</span>
+                        </Button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="site-form-icon-url">图标地址（选填）</Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="site-form-icon-url"
+                    ref={iconUrlRef}
+                    value={values.iconUrl}
+                    onChange={(event) => {
+                      setValues((prev) => ({ ...prev, iconUrl: event.target.value }))
+                      clearError('iconUrl')
+                    }}
+                    aria-invalid={errors.iconUrl ? true : undefined}
+                    aria-describedby={errors.iconUrl ? 'site-form-icon-url-error' : undefined}
+                    placeholder="可选，留空则自动使用网站图标"
+                    className="h-10 flex-1 sm:h-8"
+                  />
+                  <SiteIcon
+                    site={{
+                      name: values.name,
+                      url: previewSiteUrl(debouncedUrl),
+                      icon_url: previewIconUrl(debouncedIconUrl),
+                    }}
+                  />
+                </div>
+                {errors.iconUrl && (
+                  <p id="site-form-icon-url-error" className="text-sm text-destructive">
+                    {errors.iconUrl}
+                  </p>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="site-form-notes">备注</Label>
+                <Textarea
+                  id="site-form-notes"
+                  ref={notesRef}
+                  value={values.notes}
+                  onChange={(event) =>
+                    setValues((prev) => ({ ...prev, notes: event.target.value }))
+                  }
+                  maxLength={SITE_NOTES_MAX_LENGTH}
+                  aria-invalid={errors.notes ? true : undefined}
+                  aria-describedby={errors.notes ? 'site-form-notes-error' : undefined}
+                  className="min-h-20 sm:min-h-16"
+                  placeholder="可选，比如用来做什么、怎么访问"
+                />
+                {errors.notes && (
+                  <p id="site-form-notes-error" className="text-sm text-destructive">
+                    {errors.notes}
+                  </p>
+                )}
+              </div>
+              <SiteAccountPicker
+                accountIds={accountIds}
+                accounts={accounts}
+                status={pickerStatus}
+                busy={mutation.isPending}
+                locked={!rosterEditable}
+                onAdd={addAccount}
+                onRemove={removeAccount}
+                onNewAccount={openNewAccountDialog}
+                onRetry={() => void accountsQuery.refetch()}
+                newAccountButtonRef={newAccountButtonRef}
               />
-              {errors.notes && (
-                <p id="site-form-notes-error" className="text-sm text-destructive">
-                  {errors.notes}
+              {message && (
+                <p role="alert" className="text-sm text-destructive">
+                  {message}
                 </p>
               )}
             </div>
-            {message && (
-              <p role="alert" className="text-sm text-destructive">
-                {message}
-              </p>
-            )}
-          </div>
-          <div className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-border/70 bg-muted/40 px-5 py-3 sm:flex sm:flex-row sm:justify-end sm:gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              className="h-10 w-full touch-manipulation sm:h-8 sm:w-auto"
-              disabled={mutation.isPending}
-              onClick={() => onOpenChange(false)}
-            >
-              取消
-            </Button>
-            <Button
-              type="submit"
-              className="h-10 w-full touch-manipulation sm:h-8 sm:w-auto"
-              disabled={mutation.isPending}
-            >
-              {mutation.isPending ? '保存中…' : editing ? '保存' : '新建'}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+            {/* 保存中不用 disabled（会把焦点甩到 body），改用 aria-disabled 外观并在各入口拦截触发。 */}
+            <div className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-border/70 bg-muted/40 px-5 py-3 sm:flex sm:flex-row sm:justify-end sm:gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                aria-disabled={mutation.isPending || undefined}
+                className={cn(
+                  'h-10 w-full touch-manipulation sm:h-8 sm:w-auto',
+                  mutation.isPending && 'opacity-50',
+                )}
+                onClick={() => handleOpenChange(false)}
+              >
+                取消
+              </Button>
+              <Button
+                type="submit"
+                aria-disabled={mutation.isPending || undefined}
+                className={cn(
+                  'h-10 w-full touch-manipulation sm:h-8 sm:w-auto',
+                  mutation.isPending && 'opacity-50',
+                )}
+              >
+                {mutation.isPending ? '保存中…' : editing ? '保存' : '新建'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+      {/* 嵌套在 React 树外层表单之外：提交事件不会冒泡到外层站点表单。 */}
+      <AccountFormDialog
+        open={open && accountDialogOpen}
+        onOpenChange={handleAccountDialogOpenChange}
+        createSiteId={site?.id}
+        onCreated={handleAccountCreated}
+        onCloseAutoFocus={handleAccountDialogCloseAutoFocus}
+      />
+    </>
   )
 }

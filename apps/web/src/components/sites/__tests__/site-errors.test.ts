@@ -2,6 +2,7 @@ import { ApiError } from '@/api/client'
 import { describe, expect, it } from 'vitest'
 import {
   describeFavoriteOrderError,
+  describeSiteAccountsSaveError,
   describeSiteBatchDeleteError,
   describeSiteError,
 } from '../site-errors'
@@ -31,6 +32,43 @@ describe('describeSiteError', () => {
 
   it('reports a network error without an ApiError', () => {
     expect(describeSiteError(new TypeError('fetch failed'), '保存失败')).toBe('网络错误，请重试')
+  })
+})
+
+describe('describeSiteAccountsSaveError', () => {
+  it('uses the API details reason and appends the edit-site guidance', () => {
+    const detail = {
+      path: 'account_ids',
+      message: '账号「工作号」已关联 100 个站点，无法再添加',
+    }
+    const reason = describeSiteAccountsSaveError(new ApiError(400, 'invalid_input', [detail]))
+
+    expect(reason).toContain(detail.message)
+    expect(reason).toContain('请编辑这个站点重新选择账号')
+  })
+
+  it('joins distinct detail messages once and still appends the guidance', () => {
+    const reason = describeSiteAccountsSaveError(
+      new ApiError(400, 'invalid_input', [
+        { path: 'account_ids', message: '所选账号不存在' },
+        { path: 'account_ids', message: '所选账号不存在' },
+        { path: 'account_ids', message: '部分账号未能按名单设置，请重试' },
+      ]),
+    )
+
+    expect(reason.match(/所选账号不存在/g)).toHaveLength(1)
+    expect(reason).toContain('部分账号未能按名单设置，请重试')
+    expect(reason).toContain('请编辑这个站点重新选择账号')
+  })
+
+  it('falls back to the existing error wording for non-404 failures when there are no details', () => {
+    const server = describeSiteAccountsSaveError(new ApiError(500, 'internal_error'))
+    expect(server).toContain('保存账号失败（internal_error）')
+    expect(server).toContain('请编辑这个站点重新选择账号')
+
+    const network = describeSiteAccountsSaveError(new TypeError('fetch failed'))
+    expect(network).toContain('网络错误，请重试')
+    expect(network).toContain('请编辑这个站点重新选择账号')
   })
 })
 

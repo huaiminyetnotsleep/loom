@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   notifyFavoriteOrderRefreshFailed,
+  notifySiteAccountsNotFound,
+  notifySiteAccountsSaveFailed,
   notifySiteCreated,
   notifySiteDeleted,
   notifySiteToggled,
@@ -52,6 +54,39 @@ describe('site toast messages', () => {
 
     notifySiteDeleted('Cloudflare')
     expect(mocks.success).toHaveBeenCalledWith('已删除「Cloudflare」', { duration: 4000 })
+  })
+
+  it('reports actually saved or created sites whose account roster failed as 6 second error toasts', () => {
+    notifySiteAccountsSaveFailed('created', '所选账号不存在。请编辑这个站点重新选择账号。')
+    expect(mocks.error).toHaveBeenCalledWith('站点已创建，但账号没能关联上', {
+      description: '所选账号不存在。请编辑这个站点重新选择账号。',
+      duration: 6000,
+    })
+
+    notifySiteAccountsSaveFailed('updated', '所选账号不存在。请编辑这个站点重新选择账号。')
+    expect(mocks.error).toHaveBeenCalledWith('站点信息已保存，但账号没能关联上', {
+      description: '所选账号不存在。请编辑这个站点重新选择账号。',
+      duration: 6000,
+    })
+  })
+
+  it('does not claim site fields were saved when only the account roster failed', () => {
+    notifySiteAccountsSaveFailed('roster_only', '所选账号不存在。请编辑这个站点重新选择账号。')
+    expect(mocks.error).toHaveBeenCalledWith('账号名单保存失败', {
+      description: '所选账号不存在。请编辑这个站点重新选择账号。',
+      duration: 6000,
+    })
+  })
+
+  it('reports a missing site on roster 404 without asking to edit that site', () => {
+    notifySiteAccountsNotFound()
+    expect(mocks.error).toHaveBeenCalledWith(
+      '站点已不存在，账号名单未能保存',
+      expect.objectContaining({ duration: 6000 }),
+    )
+    const [, options] = mocks.error.mock.calls[0] as [string, { description?: string }]
+    expect(options.description).not.toContain('已保存')
+    expect(options.description).not.toContain('请编辑')
   })
 
   it('reports a saved-but-refresh-failed order as a warning, not a success', () => {

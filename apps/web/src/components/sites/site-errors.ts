@@ -1,3 +1,4 @@
+import { ApiError } from '@/api/client'
 import { API_ERROR_TEXT, describeApiError } from '@/lib/api-errors'
 
 /** 站点专属的错误码文案；其余错误码沿用全局文案表。 */
@@ -28,6 +29,21 @@ const BATCH_DELETE_ERROR_TEXT: Record<string, string> = {
 /** 把站点接口的错误转成用户可读文案；未命中的错误码回退到带错误码的前缀文案。 */
 export function describeSiteError(error: unknown, fallbackPrefix: string): string {
   return describeApiError(error, { ...API_ERROR_TEXT, ...SITE_ERROR_TEXT }, fallbackPrefix)
+}
+
+/**
+ * 站点已保存或只改名单、但账号名单 PUT 以普通错误失败时的说明：优先取接口
+ * details 里的原因（多条去重后用「；」连接），否则沿用既有错误文案；末尾统一
+ * 引导去编辑站点重新选择账号。名单 PUT 404 说明站点已不存在，不走这个文案。
+ */
+export function describeSiteAccountsSaveError(error: unknown): string {
+  const messages =
+    error instanceof ApiError && error.details
+      ? [...new Set(error.details.map((detail) => detail.message).filter(Boolean))]
+      : []
+  const reason =
+    messages.length > 0 ? messages.join('；') : describeSiteError(error, '保存账号失败')
+  return `${reason}。请编辑这个站点重新选择账号。`
 }
 
 /** 把批量删除接口的错误转成用户可读文案；与站点模块共用其余文案。 */

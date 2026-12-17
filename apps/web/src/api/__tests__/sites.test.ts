@@ -8,6 +8,7 @@ import {
   removeSite,
   removeSiteFavorite,
   reorderSiteFavorites,
+  setSiteAccounts,
   siteFavoritesQueryKey,
   siteListQueryKey,
   sitesQueryKey,
@@ -119,6 +120,19 @@ describe('updateSite', () => {
     expect(mocks.request).toHaveBeenCalledWith('/api/sites/7', {
       method: 'PATCH',
       body: JSON.stringify({ is_active: false, category: null }),
+    })
+  })
+})
+
+describe('setSiteAccounts', () => {
+  it('puts the full account roster to /api/sites/:id/accounts and returns the saved ids', async () => {
+    const input = { account_ids: [3, 7] }
+    mocks.request.mockResolvedValue({ accountIds: [3, 7] })
+
+    await expect(setSiteAccounts(7, input)).resolves.toEqual({ accountIds: [3, 7] })
+    expect(mocks.request).toHaveBeenCalledWith('/api/sites/7/accounts', {
+      method: 'PUT',
+      body: JSON.stringify({ account_ids: [3, 7] }),
     })
   })
 })

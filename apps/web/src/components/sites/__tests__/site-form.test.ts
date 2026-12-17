@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SiteRow } from '@/api'
-import { initialFormValues, toSiteInput, validateSiteForm } from '../site-form'
+import { initialFormValues, siteFieldsChanged, toSiteInput, validateSiteForm } from '../site-form'
 
 const validValues = {
   name: 'Home NAS',
@@ -99,6 +99,43 @@ describe('toSiteInput', () => {
       icon_url: 'https://example.com/favicon.ico',
       notes: '控制台入口',
     })
+  })
+})
+
+describe('siteFieldsChanged', () => {
+  const site: SiteRow = {
+    id: 3,
+    name: 'V2EX',
+    url: 'https://v2ex.com',
+    category: '论坛',
+    icon_url: null,
+    notes: '每天看看',
+    is_active: true,
+  }
+
+  it('treats the untouched normalized form as unchanged', () => {
+    expect(siteFieldsChanged(initialFormValues(site), site)).toBe(false)
+    expect(
+      siteFieldsChanged(
+        {
+          name: ' V2EX ',
+          url: ' https://v2ex.com ',
+          category: '论坛',
+          iconUrl: '',
+          notes: '每天看看',
+        },
+        site,
+      ),
+    ).toBe(false)
+  })
+
+  it('detects any changed text field including clearing an optional one', () => {
+    expect(siteFieldsChanged({ ...initialFormValues(site), name: 'V2EX 社区' }, site)).toBe(true)
+    expect(siteFieldsChanged({ ...initialFormValues(site), category: '' }, site)).toBe(true)
+    expect(siteFieldsChanged({ ...initialFormValues(site), notes: '' }, site)).toBe(true)
+    expect(
+      siteFieldsChanged({ ...initialFormValues(site), iconUrl: 'https://x.test/i.png' }, site),
+    ).toBe(true)
   })
 })
 

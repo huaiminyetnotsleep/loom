@@ -80,3 +80,15 @@ export function toSiteInput(values: SiteFormValues): CreateSiteInput {
     notes: nullable(values.notes),
   }
 }
+
+/** 编辑时站点文本字段是否相对当前记录发生了变化（按规范化后的提交值比较）。 */
+export function siteFieldsChanged(values: SiteFormValues, site: SiteRow): boolean {
+  const input = toSiteInput(values)
+  return (
+    input.name !== site.name ||
+    input.url !== site.url ||
+    input.category !== site.category ||
+    input.icon_url !== site.icon_url ||
+    input.notes !== site.notes
+  )
+}

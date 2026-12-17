@@ -39,6 +39,7 @@ export type AccountFormErrors = Partial<Record<AccountFormField, string>>
 export function initialFormValues(
   account?: AccountRow | null,
   template?: AccountRow | null,
+  createSiteId?: number | null,
 ): AccountFormValues {
   if (account) {
     return {
@@ -53,13 +54,15 @@ export function initialFormValues(
       isActive: account.is_active,
     }
   }
+  const siteIds = [...(template?.site_ids ?? [])]
+  if (createSiteId != null && !siteIds.includes(createSiteId)) siteIds.push(createSiteId)
   return {
     name: '',
     identifier: template?.identifier ?? '',
     email: template?.email ?? '',
     tags: template?.tags ?? [],
     tagInput: '',
-    siteIds: template?.site_ids ?? [],
+    siteIds,
     passwordLocation: template?.password_location ?? '',
     notes: '',
     isActive: true,

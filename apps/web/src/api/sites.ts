@@ -1,6 +1,8 @@
 import { request, type RequestOptions } from './client'
 import { buildSearchParams } from './query'
 import type {
+  SiteAccountsDto,
+  SiteAccountsSetInput,
   SiteBatchDeleteInput,
   SiteBatchDeleteResultDto,
   SiteCategoriesDto,
@@ -79,6 +81,16 @@ export const updateSite = (id: number, input: UpdateSiteInput) =>
   request<SiteRow>(`/api/sites/${id}`, { method: 'PATCH', body: JSON.stringify(input) })
 
 export const removeSite = (id: number) => request<void>(`/api/sites/${id}`, { method: 'DELETE' })
+
+/**
+ * 设置站点账号名单：整份名单一次请求设置（幂等），服务端返回去重保序后的名单。
+ * 名单中的账号挂上该站点，名单外、当前挂着的账号去掉该站点。
+ */
+export const setSiteAccounts = (id: number, input: SiteAccountsSetInput) =>
+  request<SiteAccountsDto>(`/api/sites/${id}/accounts`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
 
 /**
  * 整批删除站点：一次请求携带每条目标的 id 与名称、网址快照，服务端核对通过后
