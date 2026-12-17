@@ -3,7 +3,7 @@ import type { Database } from '@loom/database/domains'
 import { createFailure } from '../shared/failure.js'
 import { createSiteService, type SiteServiceError } from './service.js'
 
-export function createSiteRoutes(db: Database, requireAuth: MiddlewareHandler) {
+export function createSiteRoutes(db: Database, requireAuth: MiddlewareHandler, now?: () => Date) {
   const routes = new Hono()
   // 守卫与被保护路由同居一处；新增业务路径自动纳入保护。
   routes.use('/api/sites', requireAuth)
@@ -11,7 +11,7 @@ export function createSiteRoutes(db: Database, requireAuth: MiddlewareHandler) {
   routes.use('/api/site-categories', requireAuth)
   routes.use('/api/site-favorites', requireAuth)
   routes.use('/api/site-favorites/*', requireAuth)
-  const service = createSiteService(db)
+  const service = createSiteService(db, now)
   const failure = createFailure<SiteServiceError>({
     invalid_input: 400,
     invalid_id: 400,
@@ -50,6 +50,16 @@ export function createSiteRoutes(db: Database, requireAuth: MiddlewareHandler) {
   // 批量删除：一次请求整批原子删除；快照过期或记录已变化时整批不删并返回 409。
   routes.post('/api/sites/batch-delete', async (c) => {
     const result = await service.batchDelete(await c.req.json().catch(() => null))
+    return result.ok ? c.json(result.value) : failure(result)
+  })
+
+  // 设置站点账号名单：整份名单一次请求设置（幂等）；站点不存在 404，
+  // 名单中有账号不存在或会超过站点上限时返回 400 且一行不写。
+  routes.put('/api/sites/:id/accounts', async (c) => {
+    const result = await service.setAccounts(
+      c.req.param('id'),
+      await c.req.json().catch(() => null),
+    )
     return result.ok ? c.json(result.value) : failure(result)
   })
 

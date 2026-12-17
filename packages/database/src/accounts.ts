@@ -1,8 +1,9 @@
-import type {
-  AccountInput,
-  AccountPatch,
-  AccountRecord,
-  AccountSiteRef,
+import {
+  ACCOUNT_SITES_MAX,
+  type AccountInput,
+  type AccountPatch,
+  type AccountRecord,
+  type AccountSiteRef,
 } from '@loom/contracts/accounts'
 import type { Database, SqlValue } from './domains.js'
 import { asciiLower, escapeLike, paginatedSelectSql, parseSiteIds, parseTags } from './sql.js'
@@ -27,6 +28,15 @@ type AccountRaw = Omit<AccountRecord, 'site_ids' | 'sites' | 'tags' | 'is_active
   is_active: number
 }
 type AccountPageRow = Omit<AccountRaw, 'id'> & { id: number | null; total: number }
+
+/** 站点账号名单的预检查行：站点数与「已挂目标站点」标记由语句实时算出。 */
+interface RosterAccountRow {
+  id: number
+  name: string | null
+  identifier: string
+  site_count: number
+  has_site: number
+}
 
 /** 站点引用的形状校验：子查询用 json_object 产出 {"id": 正整数, "name": string}。 */
 const isSiteRef = (value: unknown): value is AccountSiteRef =>
@@ -243,6 +253,71 @@ export function accounts(db: Database) {
         id,
       ])
       return rows.length > 0
+    },
+
+    /**
+     * 站点账号名单的预检查读取：名单编号中真实存在的账号（名称、登录账号、
+     * 当前站点数、是否已挂目标站点）。服务层据此给出存在性与 ACCOUNT_SITES_MAX
+     * 上限的明确 400 文案；正确性不依赖它，由 setSiteAccounts 的语句门槛兜底。
+     */
+    async rosterAccounts(rosterJson: string, siteId: number): Promise<RosterAccountRow[]> {
+      return db.all<RosterAccountRow>(
+        `SELECT id, name, identifier,
+                json_array_length(site_ids) AS site_count,
+                EXISTS (SELECT 1 FROM json_each(accounts.site_ids) AS je WHERE je.value = ?) AS has_site
+         FROM accounts
+         WHERE id IN (SELECT value FROM json_each(?))`,
+        [siteId, rosterJson],
+      )
+    },
+
+    /**
+     * 站点账号名单写入：两条按集合条件的单条 UPDATE（先移除后添加），SQLite 与
+     * D1 都按单语句原子执行，不逐个账号发 UPDATE，不使用事务；名单以单个 JSON
+     * 数组参数绑定（json_each 展开，参数不随条数增长）。
+     * - 移除：名单外、当前挂着该站点的账号，用 json_each 重建数组去掉该站点
+     *   （与迁移 0014 的删除触发器同一写法，剩余编号保持原顺序；全移空时
+     *   json_group_array 返回 '[]'）。
+     * - 添加：名单内、尚未挂该站点的账号，用 json_insert '$[#]' 追加到末尾
+     *   （CAST 让存储值不随驱动把 JS 数字绑成 REAL 还是 INTEGER 而变化，始终
+     *   是 JSON 整数）。WHERE 与写入同语句带四道门槛，正确性不依赖先查后写：
+     *   编号在名单里（名单外的编号匹配不到行，即账号真实存在）、站点仍存在
+     *   （并发删除时一个悬空编号都不写）、站点数小于 ACCOUNT_SITES_MAX（并发
+     *   增长时跳过而不是写超限）、尚未挂该站点（重复请求幂等，不产生重复元素）。
+     * 两条语句之间失败（进程中断、驱动出错）会留下「已移除未添加」的中间状态，
+     * 名单比预期短；两条语句都按集合条件幂等，重试同一请求即收敛到正确结果。
+     * updated_at 只落在被真正改动的账号上。
+     */
+    async setSiteAccounts(siteId: number, rosterJson: string, now: string): Promise<void> {
+      await db.run(
+        `UPDATE accounts
+         SET site_ids = (SELECT json_group_array(je.value) FROM json_each(accounts.site_ids) AS je WHERE je.value <> ?),
+             updated_at = ?
+         WHERE EXISTS (SELECT 1 FROM json_each(accounts.site_ids) AS je WHERE je.value = ?)
+           AND id NOT IN (SELECT value FROM json_each(?))`,
+        [siteId, now, siteId, rosterJson],
+      )
+      await db.run(
+        `UPDATE accounts
+         SET site_ids = json_insert(accounts.site_ids, '$[#]', CAST(? AS INTEGER)),
+             updated_at = ?
+         WHERE id IN (SELECT value FROM json_each(?))
+           AND EXISTS (SELECT 1 FROM sites WHERE sites.id = ?)
+           AND json_array_length(accounts.site_ids) < ?
+           AND NOT EXISTS (SELECT 1 FROM json_each(accounts.site_ids) AS je WHERE je.value = ?)`,
+        [siteId, now, rosterJson, siteId, ACCOUNT_SITES_MAX, siteId],
+      )
+    },
+
+    /** 当前挂着某站点的账号编号（升序返回）；写入后供服务层核对实际名单。 */
+    async accountIdsOfSite(siteId: number): Promise<number[]> {
+      const rows = await db.all<{ id: number }>(
+        `SELECT id FROM accounts
+         WHERE EXISTS (SELECT 1 FROM json_each(accounts.site_ids) AS je WHERE je.value = ?)
+         ORDER BY id`,
+        [siteId],
+      )
+      return rows.map((row) => row.id)
     },
   }
 }

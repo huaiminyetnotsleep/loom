@@ -57,7 +57,7 @@ export function createApp(options: AppOptions) {
   })
   app.route('/', routes)
   app.route('/', createDomainRoutes(db, requireAuth))
-  app.route('/', createSiteRoutes(db, requireAuth))
+  app.route('/', createSiteRoutes(db, requireAuth, options.now))
   app.route('/', createAccountRoutes(db, requireAuth, options.now))
 
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404))

@@ -245,3 +245,49 @@ export type SiteBatchDeleteInput = z.infer<typeof siteBatchDeleteSchema>
 export interface SiteBatchDeleteResultDto {
   deletedCount: number
 }
+
+/**
+ * 站点账号名单单次请求的账号数上限（去重后）。名单本身没有业务上限；
+ * 该上限只为拒绝异常载荷，与批量删除、常用重排同一量级。
+ */
+export const SITE_ACCOUNTS_MAX_ITEMS = 1000
+
+/**
+ * 站点账号名单规范化：每项必须是正的安全整数；去重并保持首次出现顺序；
+ * 去重后最多 `SITE_ACCOUNTS_MAX_ITEMS` 个。错误统一返回在数组本身上，
+ * 不指向具体项。与账号 site_ids（`normalizeSiteIds`）同一套口径。
+ */
+export function normalizeAccountIds(items: unknown[]): {
+  accountIds: number[]
+  error: string | null
+} {
+  const accountIds: number[] = []
+  for (const item of items) {
+    if (typeof item !== 'number' || !Number.isSafeInteger(item) || item <= 0)
+      return { accountIds, error: '账号编号必须是正整数' }
+    if (!accountIds.includes(item)) accountIds.push(item)
+  }
+  if (accountIds.length > SITE_ACCOUNTS_MAX_ITEMS)
+    return { accountIds, error: `一次最多设置 ${SITE_ACCOUNTS_MAX_ITEMS} 个账号` }
+  return { accountIds, error: null }
+}
+
+const accountIdsSchema = z.array(z.unknown()).transform((items, ctx) => {
+  const result = normalizeAccountIds(items)
+  if (result.error) {
+    ctx.addIssue({ code: 'custom', message: result.error })
+    return z.NEVER
+  }
+  return result.accountIds
+})
+
+/** 设置站点账号名单的请求体：`account_ids` 为去重保序后的完整名单。 */
+export const siteAccountsSetSchema = z.object({ account_ids: accountIdsSchema })
+
+/** 校验后的名单输入。 */
+export type SiteAccountsSetInput = z.infer<typeof siteAccountsSetSchema>
+
+/** 设置后挂在该站点下的账号名单：去重保序，顺序与请求一致。 */
+export interface SiteAccountsDto {
+  accountIds: number[]
+}

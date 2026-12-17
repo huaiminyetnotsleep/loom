@@ -1,11 +1,15 @@
 import type { Database } from '@loom/database/domains'
+import { accounts } from '@loom/database/accounts'
 import { sites } from '@loom/database/sites'
+import { ACCOUNT_SITES_MAX } from '@loom/contracts/accounts'
 import {
+  siteAccountsSetSchema,
   siteBatchDeleteSchema,
   siteCreateSchema,
   siteFavoriteOrderSchema,
   siteListQuerySchema,
   sitePatchSchema,
+  type SiteAccountsDto,
   type SiteBatchDeleteResultDto,
   type SiteCategoriesDto,
   type SiteFavoritesDto,
@@ -16,6 +20,7 @@ import {
   hasDuplicateIds,
   parseId,
   zodIssues,
+  type ServiceIssues,
   type ServiceResult,
 } from '../shared/service-result.js'
 
@@ -54,8 +59,9 @@ const isPermutationOf = (a: readonly number[], b: readonly number[]) => {
 /**
  * 站点业务服务：校验不通过时返回带错误码的结果，不抛出业务异常。
  */
-export function createSiteService(db: Database) {
+export function createSiteService(db: Database, now: () => Date = () => new Date()) {
   const repo = sites(db)
+  const accountRepo = accounts(db)
 
   return {
     /** 按查询参数筛选、搜索并分页；`total` 为筛选后总数，每页默认 20 条。 */
@@ -149,6 +155,55 @@ export function createSiteService(db: Database) {
       const deleted = await repo.deleteBatch(itemsJson, siteIds.length)
       if (deleted !== siteIds.length) return { ok: false, error: 'batch_conflict' }
       return { ok: true, value: { deletedCount: deleted } }
+    },
+
+    /**
+     * 设置站点账号名单（PUT /api/sites/:id/accounts）：整份名单一次请求设置。
+     * 名单内的账号挂上该站点，名单外、当前挂着该站点的账号去掉该站点；账号的
+     * 其它站点与别的站点的名单不受影响，重复请求幂等（名单已一致时不写入）。
+     * 校验顺序：ID → 请求体 → 站点存在（404）→ 名单中的账号都存在、且不会因
+     * 本次添加超过 ACCOUNT_SITES_MAX（400，超限明细指名账号）。预检查只给出
+     * 明确文案，正确性由写入语句的门槛与写入后的回读核对兜底：写入后回读实际
+     * 名单，与预期不一致（并发改动账号、站点被并发删除）返回 400，不留下
+     * 半套名单的 200 响应。
+     */
+    async setAccounts(rawId: string, body: unknown): Promise<SiteServiceResult<SiteAccountsDto>> {
+      const id = parseId(rawId)
+      if (id === null) return { ok: false, error: 'invalid_id' }
+      const parsed = siteAccountsSetSchema.safeParse(body)
+      if (!parsed.success)
+        return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
+      const { account_ids: accountIds } = parsed.data
+      if (!(await repo.get(id))) return { ok: false, error: 'not_found' }
+
+      const rosterJson = JSON.stringify(accountIds)
+      const roster = await accountRepo.rosterAccounts(rosterJson, id)
+      const issues: ServiceIssues[] = []
+      if (roster.length !== accountIds.length) {
+        issues.push({ path: 'account_ids', message: '所选账号不存在' })
+      }
+      for (const account of roster) {
+        if (!account.has_site && account.site_count >= ACCOUNT_SITES_MAX) {
+          issues.push({
+            path: 'account_ids',
+            message: `账号「${account.name ?? account.identifier}」已关联 ${ACCOUNT_SITES_MAX} 个站点，无法再添加`,
+          })
+        }
+      }
+      if (issues.length > 0) return { ok: false, error: 'invalid_input', issues }
+
+      await accountRepo.setSiteAccounts(id, rosterJson, now().toISOString())
+      const actual = await accountRepo.accountIdsOfSite(id)
+      const actualSorted = [...actual].sort((a, b) => a - b)
+      const expectedSorted = [...accountIds].sort((a, b) => a - b)
+      if (!sameIds(actualSorted, expectedSorted)) {
+        return {
+          ok: false,
+          error: 'invalid_input',
+          issues: [{ path: 'account_ids', message: '部分账号未能按名单设置，请重试' }],
+        }
+      }
+      return { ok: true, value: { accountIds } }
     },
 
     /** 非空分类及数量；按名称排序，供筛选界面展示。 */
