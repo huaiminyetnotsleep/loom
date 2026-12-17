@@ -19,6 +19,7 @@ import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 import { AccountEmptyState } from './AccountEmptyState'
 import { AccountActiveSwitch } from './AccountActiveSwitch'
 import { AccountCopyButton } from './AccountCopyButton'
+import { AccountEmailFilterButton } from './AccountEmailFilterButton'
 import { AccountRowMenu } from './AccountRowMenu'
 import { accountDisplayLabel, accountRowLabel } from './account-label'
 
@@ -49,6 +50,8 @@ export interface AccountTableProps {
   onCreateFrom: (account: AccountRow) => void
   /** 打开一行的删除确认；确认对话框由页面统一管理。 */
   onDelete: (account: AccountRow) => void
+  /** 点击绑定邮箱把账号列表筛选到该邮箱；由页面统一写入筛选并移动焦点。 */
+  onEmailFilter: (email: string) => void
   /** 触发按钮断开或不可见时的焦点兜底，通常是页面顶部的稳定控件。 */
   fallbackFocusRef?: RefObject<HTMLButtonElement | null>
   /** 表格视图当前是否可见（lg 及以上）；断点切换时用于关闭残留菜单。 */
@@ -63,6 +66,7 @@ function AccountTableRow({
   onEdit,
   onCreateFrom,
   onDelete,
+  onEmailFilter,
   openNotes,
   viewVisible,
   fallbackFocusRef,
@@ -73,6 +77,7 @@ function AccountTableRow({
   onEdit: (account: AccountRow) => void
   onCreateFrom: (account: AccountRow) => void
   onDelete: (account: AccountRow) => void
+  onEmailFilter: (email: string) => void
   openNotes: (event: React.MouseEvent<HTMLButtonElement>, account: AccountRow) => void
   viewVisible: boolean
   fallbackFocusRef?: RefObject<HTMLButtonElement | null>
@@ -112,9 +117,11 @@ function AccountTableRow({
       <TableCell className="min-w-32 max-w-56 whitespace-normal">
         {account.email ? (
           <div className="flex items-center gap-0.5">
-            <span className="min-w-0 max-w-32 truncate font-mono text-sm" title={account.email}>
-              {account.email}
-            </span>
+            <AccountEmailFilterButton
+              email={account.email}
+              className="max-w-32 text-sm"
+              onEmailFilter={onEmailFilter}
+            />
             <AccountCopyButton
               value={account.email}
               field="email"
@@ -250,6 +257,7 @@ export function AccountTable({
   onEdit,
   onCreateFrom,
   onDelete,
+  onEmailFilter,
   fallbackFocusRef,
   viewVisible = true,
 }: AccountTableProps) {
@@ -307,6 +315,7 @@ export function AccountTable({
                     onEdit={onEdit}
                     onCreateFrom={onCreateFrom}
                     onDelete={onDelete}
+                    onEmailFilter={onEmailFilter}
                     openNotes={openNotes}
                     viewVisible={viewVisible}
                     fallbackFocusRef={fallbackFocusRef}

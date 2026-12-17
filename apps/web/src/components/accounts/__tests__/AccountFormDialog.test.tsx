@@ -1,7 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { accountSitesQueryKey, accountTagsQueryKey, accountsQueryKey, sitesQueryKey } from '@/api'
+import {
+  accountEmailsQueryKey,
+  accountSitesQueryKey,
+  accountTagsQueryKey,
+  accountsQueryKey,
+  sitesQueryKey,
+} from '@/api'
 import type { AccountRow } from '@/api'
 import { ApiError } from '@/api/client'
 import { AccountFormDialog } from '../AccountFormDialog'
@@ -278,12 +284,14 @@ describe('AccountFormDialog', () => {
 
     mocks.onSuccess?.(created, { mode: 'create', input: {}, round: currentRound })
 
-    // 无名称的新账号用登录账号作为提示名；列表、标签与站点候选缓存并行刷新后立即关窗。
+    // 无名称的新账号用登录账号作为提示名；列表、标签、站点与邮箱候选缓存并行刷新后立即关窗。
     expect(mocks.toastSuccess).toHaveBeenCalledWith('已新建账号「007-Dev」', { duration: 4000 })
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountsQueryKey })
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountTagsQueryKey })
     // 新账号挂的站点要进入工具栏「全部站点」候选：站点候选缓存一并失效。
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountSitesQueryKey })
+    // 新账号的邮箱要进入工具栏「邮箱」候选：邮箱候选缓存一并失效。
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountEmailsQueryKey })
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
@@ -381,7 +389,7 @@ describe('AccountFormDialog', () => {
       { ...account, id: 9 },
       { mode: 'edit', accountId: 9, input: {}, round: staleRound },
     )
-    expect(mocks.invalidate).toHaveBeenCalledTimes(3)
+    expect(mocks.invalidate).toHaveBeenCalledTimes(4)
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
     expect(onOpenChange).not.toHaveBeenCalled()
 
@@ -392,11 +400,11 @@ describe('AccountFormDialog', () => {
       input: {},
       round: staleRound,
     })
-    expect(mocks.invalidate).toHaveBeenCalledTimes(3)
+    expect(mocks.invalidate).toHaveBeenCalledTimes(4)
     expect(onOpenChange).not.toHaveBeenCalled()
   })
 
-  it('refreshes list, tag and site caches on a 404 while keeping the draft dialog open', async () => {
+  it('refreshes list, tag, site and email caches on a 404 while keeping the draft dialog open', async () => {
     const onOpenChange = vi.fn()
     renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} account={account} />)
 
@@ -411,6 +419,8 @@ describe('AccountFormDialog', () => {
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountTagsQueryKey })
     // 编辑把某站点的最后一个账号挪走时站点候选也要更新，404 后一并失效。
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountSitesQueryKey })
+    // 编辑把某邮箱的最后一个账号挪走时邮箱候选也要更新，404 后一并失效。
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountEmailsQueryKey })
     // 404 表示目标已被别处删除：其站点关联随之消失，站点列表账号数也一并标记过期。
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: sitesQueryKey, refetchType: 'none' })
     // 草稿保留：弹窗不关，用户可修改后原地重试。

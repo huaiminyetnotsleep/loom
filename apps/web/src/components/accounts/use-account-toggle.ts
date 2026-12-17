@@ -1,7 +1,13 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { AccountRow } from '@/api'
-import { accountsQueryKey, accountSitesQueryKey, accountTagsQueryKey, updateAccount } from '@/api'
+import {
+  accountsQueryKey,
+  accountEmailsQueryKey,
+  accountSitesQueryKey,
+  accountTagsQueryKey,
+  updateAccount,
+} from '@/api'
 import { ApiError } from '@/api/client'
 import { focusFirstVisible } from '@/lib/focus'
 import { describeAccountError } from './account-errors'
@@ -82,7 +88,7 @@ export function useAccountToggle({ fallbackFocusRef, activeFilter }: UseAccountT
     onError: (error: unknown, variables) => {
       // 401 由全局会话过期处理接管，不再叠加启停失败的 toast。
       if (error instanceof ApiError && error.status === 401) return
-      // 404 说明该账号已被删除：刷新列表与账号站点、标签候选，移除残留行；其站点关联随之
+      // 404 说明该账号已被删除：刷新列表与账号站点、标签、邮箱候选，移除残留行；其站点关联随之
       // 消失，站点列表的账号数一并标记过期；500 与网络错误不动缓存（启停成功不改站点数）。
       if (error instanceof ApiError && error.status === 404) {
         // 焦点仍在本行时先移到稳定控件，否则刷新移除该行后焦点会落到 body。
@@ -92,6 +98,7 @@ export function useAccountToggle({ fallbackFocusRef, activeFilter }: UseAccountT
         void queryClient.invalidateQueries({ queryKey: accountsQueryKey })
         void queryClient.invalidateQueries({ queryKey: accountTagsQueryKey })
         void queryClient.invalidateQueries({ queryKey: accountSitesQueryKey })
+        void queryClient.invalidateQueries({ queryKey: accountEmailsQueryKey })
         void invalidateSiteCounts(queryClient)
       }
       notifyAccountToggleFailed(

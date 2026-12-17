@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
     setSearchInput: vi.fn(),
     setTag: vi.fn(),
     setSite: vi.fn(),
+    setEmail: vi.fn(),
     setActive: vi.fn(),
     clearFilters: vi.fn(),
   },
@@ -33,11 +34,12 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/components/accounts/use-account-list', () => ({
   useAccountList: () => ({
-    state: { tag: null, site: null, active: 'all', q: '', page: 2, pageSize: 20 },
+    state: { tag: null, site: null, email: null, active: 'all', q: '', page: 2, pageSize: 20 },
     searchInput: '',
     setSearchInput: mocks.list.setSearchInput,
     setTag: mocks.list.setTag,
     setSite: mocks.list.setSite,
+    setEmail: mocks.list.setEmail,
     setActive: mocks.list.setActive,
     setPage: vi.fn(),
     setPageSize: vi.fn(),
@@ -205,9 +207,10 @@ describe('AccountsPage responsive wiring', () => {
     const clearFacetFilters = mocks.toolbar?.onClearFilters as () => void
     clearFacetFilters()
 
-    // 只清标签、站点与状态（reducer 会带回第 1 页），保留正在输入的搜索词；不走整页 reset。
+    // 只清标签、站点、邮箱与状态（reducer 会带回第 1 页），保留正在输入的搜索词；不走整页 reset。
     expect(mocks.list.setTag).toHaveBeenCalledWith(null)
     expect(mocks.list.setSite).toHaveBeenCalledWith(null)
+    expect(mocks.list.setEmail).toHaveBeenCalledWith(null)
     expect(mocks.list.setActive).toHaveBeenCalledWith('all')
     expect(mocks.list.setSearchInput).not.toHaveBeenCalled()
     expect(mocks.list.clearFilters).not.toHaveBeenCalled()
@@ -218,5 +221,13 @@ describe('AccountsPage responsive wiring', () => {
 
     expect(mocks.toolbar?.site).toBeNull()
     expect(mocks.toolbar?.onSiteChange).toBe(mocks.list.setSite)
+  })
+
+  it('wires the email filter and its trigger ref through to the toolbar', () => {
+    renderPage()
+
+    expect(mocks.toolbar?.email).toBeNull()
+    expect(mocks.toolbar?.onEmailChange).toBe(mocks.list.setEmail)
+    expect(mocks.toolbar?.emailTriggerRef).toBeDefined()
   })
 })

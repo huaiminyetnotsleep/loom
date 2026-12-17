@@ -12,6 +12,7 @@ interface AccountListFilters {
   search?: string
   tag?: string
   site?: number
+  email?: string
   active?: boolean
   offset: number
   limit: number
@@ -159,6 +160,12 @@ export function accounts(db: Database) {
         )
         parameters.push(filters.site)
       }
+      // 按邮箱精确匹配（不区分大小写）；email 为 NULL 的行比较结果为 NULL，
+      // 天然不会命中任何邮箱筛选，两侧 LOWER 与搜索条件同一口径（只折叠 ASCII）。
+      if (filters.email) {
+        conditions.push('LOWER(email) = LOWER(?)')
+        parameters.push(filters.email)
+      }
       if (filters.active !== undefined) {
         conditions.push('is_active = ?')
         parameters.push(filters.active ? 1 : 0)
@@ -186,6 +193,22 @@ export function accounts(db: Database) {
          JOIN accounts AS a ON EXISTS (SELECT 1 FROM json_each(a.site_ids) AS je WHERE je.value = s.id)
          GROUP BY s.id, s.name
          ORDER BY s.name`,
+      )
+    },
+
+    /**
+     * 出现过的绑定邮箱及数量：按 LOWER(email) 分组使大小写不同的同一邮箱算一个，
+     * 显示写法取 MIN(email)（字节序最小，通常是大写开头的原始值）；空邮箱不计入。
+     * 排序按邮箱升序并加 COLLATE NOCASE 使英文不区分大小写；标签与站点候选
+     * 沿用各自查询的默认二进制序，与此处不同。
+     */
+    async emailCounts() {
+      return db.all<{ email: string; count: number }>(
+        `SELECT MIN(email) AS email, COUNT(*) AS count
+         FROM accounts
+         WHERE email IS NOT NULL AND email != ''
+         GROUP BY LOWER(email)
+         ORDER BY MIN(email) COLLATE NOCASE`,
       )
     },
 

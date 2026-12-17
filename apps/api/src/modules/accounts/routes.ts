@@ -33,6 +33,11 @@ export function createAccountRoutes(
     return result.ok ? c.json(result.value) : failure(result)
   })
 
+  routes.get('/api/accounts/emails', async (c) => {
+    const result = await service.listEmails()
+    return result.ok ? c.json(result.value) : failure(result)
+  })
+
   routes.post('/api/accounts', async (c) => {
     const result = await service.create(await c.req.json().catch(() => null))
     return result.ok ? c.json(result.value, 201) : failure(result)

@@ -28,6 +28,7 @@ export function useAccountList() {
     setSearchInput,
     setTag: (tag: string | null) => dispatch({ type: 'tag', tag }),
     setSite: (site: number | null) => dispatch({ type: 'site', site }),
+    setEmail: (email: string | null) => dispatch({ type: 'email', email }),
     setActive: (active: AccountActiveFilter) => dispatch({ type: 'active', active }),
     setPage: (page: number) => dispatch({ type: 'page', page }),
     setPageSize: (pageSize: number) => dispatch({ type: 'pageSize', pageSize }),

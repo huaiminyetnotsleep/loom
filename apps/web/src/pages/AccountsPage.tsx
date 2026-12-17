@@ -36,6 +36,7 @@ export default function AccountsPage() {
     setSearchInput,
     setTag,
     setSite,
+    setEmail,
     setActive,
     setPage,
     setPageSize,
@@ -68,6 +69,15 @@ export default function AccountsPage() {
   // 打开对话框时拥有焦点的元素，关闭后把焦点还给它；原元素随行删除/列表刷新消失时退回新建按钮。
   const openerRef = useRef<HTMLElement | null>(null)
   const createButtonRef = useRef<HTMLButtonElement | null>(null)
+  // 工具栏「邮箱」筛选下拉的触发器；点击表格/卡片里的邮箱后把焦点移到它身上。
+  const emailTriggerRef = useRef<HTMLButtonElement | null>(null)
+
+  // 点表格/卡片里的邮箱：写入邮箱筛选（reducer 归一为小写并回到第 1 页），再把焦点
+  // 移到工具栏的邮箱下拉。窄屏面板收起时触发器不可见，focus() 是空操作，焦点留在原地。
+  const filterByEmail = (email: string) => {
+    setEmail(email)
+    emailTriggerRef.current?.focus()
+  }
 
   const captureOpener = () => {
     const active = document.activeElement
@@ -114,10 +124,11 @@ export default function AccountsPage() {
     focusFirstVisible(openerRef.current, createButtonRef.current)
   }
 
-  // 窄屏工具栏的「清除筛选」只清标签、站点与状态，保留用户正在输入的搜索词。
+  // 窄屏工具栏的「清除筛选」只清标签、站点、邮箱与状态，保留用户正在输入的搜索词。
   const clearFacetFilters = () => {
     setTag(null)
     setSite(null)
+    setEmail(null)
     setActive('all')
   }
 
@@ -130,11 +141,14 @@ export default function AccountsPage() {
         onTagChange={setTag}
         site={state.site}
         onSiteChange={setSite}
+        email={state.email}
+        onEmailChange={setEmail}
         active={state.active}
         onActiveChange={setActive}
         onClearFilters={clearFacetFilters}
         onCreate={openCreate}
         createButtonRef={createButtonRef}
+        emailTriggerRef={emailTriggerRef}
         desktopLayout={desktopLayout}
       />
       <p role="status" aria-live="polite" className="sr-only">
@@ -163,6 +177,7 @@ export default function AccountsPage() {
               onEdit={openEdit}
               onCreateFrom={openCreateFrom}
               onDelete={openDelete}
+              onEmailFilter={filterByEmail}
               fallbackFocusRef={createButtonRef}
               viewVisible={!desktopLayout}
             />
@@ -177,6 +192,7 @@ export default function AccountsPage() {
               onEdit={openEdit}
               onCreateFrom={openCreateFrom}
               onDelete={openDelete}
+              onEmailFilter={filterByEmail}
               fallbackFocusRef={createButtonRef}
               viewVisible={desktopLayout}
             />

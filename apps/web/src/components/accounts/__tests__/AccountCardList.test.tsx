@@ -133,6 +133,7 @@ const handlers = {
   onEdit: vi.fn(),
   onCreateFrom: vi.fn(),
   onDelete: vi.fn(),
+  onEmailFilter: vi.fn(),
 }
 
 function renderList(
@@ -238,16 +239,23 @@ describe('AccountCardList fields', () => {
     expect(markup).not.toContain('密码库位置')
     expect(markup).not.toContain('的完整备注')
     expect(markup).not.toContain('—')
+    // 没有邮箱就没有筛选入口。
+    expect(markup).not.toContain('aria-label="按邮箱')
     expect(mocks.copies).toHaveLength(1)
   })
 
   it('keeps long values reachable through titles or wrapping classes', () => {
-    const markup = renderList()
+    const email = 'very-long-mailbox-address-for-truncation-coverage@example.com'
+    const markup = renderList({}, { ...account, email })
 
-    // 名称与邮箱用省略号并保留完整 title；登录账号、标签、密码位置换行；备注在弹窗看全文。
+    // 名称与登录账号用省略号并保留完整 title；绑定邮箱是筛选按钮，文字块截断而
+    // title 与读屏名称保留完整邮箱；标签、密码位置换行；备注在弹窗看全文。
     expect(markup).toContain('truncate font-medium')
     expect(markup).toContain('truncate font-mono text-xs')
     expect(markup).toContain('break-all rounded-full')
+    expect(markup).toContain(`aria-label="按邮箱 ${email} 筛选"`)
+    expect(markup).toContain(`title="${email}"`)
+    expect(markup).toContain(`<span class="min-w-0 truncate">${email}</span>`)
   })
 })
 
@@ -275,6 +283,15 @@ describe('AccountCardList actions', () => {
     renderList({}, { ...account, email: null })
 
     expect(mocks.copies.map((copy) => copy.field)).toEqual(['identifier'])
+  })
+
+  it('filters by the clicked email through a button readable as such', () => {
+    renderList({}, { ...account, email: 'Dev@Example.com' })
+
+    // 可访问名称说明动作；点击把原始邮箱（大小写原样）交回页面，归一小写由页面统一处理。
+    expect(mocks.buttons['按邮箱 Dev@Example.com 筛选']).toEqual(expect.any(Function))
+    mocks.buttons['按邮箱 Dev@Example.com 筛选']?.()
+    expect(handlers.onEmailFilter).toHaveBeenCalledWith('Dev@Example.com')
   })
 
   it('wires the switch with its label, pending marker and toggle payload', () => {

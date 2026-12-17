@@ -2,6 +2,7 @@ import { request } from './client'
 import { buildSearchParams } from './query'
 import type {
   AccountDto,
+  AccountEmailsDto,
   AccountInput,
   AccountListDto,
   AccountPatch,
@@ -17,6 +18,7 @@ export interface AccountListParams {
   q?: string
   tag?: string
   site?: number
+  email?: string
   active?: boolean
   page?: number
   pageSize?: number
@@ -40,6 +42,14 @@ export const accountSitesQueryKey = ['account-sites'] as const
 
 export const listAccountSites = () => request<AccountSitesDto>('/api/accounts/sites')
 
+/**
+ * 账号页「出现过的邮箱」候选的缓存键；大小写不同的同一邮箱算一个，
+ * 与账号列表、账号标签、账号站点相互独立。
+ */
+export const accountEmailsQueryKey = ['account-emails'] as const
+
+export const listAccountEmails = () => request<AccountEmailsDto>('/api/accounts/emails')
+
 /** 账号列表的 React Query 缓存键前缀；增删改后用该前缀失效所有参数组合。 */
 export const accountsQueryKey = ['accounts'] as const
 
@@ -53,6 +63,7 @@ export function buildAccountListSearchParams(params: AccountListParams): URLSear
     q: params.q,
     tag: params.tag,
     site: params.site,
+    email: params.email,
     active: params.active,
     page: params.page,
     pageSize: params.pageSize,

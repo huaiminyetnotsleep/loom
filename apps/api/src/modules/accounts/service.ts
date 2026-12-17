@@ -2,6 +2,7 @@ import {
   accountCreateSchema,
   accountListQuerySchema,
   accountPatchSchema,
+  type AccountEmailsDto,
   type AccountListDto,
   type AccountRecord,
   type AccountSitesDto,
@@ -38,11 +39,12 @@ export function createAccountService(db: Database, now: () => Date = () => new D
       const parsed = accountListQuerySchema.safeParse(query)
       if (!parsed.success)
         return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
-      const { q, tag, site, active, page, pageSize } = parsed.data
+      const { q, tag, site, email, active, page, pageSize } = parsed.data
       const result = await repo.listPage({
         search: q,
         tag,
         site,
+        email,
         active,
         offset: (page - 1) * pageSize,
         limit: pageSize,
@@ -57,6 +59,11 @@ export function createAccountService(db: Database, now: () => Date = () => new D
     /** 至少挂了一个账号的站点及数量；按站点名称排序。 */
     async listSites(): Promise<AccountResult<AccountSitesDto>> {
       return { ok: true, value: { sites: await repo.siteCounts() } }
+    },
+
+    /** 出现过的绑定邮箱及账号数量；按邮箱排序（不区分大小写）。 */
+    async listEmails(): Promise<AccountResult<AccountEmailsDto>> {
+      return { ok: true, value: { emails: await repo.emailCounts() } }
     },
 
     async create(body: unknown): Promise<AccountResult<AccountRecord>> {

@@ -55,12 +55,14 @@ vi.mock('@/components/ui/tooltip', () => {
 })
 
 const noop = vi.fn()
+const emailFilter = vi.fn()
 
 function renderTable(
   overrides: Partial<Parameters<typeof AccountTable>[0]> = {},
   row: AccountRow = account,
 ): string {
   mocks.copies = []
+  emailFilter.mockClear()
   return renderToStaticMarkup(
     <AccountTable
       accounts={[row]}
@@ -69,6 +71,7 @@ function renderTable(
       onEdit={noop}
       onCreateFrom={noop}
       onDelete={noop}
+      onEmailFilter={emailFilter}
       {...overrides}
     />,
   )
@@ -195,6 +198,21 @@ describe('AccountTable optional columns', () => {
     expect(markup).toContain('truncate')
   })
 
+  it('renders the email as a filter button readable as "filter by this email"', () => {
+    const markup = renderTable()
+
+    // 点邮箱把列表筛选到该邮箱：可访问名称说明动作，悬浮提示保留完整邮箱。
+    expect(markup).toContain('aria-label="按邮箱 dev@example.com 筛选"')
+    expect(markup).toContain('title="dev@example.com"')
+  })
+
+  it('renders no email filter button when the email is empty', () => {
+    const markup = renderTable({}, { ...account, email: null })
+
+    expect(markup).not.toContain('aria-label="按邮箱')
+    expect(markup).toContain('>—</span>')
+  })
+
   it('renders placeholders for missing email, sites, tags and password location', () => {
     const markup = renderTable({}, { ...account, email: null, tags: [], password_location: null })
 
@@ -298,6 +316,7 @@ describe('AccountTable status column', () => {
         onEdit={noop}
         onCreateFrom={noop}
         onDelete={noop}
+        onEmailFilter={emailFilter}
       />,
     )
 
@@ -362,6 +381,7 @@ describe('AccountTable rows', () => {
         onEdit={noop}
         onCreateFrom={noop}
         onDelete={noop}
+        onEmailFilter={emailFilter}
       />,
     )
 
@@ -379,6 +399,7 @@ describe('AccountTable rows', () => {
         onEdit={noop}
         onCreateFrom={noop}
         onDelete={noop}
+        onEmailFilter={emailFilter}
       />,
     )
 

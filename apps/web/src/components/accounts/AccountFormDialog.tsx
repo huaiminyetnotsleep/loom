@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  accountEmailsQueryKey,
   accountSitesQueryKey,
   accountTagsQueryKey,
   accountsQueryKey,
@@ -160,6 +161,7 @@ export function AccountFormDialog({
       void queryClient.invalidateQueries({ queryKey: accountsQueryKey })
       void queryClient.invalidateQueries({ queryKey: accountTagsQueryKey })
       void queryClient.invalidateQueries({ queryKey: accountSitesQueryKey })
+      void queryClient.invalidateQueries({ queryKey: accountEmailsQueryKey })
       // 站点关联变化会让站点列表的账号数过期：标记 sites 前缀，回到站点页即重取；
       // refetchType 'none' 不触发立即取数，不给正打开的表单（订阅整表站点候选）添请求。
       if (changesSiteCounts(variables)) void invalidateSiteCounts(queryClient)
@@ -173,12 +175,13 @@ export function AccountFormDialog({
     },
     onError: (error: unknown, variables) => {
       if (variables.round !== roundRef.current) return
-      // 404 说明目标账号已被删除：刷新列表、标签候选与站点候选；其站点关联也随之消失，
+      // 404 说明目标账号已被删除：刷新列表、标签候选、站点候选与邮箱候选；其站点关联也随之消失，
       // 站点列表的账号数一并标记过期；草稿保留、弹窗不关，可直接修改后重试。
       if (error instanceof ApiError && error.status === 404) {
         void queryClient.invalidateQueries({ queryKey: accountsQueryKey })
         void queryClient.invalidateQueries({ queryKey: accountTagsQueryKey })
         void queryClient.invalidateQueries({ queryKey: accountSitesQueryKey })
+        void queryClient.invalidateQueries({ queryKey: accountEmailsQueryKey })
         void invalidateSiteCounts(queryClient)
       }
       // 401 由全局会话过期处理接管，不再叠加表单内的业务失败提示。

@@ -134,6 +134,14 @@ export const accountListQuerySchema = siteListQuerySchema
       .positive('站点筛选必须是正整数')
       .refine(Number.isSafeInteger, '站点筛选超出范围')
       .optional(),
+    // 按邮箱筛选账号：去首尾空格后精确匹配（比较在服务端不区分大小写）；
+    // 纯空白视为未提供。不校验邮箱格式：筛选值只是普通文本，匹配不上返回空列表。
+    email: z
+      .string()
+      .trim()
+      .max(ACCOUNT_EMAIL_MAX_LENGTH, `邮箱筛选最多 ${ACCOUNT_EMAIL_MAX_LENGTH} 个字符`)
+      .transform((value) => (value.length > 0 ? value : undefined))
+      .optional(),
   })
   .refine(({ page, pageSize }) => Number.isSafeInteger((page - 1) * pageSize), {
     path: ['page'],
@@ -155,4 +163,12 @@ export interface AccountTagsDto {
 /** 至少挂了一个账号的站点及数量；按站点名称排序（不区分大小写）。 */
 export interface AccountSitesDto {
   sites: { id: number; name: string; count: number }[]
+}
+
+/**
+ * 出现过的绑定邮箱及账号数量；按邮箱排序（不区分大小写）。大小写不同的同一
+ * 邮箱算一个，`email` 取字典序最小的原始写法；没有邮箱的账号不计入。
+ */
+export interface AccountEmailsDto {
+  emails: { email: string; count: number }[]
 }

@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import { tagsQueryKey } from '../domains'
 import {
+  accountEmailsQueryKey,
   accountListQueryKey,
   accountSitesQueryKey,
   accountTagsQueryKey,
   accountsQueryKey,
   buildAccountListSearchParams,
   createAccount,
+  listAccountEmails,
   listAccountSites,
   listAccountTags,
   listAccounts,
@@ -27,12 +29,15 @@ describe('buildAccountListSearchParams', () => {
       q: 'github',
       tag: 'work',
       site: 3,
+      email: 'dev@example.com',
       active: false,
       page: 2,
       pageSize: 50,
     })
 
-    expect(search.toString()).toBe('q=github&tag=work&site=3&active=false&page=2&pageSize=50')
+    expect(search.toString()).toBe(
+      'q=github&tag=work&site=3&email=dev%40example.com&active=false&page=2&pageSize=50',
+    )
     expect(buildAccountListSearchParams({ active: true }).toString()).toBe('active=true')
   })
 
@@ -41,6 +46,7 @@ describe('buildAccountListSearchParams', () => {
       q: '   ',
       tag: undefined,
       site: undefined,
+      email: undefined,
       active: undefined,
       page: undefined,
       pageSize: undefined,
@@ -73,9 +79,17 @@ describe('listAccounts', () => {
   it('appends the serialized filters to the request path', async () => {
     mocks.request.mockResolvedValue({ accounts: [], total: 0, page: 1, pageSize: 50 })
 
-    await listAccounts({ q: 'git', tag: 'work', site: 5, active: false, page: 3, pageSize: 20 })
+    await listAccounts({
+      q: 'git',
+      tag: 'work',
+      site: 5,
+      email: 'dev@example.com',
+      active: false,
+      page: 3,
+      pageSize: 20,
+    })
     expect(mocks.request).toHaveBeenCalledWith(
-      '/api/accounts?q=git&tag=work&site=5&active=false&page=3&pageSize=20',
+      '/api/accounts?q=git&tag=work&site=5&email=dev%40example.com&active=false&page=3&pageSize=20',
     )
   })
 })
@@ -100,6 +114,17 @@ describe('listAccountSites', () => {
   })
 })
 
+describe('listAccountEmails', () => {
+  it('requests the account-emails endpoint with email counts', async () => {
+    mocks.request.mockResolvedValue({ emails: [{ email: 'dev@example.com', count: 2 }] })
+
+    await expect(listAccountEmails()).resolves.toEqual({
+      emails: [{ email: 'dev@example.com', count: 2 }],
+    })
+    expect(mocks.request).toHaveBeenCalledWith('/api/accounts/emails')
+  })
+})
+
 describe('query keys', () => {
   it('extends the accounts prefix so future invalidations still match', () => {
     const key = accountListQueryKey({ page: 2, q: 'git' })
@@ -118,6 +143,13 @@ describe('query keys', () => {
     expect(accountSitesQueryKey).toEqual(['account-sites'])
     expect(accountSitesQueryKey[0]).not.toBe(accountsQueryKey[0])
     expect(accountSitesQueryKey[0]).not.toBe(accountTagsQueryKey[0])
+  })
+
+  it('keeps account email candidates on their own key', () => {
+    expect(accountEmailsQueryKey).toEqual(['account-emails'])
+    expect(accountEmailsQueryKey[0]).not.toBe(accountsQueryKey[0])
+    expect(accountEmailsQueryKey[0]).not.toBe(accountTagsQueryKey[0])
+    expect(accountEmailsQueryKey[0]).not.toBe(accountSitesQueryKey[0])
   })
 })
 

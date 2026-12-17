@@ -1,6 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { accountsQueryKey, accountSitesQueryKey, accountTagsQueryKey, sitesQueryKey } from '@/api'
+import {
+  accountEmailsQueryKey,
+  accountSitesQueryKey,
+  accountTagsQueryKey,
+  accountsQueryKey,
+  sitesQueryKey,
+} from '@/api'
 import { ApiError } from '@/api/client'
 import { AccountDeleteDialog, accountDeleteSummary } from '../AccountDeleteDialog'
 import { makeAccount } from './account-fixture'
@@ -130,7 +136,7 @@ describe('AccountDeleteDialog', () => {
     expect(markup).toContain(longIdentifier)
   })
 
-  it('removes the record and refreshes the list, tag and site candidates', async () => {
+  it('removes the record and refreshes the list, tag, site and email candidates', async () => {
     mocks.invalidate.mockClear()
     mocks.remove.mockClear()
     renderToStaticMarkup(<AccountDeleteDialog open onOpenChange={vi.fn()} account={account} />)
@@ -142,6 +148,8 @@ describe('AccountDeleteDialog', () => {
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountTagsQueryKey })
     // 删掉某站点的唯一账号后，「全部站点」下拉不能再显示它：站点候选一并失效。
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountSitesQueryKey })
+    // 删掉某邮箱的最后一个账号后，「邮箱」下拉也不再显示它：邮箱候选一并失效。
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountEmailsQueryKey })
   })
 
   it('marks site list caches stale when deleting an account that had site associations', async () => {
@@ -167,16 +175,17 @@ describe('AccountDeleteDialog', () => {
     })
   })
 
-  it('refreshes the list, tag and site candidates when the target was already deleted elsewhere', async () => {
+  it('refreshes the list, tag, site and email candidates when the target was already deleted elsewhere', async () => {
     mocks.invalidate.mockClear()
     renderToStaticMarkup(<AccountDeleteDialog open onOpenChange={vi.fn()} account={account} />)
 
     mocks.mutation.onError?.(new ApiError(404, 'not_found'))
-    // 被外部删除的唯一标签也要从候选里消失，站点候选同理，三处缓存都要刷新；
+    // 被外部删除的唯一标签也要从候选里消失，站点与邮箱候选同理，缓存都要刷新；
     // 该账号的站点关联随之消失，站点列表账号数也一并标记过期。
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountsQueryKey })
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountTagsQueryKey })
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountSitesQueryKey })
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountEmailsQueryKey })
     expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: sitesQueryKey, refetchType: 'none' })
   })
 

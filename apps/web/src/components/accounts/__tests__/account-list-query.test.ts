@@ -11,6 +11,7 @@ const onPage: AccountListState = {
   q: 'github',
   tag: 'work',
   site: 7,
+  email: 'dev@example.com',
   active: 'inactive',
   page: 3,
   pageSize: 50,
@@ -56,6 +57,20 @@ describe('accountListReducer', () => {
     expect(accountListReducer(onPage, { type: 'site', site: 7 })).toBe(onPage)
   })
 
+  it('resets to page 1 when the email filter changes and normalizes it to lowercase', () => {
+    const filtered = accountListReducer(onPage, { type: 'email', email: 'New@Example.com' })
+    expect(filtered.email).toBe('new@example.com')
+    expect(filtered.page).toBe(1)
+
+    const cleared = accountListReducer(filtered, { type: 'email', email: null })
+    expect(cleared.email).toBeNull()
+    expect(cleared.page).toBe(1)
+  })
+
+  it('keeps the state when the email filter is unchanged', () => {
+    expect(accountListReducer(onPage, { type: 'email', email: 'DEV@EXAMPLE.COM' })).toBe(onPage)
+  })
+
   it('resets to page 1 when the active filter changes', () => {
     const next = accountListReducer(onPage, { type: 'active', active: 'active' })
 
@@ -87,12 +102,13 @@ describe('accountListReducer', () => {
     expect(accountListReducer(onPage, { type: 'pageSize', pageSize: 50 })).toBe(onPage)
   })
 
-  it('clears search, tag, site and active filters when filters reset', () => {
+  it('clears search, tag, site, email and active filters when filters reset', () => {
     const next = accountListReducer(onPage, { type: 'resetFilters' })
 
     expect(next.q).toBe('')
     expect(next.tag).toBeNull()
     expect(next.site).toBeNull()
+    expect(next.email).toBeNull()
     expect(next.active).toBe('all')
     expect(next.page).toBe(1)
   })
@@ -112,11 +128,12 @@ describe('accountListReducer', () => {
 })
 
 describe('hasActiveFilters', () => {
-  it('counts search, tag, site and active as filters', () => {
+  it('counts search, tag, site, email and active as filters', () => {
     expect(hasActiveFilters(initialAccountListState)).toBe(false)
     expect(hasActiveFilters({ ...initialAccountListState, q: 'github' })).toBe(true)
     expect(hasActiveFilters({ ...initialAccountListState, tag: 'work' })).toBe(true)
     expect(hasActiveFilters({ ...initialAccountListState, site: 3 })).toBe(true)
+    expect(hasActiveFilters({ ...initialAccountListState, email: 'dev@example.com' })).toBe(true)
     expect(hasActiveFilters({ ...initialAccountListState, active: 'inactive' })).toBe(true)
   })
 })
@@ -127,6 +144,7 @@ describe('toAccountListParams', () => {
       q: undefined,
       tag: undefined,
       site: undefined,
+      email: undefined,
       active: undefined,
       page: 1,
       pageSize: 20,
@@ -138,6 +156,7 @@ describe('toAccountListParams', () => {
       q: 'github',
       tag: 'work',
       site: 7,
+      email: 'dev@example.com',
       active: false,
       page: 3,
       pageSize: 50,

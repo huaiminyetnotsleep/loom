@@ -10,6 +10,7 @@ import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
 import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 import { AccountActiveSwitch } from './AccountActiveSwitch'
 import { AccountCopyButton } from './AccountCopyButton'
+import { AccountEmailFilterButton } from './AccountEmailFilterButton'
 import { AccountEmptyState } from './AccountEmptyState'
 import { AccountRowMenu } from './AccountRowMenu'
 import { accountDisplayLabel, accountRowLabel } from './account-label'
@@ -29,6 +30,8 @@ export interface AccountCardListProps {
   onCreateFrom: (account: AccountRow) => void
   /** 打开一张卡片的删除确认；确认对话框由页面统一管理。 */
   onDelete: (account: AccountRow) => void
+  /** 点击绑定邮箱把账号列表筛选到该邮箱；由页面统一写入筛选并移动焦点。 */
+  onEmailFilter: (email: string) => void
   /** 触发按钮断开或不可见时的焦点兜底，通常是页面顶部的稳定控件。 */
   fallbackFocusRef?: RefObject<HTMLButtonElement | null>
   /** 卡片视图当前是否可见（lg 以下）；断点切换时用于关闭残留菜单。 */
@@ -42,6 +45,7 @@ interface AccountCardProps {
   onEdit: (account: AccountRow) => void
   onCreateFrom: (account: AccountRow) => void
   onDelete: (account: AccountRow) => void
+  onEmailFilter: (email: string) => void
   onOpenNotes: (event: MouseEvent<HTMLButtonElement>, account: AccountRow) => void
   viewVisible: boolean
   fallbackFocusRef?: RefObject<HTMLButtonElement | null>
@@ -54,6 +58,7 @@ function AccountCard({
   onEdit,
   onCreateFrom,
   onDelete,
+  onEmailFilter,
   onOpenNotes,
   viewVisible,
   fallbackFocusRef,
@@ -120,12 +125,11 @@ function AccountCard({
           <div className="mt-2 min-w-0 text-xs">
             <div className="flex min-w-0 items-center gap-0.5">
               <span className="shrink-0 text-muted-foreground">绑定邮箱</span>
-              <span
-                className="min-w-0 flex-1 truncate font-mono text-foreground/85"
-                title={account.email}
-              >
-                {account.email}
-              </span>
+              <AccountEmailFilterButton
+                email={account.email}
+                className="flex-1 text-xs text-foreground/85"
+                onEmailFilter={onEmailFilter}
+              />
               <AccountCopyButton
                 value={account.email}
                 field="email"
@@ -222,6 +226,7 @@ export function AccountCardList({
   onEdit,
   onCreateFrom,
   onDelete,
+  onEmailFilter,
   fallbackFocusRef,
   viewVisible = true,
 }: AccountCardListProps) {
@@ -253,6 +258,7 @@ export function AccountCardList({
                 onEdit={onEdit}
                 onCreateFrom={onCreateFrom}
                 onDelete={onDelete}
+                onEmailFilter={onEmailFilter}
                 onOpenNotes={openNotes}
                 viewVisible={viewVisible}
                 fallbackFocusRef={fallbackFocusRef}
