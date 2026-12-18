@@ -110,24 +110,49 @@ describe('LoginPage', () => {
     expect(markup).toContain('设置密码并进入')
   })
 
-  it('有保存的密码时，自动登录完成前不渲染登录表单', () => {
+  it('会话已过期且有保存的密码时，直接显示预填并默认勾选的登录表单，等待用户提交', () => {
     mocks.auth.isSetup = true
     mocks.auth.isAuthenticated = false
     saveRememberedPassword('saved-pass')
 
-    // 自动登录由 effect 驱动（SSR 不执行），这里验证的是加载门控：
-    // 尝试期间整页交给全局遮罩，表单不会闪现。
-    expect(renderPage()).toBe('')
+    // SSR 不执行 effect，运行时不会自动发起登录请求由浏览器验收覆盖；
+    // 这里锁定页面直接露出预填表单，而不是停在加载态或自动跳转。
+    const markup = renderPage()
+    const submit = markup.match(/<button[^>]*type="submit"[^>]*>/)?.[0] ?? ''
+
+    expect(markup).toContain('登录 Loom')
+    expect(markup).toContain('value="saved-pass"')
+    expect(markup).toContain('aria-checked="true"')
+    expect(markup).toContain('记住密码')
+    expect(submit).not.toMatch(/\sdisabled(?:\s|>|=)/)
   })
 
-  it('认证状态不可用且有保存密码时，自动登录完成前不渲染表单', () => {
+  it('认证状态不可用且有保存密码时，显示预填的登录表单而不是初始化表单', () => {
     mocks.auth.isSetup = false
     mocks.auth.authStateUnavailable = true
     mocks.auth.isAuthenticated = false
     saveRememberedPassword('saved-pass')
 
-    // 即使无法确认系统是否已初始化，也应先尝试自动登录而不是闪现 setup 表单。
-    expect(renderPage()).toBe('')
+    const markup = renderPage()
+
+    expect(markup).toContain('登录 Loom')
+    expect(markup).toContain('value="saved-pass"')
+    expect(markup).toContain('aria-checked="true"')
+    expect(markup).not.toContain('id="setup-token"')
+    expect(markup).not.toContain('设置管理员密码')
+    expect(markup).not.toContain('设置密码并进入')
+  })
+
+  it('认证状态不可用且没有保存密码时，保持初始化表单', () => {
+    mocks.auth.isSetup = false
+    mocks.auth.authStateUnavailable = true
+    mocks.auth.isAuthenticated = false
+
+    const markup = renderPage()
+
+    expect(markup).toContain('设置管理员密码')
+    expect(markup).toContain('id="setup-token"')
+    expect(markup).not.toContain('登录 Loom')
   })
 
   it('认证状态不可用且已认证时，按登录表单渲染而不是 setup 表单', () => {
@@ -144,13 +169,14 @@ describe('LoginPage', () => {
     expect(markup).not.toContain('设置密码并进入')
   })
 
-  it('没有保存的密码时直接渲染表单，不进入自动登录加载态', () => {
+  it('没有保存的密码时直接渲染登录表单，不预填也不默认勾选', () => {
     mocks.auth.isSetup = true
     mocks.auth.isAuthenticated = false
 
     const markup = renderPage()
 
     expect(markup).toContain('登录 Loom')
+    expect(markup).toContain('aria-checked="false"')
     expect(markup).not.toContain('密码会保存在此浏览器的本地存储中')
   })
 })

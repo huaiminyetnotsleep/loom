@@ -23,23 +23,22 @@ export function AuthForm({
   mode,
   onAuthSuccess,
   locked = false,
-  initialMessage,
 }: {
   mode: 'setup' | 'login'
   onAuthSuccess: () => void
   /** 登录成功庆典进行中：保持禁用，避免重挂载后的新实例重新可提交。 */
   locked?: boolean
-  initialMessage?: string
 }) {
   const login = useAuthStore((state) => state.login)
   const setup = useAuthStore((state) => state.setup)
   // 密码类输入框保持非受控：浏览器自动填充不触发 onChange，受控 value 会在
   // 后续重渲染（如点「显示密码」）时把已填充的内容清空。提交值只从 FormData 读取。
   const [revealed, setRevealed] = useState<Record<RevealedField, boolean>>(HIDDEN)
-  // 只在挂载时读一次：登录模式回填上次勾选「记住密码」保存的值，初始化模式不回填。
+  // 只在挂载时读一次：登录模式预填上次勾选「记住密码」保存的值，初始化模式不回填。
+  // 预填只省去输入，仍需用户主动提交表单才能登录。
   const [savedPassword] = useState(() => (mode === 'login' ? readRememberedPassword() : null))
   const [remember, setRemember] = useState(savedPassword !== null)
-  const [message, setMessage] = useState<string | null>(initialMessage ?? null)
+  const [message, setMessage] = useState<string | null>(null)
 
   const mutation = useMutation({
     mutationFn: async (values: AuthFormValues) =>

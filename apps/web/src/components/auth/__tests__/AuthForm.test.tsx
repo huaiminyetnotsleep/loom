@@ -60,18 +60,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function render(
-  mode: 'setup' | 'login',
-  { locked = false, initialMessage }: { locked?: boolean; initialMessage?: string } = {},
-) {
-  return renderToStaticMarkup(
-    <AuthForm
-      mode={mode}
-      locked={locked}
-      initialMessage={initialMessage}
-      onAuthSuccess={() => {}}
-    />,
-  )
+function render(mode: 'setup' | 'login', { locked = false }: { locked?: boolean } = {}) {
+  return renderToStaticMarkup(<AuthForm mode={mode} locked={locked} onAuthSuccess={() => {}} />)
 }
 
 /** 取出指定 name 的 input 标签，避免断言串到其他字段或按钮。 */
@@ -178,12 +168,6 @@ describe('AuthForm', () => {
     expect(checkboxTag(markup)).toContain('aria-checked="false"')
     expect(lowerTag(markup, 'password')).not.toContain('value=')
     expect(markup).not.toContain(HINT)
-  })
-
-  it('展示自动登录失败后传入的初始提示', () => {
-    expect(render('login', { initialMessage: '自动登录失败，请手动登录' })).toContain(
-      '自动登录失败，请手动登录',
-    )
   })
 
   it('提交时把「记住密码」的勾选状态传给 login', async () => {

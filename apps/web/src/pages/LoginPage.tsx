@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useAuthStore } from '@/stores/auth'
 import { useGlobalLoading } from '@/stores/loading'
@@ -7,60 +7,22 @@ import { AuthForm } from '@/components/auth/AuthForm'
 import { LoomIcon } from '@/components/layout/LoomIcon'
 import { ThemeToggle } from '@/components/theme/ThemeToggle'
 import { readRememberedPassword } from '@/lib/remembered-password'
-import { loginWithRememberedPassword, shouldAttemptRememberedLogin } from '@/lib/remembered-login'
 import { cn } from '@/lib/utils'
 import { paths } from '@/routes/paths'
 
 type LoginPhase = 'idle' | 'celebrating' | 'destroyed'
 
 export default function LoginPage() {
-  const { initialized, isSetup, authStateUnavailable, isAuthenticated, login } = useAuthStore()
+  const { initialized, isSetup, authStateUnavailable } = useAuthStore()
   const navigate = useNavigate()
-  // 组件是否仍挂载。StrictMode 的模拟卸载会把它置为 false，随后重新挂载的
-  // effect 会再置回 true，因此不需要取消自动登录请求。
-  const aliveRef = useRef(true)
-  // 每个挂载只尝试一次自动登录；StrictMode 重跑 effect 时不会重复请求。
-  const attemptedRef = useRef(false)
-  // 保存的密码只在挂载时读一次，用于决定是否自动登录、失败后是否清除。
-  const [savedPassword] = useState(readRememberedPassword)
-  const [autoLoginFailure, setAutoLoginFailure] = useState<string | null>(null)
+  // 是否保存过密码只在挂载时读一次，仅用于认证状态不可用时判断是否展示登录表单；
+  // 记住的密码只由 AuthForm 预填，不会自动提交，这里也不保存明文密码。
+  const [hasSavedPassword] = useState(() => readRememberedPassword() !== null)
   /** 登录成功庆典：蛇吃掉品牌 icon 并爆炸之后才进入系统。 */
   const [phase, setPhase] = useState<LoginPhase>('idle')
 
-  useEffect(() => {
-    aliveRef.current = true
-    return () => {
-      aliveRef.current = false
-    }
-  }, [])
-
-  // 有保存的密码且会话已过期：先用它恢复会话，成功直接进入系统（跳过庆典），
-  // 期间不渲染登录表单。失败后才把表单露出来并带上原因。
-  const autoLoginPending =
-    shouldAttemptRememberedLogin({
-      initialized,
-      isSetup,
-      authStateUnavailable,
-      isAuthenticated,
-      savedPassword,
-    }) && autoLoginFailure === null
-
-  useEffect(() => {
-    if (!autoLoginPending || savedPassword === null || attemptedRef.current) return
-    attemptedRef.current = true
-    void loginWithRememberedPassword(savedPassword, login).then((result) => {
-      if (!aliveRef.current) return
-      if (result.status === 'success') {
-        navigate(paths.home, { replace: true })
-        return
-      }
-      setAutoLoginFailure(result.message)
-    })
-  }, [autoLoginPending, savedPassword, login, navigate])
-
-  // 认证状态未就绪或自动登录进行中，都由全局加载遮罩接管，不先渲染表单
-  // （浏览器会误判为注册页）。
-  useGlobalLoading(!initialized || autoLoginPending, { solid: true })
+  // 认证状态未就绪时由全局加载遮罩接管，不先渲染表单（浏览器会误判为注册页）。
+  useGlobalLoading(!initialized, { solid: true })
 
   const handleAuthSuccess = useCallback(() => setPhase('celebrating'), [])
   const handleIconDestroyed = useCallback(() => setPhase('destroyed'), [])
@@ -69,9 +31,9 @@ export default function LoginPage() {
     [navigate],
   )
 
-  if (!initialized || autoLoginPending) return null
+  if (!initialized) return null
 
-  const mode = isSetup || (authStateUnavailable && savedPassword !== null) ? 'login' : 'setup'
+  const mode = isSetup || (authStateUnavailable && hasSavedPassword) ? 'login' : 'setup'
 
   return (
     <AuthBackground
@@ -99,7 +61,6 @@ export default function LoginPage() {
         <AuthForm
           key={mode}
           mode={mode}
-          initialMessage={autoLoginFailure ?? undefined}
           onAuthSuccess={handleAuthSuccess}
           locked={phase !== 'idle'}
         />

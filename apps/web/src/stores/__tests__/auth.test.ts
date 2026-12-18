@@ -205,7 +205,7 @@ describe('remembered password', () => {
     expect(readRememberedPassword()).toBeNull()
   })
 
-  it('会话过期不清除保存的密码，供下次自动登录使用', () => {
+  it('会话过期不清除保存的密码，供登录表单预填使用', () => {
     stubRememberedStorage('saved-pass')
 
     useAuthStore.getState().expire()
