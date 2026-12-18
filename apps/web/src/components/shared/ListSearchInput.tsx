@@ -16,7 +16,7 @@ export interface ListSearchInputProps {
 /** 列表工具栏的搜索框：图标、隐藏标签、清除按钮，域名与站点列表共用。 */
 export function ListSearchInput({ id, label, placeholder, value, onChange }: ListSearchInputProps) {
   return (
-    <div className="relative w-full min-w-0 sm:max-w-xs sm:flex-1">
+    <div className="relative w-full min-w-0 sm:min-w-48 sm:max-w-xs sm:flex-1">
       <Search
         aria-hidden="true"
         className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
