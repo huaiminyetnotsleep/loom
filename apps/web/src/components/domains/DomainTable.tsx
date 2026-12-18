@@ -53,12 +53,13 @@ function useTextTruncated(ref: RefObject<HTMLElement | null>, text: string): boo
   return truncated
 }
 
-/** 域名格：单行展示，放不下时省略号；被截断才悬停看全文，右侧一键复制。 */
+/** 域名格：单行展示，放不下时省略号；被截断才悬停看全文，左侧一键复制。 */
 function DomainNameCell({ name }: { name: string }) {
   const textRef = useRef<HTMLSpanElement | null>(null)
   const truncated = useTextTruncated(textRef, name)
   return (
     <div className="flex min-w-0 items-center gap-0.5">
+      <CopyButton value={name} label={`复制域名 ${name}`} copiedMessage="已复制域名" />
       <Tooltip>
         <TooltipTrigger asChild>
           <span
@@ -75,7 +76,6 @@ function DomainNameCell({ name }: { name: string }) {
           </TooltipContent>
         )}
       </Tooltip>
-      <CopyButton value={name} label={`复制域名 ${name}`} copiedMessage="已复制域名" />
     </div>
   )
 }

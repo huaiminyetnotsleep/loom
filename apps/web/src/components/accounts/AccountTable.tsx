@@ -96,6 +96,11 @@ function AccountTableRow({
             </span>
           )}
           <div className="flex items-center gap-0.5">
+            <AccountCopyButton
+              value={account.identifier}
+              field="identifier"
+              label={`复制 ${rowLabel} 的登录账号`}
+            />
             {displayName ? (
               <span
                 className="min-w-0 max-w-32 truncate font-mono text-xs text-muted-foreground"
@@ -106,11 +111,6 @@ function AccountTableRow({
             ) : (
               <span className="min-w-0 font-mono break-all">{account.identifier}</span>
             )}
-            <AccountCopyButton
-              value={account.identifier}
-              field="identifier"
-              label={`复制 ${rowLabel} 的登录账号`}
-            />
           </div>
         </div>
       </TableCell>

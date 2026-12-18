@@ -349,7 +349,7 @@ describe('DomainTable', () => {
     // 列宽上限 max-w-56（224px）：域名不再逐字折行，内层文字块单行截断，
     // 超出部分靠省略号消化，列不会把表格撑宽。
     expect(markup).toContain('max-w-56')
-    // 域名文字块单行截断，不再逐字折行；右侧是可收缩文字加固定复制按钮的 flex 布局。
+    // 域名文字块单行截断，不再逐字折行；左侧是固定复制按钮，右侧是可收缩文字。
     expect(markup).toContain('flex min-w-0 items-center gap-0.5')
     expect(markup).toContain('min-w-0 truncate font-mono')
     expect(markup).toContain('>example.com</span>')
@@ -360,6 +360,29 @@ describe('DomainTable', () => {
     expect(markup.match(/>example\.com</g) ?? []).toHaveLength(1)
     // 复制按钮写明复制的是哪个域名。
     expect(markup).toContain('aria-label="复制域名 example.com"')
+  })
+
+  it('places the copy button before the domain text, with the checkbox still leftmost', () => {
+    const markup = renderToStaticMarkup(
+      <DomainTable
+        domains={[domain]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+
+    const checkbox = markup.indexOf(`aria-label="选择 ${domain.name}"`)
+    const copy = markup.indexOf(`aria-label="复制域名 ${domain.name}"`)
+    const text = markup.indexOf(`>${domain.name}</span>`)
+    expect(checkbox).toBeGreaterThan(-1)
+    expect(copy).toBeGreaterThan(-1)
+    expect(text).toBeGreaterThan(-1)
+    expect(checkbox).toBeLessThan(copy)
+    expect(copy).toBeLessThan(text)
   })
 
   it('keeps nine columns and the tags column untouched when the domain cell changes', () => {

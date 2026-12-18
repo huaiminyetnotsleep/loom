@@ -149,6 +149,30 @@ describe('AccountTable account cell', () => {
     expect(markup.match(/007-Dev@example\.com</g)).toHaveLength(1)
     expect(markup).not.toContain('truncate font-mono text-xs')
   })
+
+  it('places the copy button before the identifier on the second line, keeping the name first', () => {
+    const markup = renderTable()
+
+    const name = markup.indexOf('title="GitHub 工作号"')
+    const copy = markup.indexOf('aria-label="复制 GitHub 工作号 的登录账号"')
+    const identifier = markup.indexOf('>007-Dev@example.com</span>')
+    expect(name).toBeGreaterThan(-1)
+    expect(copy).toBeGreaterThan(-1)
+    expect(identifier).toBeGreaterThan(-1)
+    expect(name).toBeLessThan(copy)
+    expect(copy).toBeLessThan(identifier)
+  })
+
+  it('places the copy button before the identifier on a single line when there is no name', () => {
+    const markup = renderTable({}, { ...account, name: null, identifier: '007-Dev' })
+
+    const copy = markup.indexOf('aria-label="复制 007-Dev 的登录账号"')
+    const identifier = markup.indexOf('>007-Dev</span>')
+    expect(copy).toBeGreaterThan(-1)
+    expect(identifier).toBeGreaterThan(-1)
+    expect(copy).toBeLessThan(identifier)
+    expect(markup).not.toContain('title="GitHub 工作号"')
+  })
 })
 
 describe('AccountTable copy actions', () => {
