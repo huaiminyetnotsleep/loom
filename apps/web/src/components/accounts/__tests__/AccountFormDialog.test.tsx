@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   dialogProps: undefined as Record<string, unknown> | undefined,
   contentProps: undefined as Record<string, unknown> | undefined,
+  siteDialogProps: undefined as Record<string, unknown> | undefined,
   errorRowProps: undefined as Record<string, unknown> | undefined,
   tags: { tags: [{ name: 'work', count: 2 }] } as
     { tags: { name: string; count: number }[] } | undefined,
@@ -54,7 +55,11 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({ invalidateQueries: mocks.invalidate }),
+  useQueryClient: () => ({
+    invalidateQueries: mocks.invalidate,
+    getQueryState: () => undefined,
+    getQueryCache: () => ({ subscribe: () => () => {} }),
+  }),
   useMutation: (options: {
     networkMode?: string
     mutationFn: (variables: unknown) => Promise<unknown>
@@ -107,6 +112,13 @@ vi.mock('@/components/domains/impact-save-flow', async (importOriginal) => ({
   },
 }))
 
+vi.mock('@/components/sites/SiteFormDialog', () => ({
+  SiteFormDialog: (props: Record<string, unknown>) => {
+    mocks.siteDialogProps = props
+    return <div data-stub="site-form-dialog" />
+  },
+}))
+
 vi.mock('@/components/shared/ListQueryErrorRow', () => ({
   ListQueryErrorRow: (props: { message?: string } & Record<string, unknown>) => {
     mocks.errorRowProps = props
@@ -155,6 +167,7 @@ beforeEach(() => {
   mocks.onError = undefined
   mocks.dialogProps = undefined
   mocks.contentProps = undefined
+  mocks.siteDialogProps = undefined
   mocks.errorRowProps = undefined
   mocks.queryOptionsList = []
   mocks.sites = undefined
@@ -635,9 +648,9 @@ describe('AccountFormDialog', () => {
 
     // 右上角 × 通过 closeDisabled 收到同样的视觉提示。
     expect(mocks.contentProps?.closeDisabled).toBe(true)
-    // 取消、保存与开关三处带 aria-disabled；不加原生 disabled 以免焦点甩到 body。
+    // 取消、保存、开关与「新建站点」四处带 aria-disabled；不加原生 disabled 以免焦点甩到 body。
     // （替身不渲染 × 本体，它的提示已由上面的 closeDisabled 断言覆盖。）
-    expect(markup.match(/aria-disabled="true"/g)).toHaveLength(3)
+    expect(markup.match(/aria-disabled="true"/g)).toHaveLength(4)
   })
 })
 
@@ -875,5 +888,87 @@ describe('AccountFormDialog impact save wiring', () => {
     expect(mocks.mutate).toHaveBeenCalledTimes(1)
     expect(mocks.update).toHaveBeenCalledTimes(1)
     flow.settle()
+  })
+})
+
+describe('AccountFormDialog quick create site', () => {
+  const buttonMarkup = (markup: string, label: string) =>
+    (markup.match(/<button[^>]*>[\s\S]*?<\/button>/g) ?? []).find((button) =>
+      button.includes(label),
+    )
+
+  it('adds the new-site entry beside the site label and mounts the quick-create dialog outside the form', () => {
+    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+
+    expect(markup).toContain('新建站点')
+    expect(markup.indexOf('for="account-form-sites"')).toBeLessThan(markup.indexOf('新建站点'))
+    expect(mocks.siteDialogProps?.quickCreate).toBe(true)
+    expect(mocks.siteDialogProps?.open).toBe(false)
+    expect(mocks.siteDialogProps?.onCreated).toBeTypeOf('function')
+    // 快捷新建站点弹窗是同级节点，放在外层 </form> 之后，回车提交不会冒泡到外层表单。
+    expect(markup.indexOf('data-stub="site-form-dialog"')).toBeGreaterThan(
+      markup.lastIndexOf('</form>'),
+    )
+  })
+
+  it('keeps the new-site entry available while editing an account', () => {
+    const markup = renderToStaticMarkup(
+      <AccountFormDialog open onOpenChange={vi.fn()} account={account} />,
+    )
+
+    expect(markup).toContain('编辑账号')
+    expect(markup).toContain('新建站点')
+    expect(mocks.siteDialogProps?.quickCreate).toBe(true)
+  })
+
+  it('hides the new-site entry and never renders the site dialog when nested', () => {
+    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} nested />)
+
+    expect(markup).toContain('所属站点')
+    expect(markup).not.toContain('新建站点')
+    expect(markup).not.toContain('data-stub="site-form-dialog"')
+    expect(mocks.siteDialogProps).toBeUndefined()
+  })
+
+  it('keeps the outer form open when the site dialog closes and returns focus to its button', () => {
+    const onOpenChange = vi.fn()
+    renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
+
+    const siteDialogOpenChange = mocks.siteDialogProps?.onOpenChange as (next: boolean) => void
+    siteDialogOpenChange(false)
+    siteDialogOpenChange(true)
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    const preventDefault = vi.fn()
+    ;(mocks.siteDialogProps?.onCloseAutoFocus as (event: { preventDefault: () => void }) => void)({
+      preventDefault,
+    })
+    expect(preventDefault).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores a created-site callback when no site dialog session is open', () => {
+    const onOpenChange = vi.fn()
+    renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
+
+    const onCreated = mocks.siteDialogProps?.onCreated as (site: {
+      id: number
+      name: string
+    }) => void
+    onCreated({ id: 21, name: '新站点' })
+
+    // 取消或尚未打开时不会有草稿变更，也不会自动保存账号。
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(mocks.mutate).not.toHaveBeenCalled()
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('disables the new-site entry with aria-disabled while the form is busy', () => {
+    mocks.flowState.checking = true
+    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+
+    const newSite = buttonMarkup(markup, '新建站点')
+    expect(newSite).toContain('aria-disabled="true"')
+    expect(newSite).not.toContain('disabled=""')
   })
 })

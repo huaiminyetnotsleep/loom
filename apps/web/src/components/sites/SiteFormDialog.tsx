@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils'
 import { useDebouncedValue } from '@/lib/use-debounced-value'
 import { allAccountsQueryKey, useAccountAllAccounts } from '@/components/accounts/use-account-all'
 import { invalidateSiteCounts } from '@/components/accounts/invalidate-site-counts'
-import { AccountFormDialog } from '@/components/accounts/AccountFormDialog'
+import { AccountFormDialogCore } from '@/components/accounts/AccountFormDialogCore'
 import { DomainImpactDialog } from '@/components/domains/DomainImpactDialog'
 import {
   DOMAIN_IMPACT_CHECK_FAILED_MESSAGE,
@@ -49,6 +49,10 @@ import {
   notifySiteUpdated,
 } from './site-toast'
 import type { SiteAccountsSaveOutcome } from './site-toast'
+import {
+  cancelStaleUnfilteredSitesRequest,
+  refreshSitesAfterQuickCreate,
+} from './site-quick-create-refresh'
 import { initialFormValues, siteFieldsChanged, toSiteInput, validateSiteForm } from './site-form'
 import type { SiteFormField, SiteFormErrors, SiteFormValues } from './site-form'
 import {
@@ -280,8 +284,18 @@ export function SiteFormDialog({
         siteOutcome = 'created'
       }
 
-      // 快捷新建不带任何账号名单：即使草稿里残留账号也忽略，绝不发名单 PUT。
-      const putAccountIds = quickCreateMode ? null : variables.putAccountIds
+      if (quickCreateMode) {
+        // 快捷新建只写站点本身：先取消未筛选整表可能仍在途的旧请求并等它结算，
+        // 让调用方记录同步基线后，再由成功回调启动创建后的全新刷新；旧请求不会在创建后回写。
+        if (siteOutcome === 'created' && row) {
+          await cancelStaleUnfilteredSitesRequest(queryClient)
+          return { kind: 'saved', row }
+        }
+        return { kind: 'unchanged' }
+      }
+
+      // 快捷新建已在上面提前返回；普通新建与编辑照常处理极少数需要保存的账号名单。
+      const putAccountIds = variables.putAccountIds
       const shouldPut = putAccountIds !== null
       if (siteOutcome === 'none' && !shouldPut) return { kind: 'unchanged' }
 
@@ -351,6 +365,9 @@ export function SiteFormDialog({
           if (!createdNotifiedRef.current) {
             createdNotifiedRef.current = true
             onCreated?.(result.row)
+            // 快捷新建不等待站点整表刷新：先交还创建响应让外层记录基线并回填草稿，
+            // 再在后台启动创建后的刷新；外层立即展示新站点，失败或重试中仍可重选。
+            if (quickCreateMode) void refreshSitesAfterQuickCreate(queryClient)
           }
         }
         onOpenChange(false)
@@ -733,7 +750,7 @@ export function SiteFormDialog({
       {/* 嵌套在 React 树外层表单之外：提交事件不会冒泡到外层站点表单。
           快捷新建属于子弹窗，一层约束下不再渲染更下一层的账号弹窗。 */}
       {!quickCreateMode && (
-        <AccountFormDialog
+        <AccountFormDialogCore
           open={open && accountDialogOpen}
           onOpenChange={handleAccountDialogOpenChange}
           createSiteId={site?.id}

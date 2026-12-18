@@ -11,6 +11,10 @@ vi.mock('@tanstack/react-query', () => ({
     mocks.options = options
     return { data: undefined }
   },
+  useQueryClient: () => ({
+    getQueryCache: () => ({ subscribe: () => () => {} }),
+    getQueryState: () => undefined,
+  }),
 }))
 // listSites 用替身拦截：queryFn 的信号透传在这里断言；sitesQueryKey 保持真实值。
 vi.mock('@/api', () => ({ sitesQueryKey: ['sites'] as const, listSites: mocks.listSites }))

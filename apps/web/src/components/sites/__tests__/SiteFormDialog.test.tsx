@@ -13,12 +13,14 @@ import { ApiError } from '@/api/client'
 import { createImpactSaveFlow } from '@/components/domains/impact-save-flow'
 import type { ImpactSaveFlowOptions } from '@/components/domains/impact-save-flow'
 import { SiteFormDialog } from '../SiteFormDialog'
+import { unfilteredCardSitesQueryKey } from '../use-site-all'
 import { planSiteSave, planSiteSubmit } from '../site-form-accounts'
 import type { SiteSaveRequest } from '../site-form-accounts'
 import { initialFormValues } from '../site-form'
 
 const mocks = vi.hoisted(() => ({
   invalidate: vi.fn().mockResolvedValue(undefined),
+  cancelQueries: vi.fn().mockResolvedValue(undefined),
   create: vi.fn(),
   update: vi.fn(),
   putAccounts: vi.fn(),
@@ -58,7 +60,10 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({ invalidateQueries: mocks.invalidate }),
+  useQueryClient: () => ({
+    invalidateQueries: mocks.invalidate,
+    cancelQueries: mocks.cancelQueries,
+  }),
   useMutation: (options: {
     mutationFn: (variables: unknown) => Promise<unknown>
     onSuccess: (result: unknown, variables: unknown) => void
@@ -125,8 +130,8 @@ vi.mock('@/components/domains/impact-save-flow', async (importOriginal) => ({
   },
 }))
 
-vi.mock('@/components/accounts/AccountFormDialog', () => ({
-  AccountFormDialog: (props: Record<string, unknown>) => {
+vi.mock('@/components/accounts/AccountFormDialogCore', () => ({
+  AccountFormDialogCore: (props: Record<string, unknown>) => {
     mocks.accountDialogProps = props
     return <div data-stub="account-form-dialog" />
   },
@@ -253,6 +258,7 @@ const renderDialog = (props: Partial<Parameters<typeof SiteFormDialog>[0]> = {})
 
 beforeEach(() => {
   mocks.invalidate.mockClear()
+  mocks.cancelQueries.mockReset().mockResolvedValue(undefined)
   mocks.create.mockReset().mockResolvedValue(createdSite)
   mocks.update.mockReset().mockResolvedValue(site)
   mocks.putAccounts.mockReset().mockResolvedValue({ accountIds: [] })
@@ -1020,7 +1026,7 @@ describe('SiteFormDialog quick create mode', () => {
     expect(mocks.accountsHookOptions).toEqual({ enabled: false })
   })
 
-  it('creates only the site and reports the server row through onCreated', async () => {
+  it('creates only the site, cancels the stale table fetch, and refreshes after onCreated', async () => {
     const onCreated = vi.fn()
     const onUpdated = vi.fn()
     renderDialog({ quickCreate: true, onCreated, onUpdated })
@@ -1030,16 +1036,65 @@ describe('SiteFormDialog quick create mode', () => {
 
     expect(mocks.create).toHaveBeenCalledTimes(1)
     expect(mocks.putAccounts).not.toHaveBeenCalled()
-    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: sitesQueryKey })
-    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: siteCategoriesQueryKey })
-    expect(mocks.invalidate).not.toHaveBeenCalledWith({ queryKey: accountsQueryKey })
-    expect(mocks.invalidate).not.toHaveBeenCalledWith({ queryKey: domainsQueryKey })
+    expect(mocks.cancelQueries).toHaveBeenCalledWith({
+      queryKey: unfilteredCardSitesQueryKey,
+      exact: true,
+    })
+    // 刷新在成功回调里、记录同步基线之后才启动。
+    expect(mocks.invalidate).not.toHaveBeenCalled()
     expect(result).toMatchObject({ kind: 'saved', row: createdSite })
 
     mocks.onSuccess?.(result, variables)
     expect(onCreated).toHaveBeenCalledTimes(1)
     expect(onCreated).toHaveBeenCalledWith(createdSite)
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: sitesQueryKey })
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: siteCategoriesQueryKey })
+    expect(mocks.invalidate).not.toHaveBeenCalledWith({ queryKey: accountsQueryKey })
+    expect(mocks.invalidate).not.toHaveBeenCalledWith({ queryKey: domainsQueryKey })
+    expect(onCreated.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.invalidate.mock.invocationCallOrder[0],
+    )
     expect(onUpdated).not.toHaveBeenCalled()
+  })
+
+  it('waits for the stale unfiltered table fetch cancellation before reporting success', async () => {
+    const cancel = deferred<void>()
+    mocks.cancelQueries.mockReturnValueOnce(cancel.promise)
+    const onCreated = vi.fn()
+    renderDialog({ quickCreate: true, onCreated })
+    const variables = submitVariables()
+
+    const pending = mocks.mutationFn?.(variables)
+    let settled = false
+    void pending?.then(() => {
+      settled = true
+    })
+    await flush()
+    expect(mocks.create).toHaveBeenCalledTimes(1)
+    expect(settled).toBe(false)
+
+    cancel.resolve()
+    const result = await pending
+    expect(result).toMatchObject({ kind: 'saved', row: createdSite })
+    expect(onCreated).not.toHaveBeenCalled()
+  })
+
+  it('reports the created row without waiting for whole-table cache refreshes to finish', async () => {
+    const pending = deferred<void>()
+    mocks.invalidate.mockImplementationOnce(() => pending.promise)
+    const onCreated = vi.fn()
+    renderDialog({ quickCreate: true, onCreated })
+    const variables = submitVariables()
+
+    const result = await mocks.mutationFn?.(variables)
+
+    expect(result).toMatchObject({ kind: 'saved', row: createdSite })
+    expect(mocks.invalidate).not.toHaveBeenCalled()
+    mocks.onSuccess?.(result, variables)
+    expect(onCreated).toHaveBeenCalledWith(createdSite)
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: sitesQueryKey })
+    pending.resolve()
+    await flush()
   })
 
   it('keeps onCreated untouched when quick create fails', async () => {

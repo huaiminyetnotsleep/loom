@@ -83,6 +83,21 @@ export function initialFormValues(
   }
 }
 
+/**
+ * 账号表单里快捷新建站点后的草稿更新：保留其他输入与已选顺序，新站点追加在末尾；
+ * 已选过该站点或达到上限（固定站点也计入）时原样返回，避免重复或超限提交。
+ */
+export function addCreatedSite(
+  values: AccountFormValues,
+  siteId: number,
+  fixedSiteId?: number | null,
+): AccountFormValues {
+  const selected = new Set(values.siteIds)
+  if (fixedSiteId != null) selected.add(fixedSiteId)
+  if (selected.has(siteId) || selected.size >= ACCOUNT_SITES_MAX) return values
+  return { ...values, siteIds: [...values.siteIds, siteId] }
+}
+
 /** 表单校验：长度与格式规则与后端契约一致；登录账号去空格后必填，其余可留空。 */
 export function validateAccountForm(values: AccountFormValues): AccountFormErrors {
   const errors: AccountFormErrors = {}

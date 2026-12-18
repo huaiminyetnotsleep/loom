@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { AccountRow } from '@/api'
+import { ACCOUNT_SITES_MAX } from '@loom/contracts/accounts'
 import { confirmPendingTag } from '@/components/shared/tag-input'
 import {
+  addCreatedSite,
   addTag,
   diffAccountPatch,
   initialFormValues,
@@ -185,6 +187,55 @@ describe('normalizeCreateSiteIds', () => {
     expect(normalizeCreateSiteIds([9, 7, 5, 9], 7)).toEqual([7, 9, 5])
     const full = Array.from({ length: 100 }, (_, i) => i + 1)
     expect(normalizeCreateSiteIds(full, 200)).toEqual([200, ...full.slice(0, 99)])
+  })
+})
+
+describe('addCreatedSite', () => {
+  const filled: AccountFormValues = {
+    ...validValues,
+    name: '工作号',
+    identifier: 'work@example.com',
+    tags: ['work'],
+    tagInput: '待确认标签',
+    siteIds: [9, 5],
+    passwordLocation: '1Password',
+    notes: '保留备注',
+    isActive: false,
+  }
+
+  it('appends the new site while preserving every other input and the existing order', () => {
+    const next = addCreatedSite(filled, 21)
+
+    expect(next).toEqual({ ...filled, siteIds: [9, 5, 21] })
+    // 不改动传入的草稿对象，便于 React 状态比较与复用。
+    expect(filled.siteIds).toEqual([9, 5])
+  })
+
+  it('does not append a site that is already selected', () => {
+    expect(addCreatedSite(filled, 5)).toBe(filled)
+    expect(addCreatedSite(filled, 7, 7)).toBe(filled)
+  })
+
+  it('allows the last slot and stops at the 100-site cap', () => {
+    const almost = Array.from({ length: ACCOUNT_SITES_MAX - 1 }, (_, index) => index + 1)
+    const before = { ...validValues, siteIds: almost }
+    const atMax = addCreatedSite(before, 500)
+
+    expect(atMax.siteIds).toEqual([...almost, 500])
+    expect(addCreatedSite(atMax, 501)).toBe(atMax)
+  })
+
+  it('counts a fixed site that is not yet in siteIds toward the cap', () => {
+    const almost = Array.from({ length: ACCOUNT_SITES_MAX - 1 }, (_, index) => index + 1000)
+    const before = { ...validValues, siteIds: almost }
+
+    expect(addCreatedSite(before, 500, 7)).toBe(before)
+    expect(addCreatedSite({ ...validValues, siteIds: [] }, 500, 7).siteIds).toEqual([500])
+  })
+
+  it('keeps the created site ordered at the end of the create payload', () => {
+    const next = addCreatedSite(filled, 21)
+    expect(toAccountInput(next).site_ids).toEqual([9, 5, 21])
   })
 })
 

@@ -28,7 +28,11 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({ invalidateQueries: mocks.invalidate }),
+  useQueryClient: () => ({
+    invalidateQueries: mocks.invalidate,
+    getQueryState: () => undefined,
+    getQueryCache: () => ({ subscribe: () => () => {} }),
+  }),
   useMutation: (options: {
     mutationFn: (values: unknown) => Promise<DomainRow>
     onSuccess: (row: DomainRow) => void
