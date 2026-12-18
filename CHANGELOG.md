@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.5.0](https://github.com/huaiminyetnotsleep/loom/compare/v0.4.0...v0.5.0) (2026-12-18)
+
+
+### Features
+
+* **accounts:** 账号页支持按邮箱筛选 ([d8b8721](https://github.com/huaiminyetnotsleep/loom/commit/d8b8721fb25b00a5908b4c6ff155316a761b22bb))
+* **domains:** 变更账号与站点关联前提示受影响的域名 ([d95f4d6](https://github.com/huaiminyetnotsleep/loom/commit/d95f4d643112ce17dcd934cc23c368498a73f14a))
+* **domains:** 域名表格中的域名改为单行截断并支持复制 ([ee2d8ba](https://github.com/huaiminyetnotsleep/loom/commit/ee2d8baf3b3e72afce8d9d9b6450f5db11e17047))
+* **sites:** 新增一次设置站点账号名单的接口 ([86f9044](https://github.com/huaiminyetnotsleep/loom/commit/86f90442677f50fb1ec1e564b93c3a865aa953aa))
+* **sites:** 站点表单支持关联已有账号和直接新建账号 ([70c53c7](https://github.com/huaiminyetnotsleep/loom/commit/70c53c7ec5dca820ab772cb8396dbd60468c1349))
+* **web:** 新增可输入筛选的下拉并替换选项来自数据的下拉 ([a6c7fb9](https://github.com/huaiminyetnotsleep/loom/commit/a6c7fb91e9fb9b750e828ff2cd1a3cfc348d2ba5))
+
+
+### Bug Fixes
+
+* **auth:** 记住密码仅自动填充，登录失效后需手动登录 ([cc21d95](https://github.com/huaiminyetnotsleep/loom/commit/cc21d95ba93cfbcb53b45bf8d8e1bfc111656168))
+* **domains:** 账号站点名单变化后清掉域名上不合规的账号 ([8c49fe8](https://github.com/huaiminyetnotsleep/loom/commit/8c49fe80763ab7822f9f2be9f1cc7d8bc4abd91c))
+* **web:** 限制列表搜索框最小宽度，避免筛选栏控件重叠 ([07f647c](https://github.com/huaiminyetnotsleep/loom/commit/07f647c3e3c61ed9493919e7d14fd1f1148ae30b))
+
 ## [0.4.0](https://github.com/huaiminyetnotsleep/loom/compare/v0.3.0...v0.4.0) (2026-12-17)
 
 
