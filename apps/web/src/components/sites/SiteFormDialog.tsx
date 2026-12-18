@@ -91,6 +91,13 @@ export interface SiteFormDialogProps {
   site?: SiteRow | null
   /** 编辑成功后回调更新后的站点；页面借此同步勾选里的名称与网址快照。 */
   onUpdated?: (site: SiteRow) => void
+  /** 新建成功后回调服务端返回的站点行（含准确 id 与名称）；编辑、取消与失败不触发。 */
+  onCreated?: (site: SiteRow) => void
+  /**
+   * 快捷新建模式（仅新建生效）：隐藏整个账号管理区，不请求账号整表、不做名单检查与保存，
+   * 也不提供嵌套的新建账号入口；站点名称、网址、分类、图标与备注等行为保持不变。
+   */
+  quickCreate?: boolean
   /** 对话框关闭动画结束后的回调；用于把焦点还给打开前的元素。 */
   onCloseAutoFocus?: (event: Event) => void
 }
@@ -100,10 +107,13 @@ export function SiteFormDialog({
   onOpenChange,
   site,
   onUpdated,
+  onCreated,
+  quickCreate = false,
   onCloseAutoFocus,
 }: SiteFormDialogProps) {
   const queryClient = useQueryClient()
   const editing = site != null
+  const quickCreateMode = quickCreate && !editing
 
   const [values, setValues] = useState<SiteFormValues>(initialFormValues)
   const [errors, setErrors] = useState<SiteFormErrors>({})
@@ -134,6 +144,8 @@ export function SiteFormDialog({
   const openSessionRef = useRef(0)
   const rosterSessionRef = useRef(0)
   const returnFocusRef = useRef<HTMLElement | null>(null)
+  // 快捷新建等场景下保证新建成功回调每次打开只触发一次。
+  const createdNotifiedRef = useRef(false)
 
   const impactFlow = useImpactSaveFlow<SiteSaveRequest>({
     check: async ({ check }) => {
@@ -176,8 +188,8 @@ export function SiteFormDialog({
     enabled: open,
   })
 
-  // 账号整表（含停用）只在弹窗打开时请求；用于编辑初值、已选显示名与添加候选。
-  const accountsQuery = useAccountAllAccounts({ enabled: open })
+  // 账号整表（含停用）只在弹窗打开且不是快捷新建时请求；用于编辑初值、已选显示名与添加候选。
+  const accountsQuery = useAccountAllAccounts({ enabled: open && !quickCreateMode })
   const accounts = accountsQuery.data?.rows ?? EMPTY_ACCOUNTS
   const accountsStatus = siteAccountsQueryStatus({
     data: accountsQuery.data,
@@ -206,6 +218,7 @@ export function SiteFormDialog({
     if (!open) return
     openSessionRef.current += 1
     rosterSessionRef.current = 0
+    createdNotifiedRef.current = false
     const initial = initialFormValues(site)
     setValues(initial)
     // 预览的防抖值直接取本次初始值：打开编辑弹窗时预览立刻是本站点的图标，
@@ -267,7 +280,8 @@ export function SiteFormDialog({
         siteOutcome = 'created'
       }
 
-      const putAccountIds = variables.putAccountIds
+      // 快捷新建不带任何账号名单：即使草稿里残留账号也忽略，绝不发名单 PUT。
+      const putAccountIds = quickCreateMode ? null : variables.putAccountIds
       const shouldPut = putAccountIds !== null
       if (siteOutcome === 'none' && !shouldPut) return { kind: 'unchanged' }
 
@@ -334,6 +348,10 @@ export function SiteFormDialog({
           onUpdated?.(result.row)
         } else {
           notifySiteCreated(result.row.name)
+          if (!createdNotifiedRef.current) {
+            createdNotifiedRef.current = true
+            onCreated?.(result.row)
+          }
         }
         onOpenChange(false)
         return
@@ -411,7 +429,7 @@ export function SiteFormDialog({
       site: site ?? null,
       values,
       fieldsChanged,
-      accountIds,
+      accountIds: quickCreateMode ? [] : accountIds,
       baselineAccountIds: editingCurrent ? baselineAccountIds : [],
       rosterEstablished: editingCurrent ? rosterEstablished : true,
       accountsStatus,
@@ -452,7 +470,8 @@ export function SiteFormDialog({
   }
 
   const openNewAccountDialog = () => {
-    if (userActionsBlocked() || !rosterEditable || !canAddSiteAccount(accountIds)) return
+    if (quickCreateMode || userActionsBlocked() || !rosterEditable) return
+    if (!canAddSiteAccount(accountIds)) return
     setAccountDialogOpen(true)
   }
 
@@ -500,7 +519,9 @@ export function SiteFormDialog({
             <DialogHeader className="pr-8">
               <DialogTitle>{editing ? '编辑站点' : '新建站点'}</DialogTitle>
               <DialogDescription className="sr-only">
-                填写站点名称、网站地址、分类、图标地址、备注与账号
+                {quickCreateMode
+                  ? '填写站点名称、网站地址、分类、图标地址与备注'
+                  : '填写站点名称、网站地址、分类、图标地址、备注与账号'}
               </DialogDescription>
             </DialogHeader>
           </div>
@@ -655,18 +676,20 @@ export function SiteFormDialog({
                   </p>
                 )}
               </div>
-              <SiteAccountPicker
-                accountIds={accountIds}
-                accounts={accounts}
-                status={pickerStatus}
-                busy={busy}
-                locked={!rosterEditable}
-                onAdd={addAccount}
-                onRemove={removeAccount}
-                onNewAccount={openNewAccountDialog}
-                onRetry={() => void accountsQuery.refetch()}
-                newAccountButtonRef={newAccountButtonRef}
-              />
+              {!quickCreateMode && (
+                <SiteAccountPicker
+                  accountIds={accountIds}
+                  accounts={accounts}
+                  status={pickerStatus}
+                  busy={busy}
+                  locked={!rosterEditable}
+                  onAdd={addAccount}
+                  onRemove={removeAccount}
+                  onNewAccount={openNewAccountDialog}
+                  onRetry={() => void accountsQuery.refetch()}
+                  newAccountButtonRef={newAccountButtonRef}
+                />
+              )}
               {message && (
                 <p role="alert" className="text-sm text-destructive">
                   {message}
@@ -707,14 +730,18 @@ export function SiteFormDialog({
           </form>
         </DialogContent>
       </Dialog>
-      {/* 嵌套在 React 树外层表单之外：提交事件不会冒泡到外层站点表单。 */}
-      <AccountFormDialog
-        open={open && accountDialogOpen}
-        onOpenChange={handleAccountDialogOpenChange}
-        createSiteId={site?.id}
-        onCreated={handleAccountCreated}
-        onCloseAutoFocus={handleAccountDialogCloseAutoFocus}
-      />
+      {/* 嵌套在 React 树外层表单之外：提交事件不会冒泡到外层站点表单。
+          快捷新建属于子弹窗，一层约束下不再渲染更下一层的账号弹窗。 */}
+      {!quickCreateMode && (
+        <AccountFormDialog
+          open={open && accountDialogOpen}
+          onOpenChange={handleAccountDialogOpenChange}
+          createSiteId={site?.id}
+          nested
+          onCreated={handleAccountCreated}
+          onCloseAutoFocus={handleAccountDialogCloseAutoFocus}
+        />
+      )}
       <DomainImpactDialog
         open={open && impactFlow.confirmOpen}
         impacts={impactFlow.impacts}

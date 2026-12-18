@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ACCOUNT_SITES_MAX } from '@loom/contracts/accounts'
 import type { SiteRow } from '@/api'
 import { AccountSitePicker } from '../AccountSitePicker'
+import type { AccountFixedSite } from '../AccountSitePicker'
 
 const mocks = vi.hoisted(() => ({
   useSiteAllSites: vi.fn(),
@@ -64,6 +66,8 @@ interface QueryResult {
   isPending?: boolean
   isSuccess?: boolean
   isError?: boolean
+  isFetching?: boolean
+  isStale?: boolean
   refetch?: ReturnType<typeof vi.fn>
 }
 
@@ -73,6 +77,8 @@ function mockQuery(result: QueryResult = {}) {
     isPending: false,
     isSuccess: false,
     isError: false,
+    isFetching: false,
+    isStale: false,
     refetch: vi.fn().mockResolvedValue(undefined),
     ...result,
   })
@@ -83,6 +89,7 @@ function renderPicker(
   overrides: {
     open?: boolean
     busy?: boolean
+    fixedSite?: AccountFixedSite | null
     onAdd?: ReturnType<typeof vi.fn>
     onRemove?: ReturnType<typeof vi.fn>
   } = {},
@@ -92,6 +99,7 @@ function renderPicker(
   const markup = renderToStaticMarkup(
     <AccountSitePicker
       siteIds={siteIds}
+      fixedSite={overrides.fixedSite}
       open={overrides.open ?? true}
       busy={overrides.busy}
       onAdd={onAdd}
@@ -244,6 +252,95 @@ describe('AccountSitePicker failure', () => {
     // 重试入口透传 refetch：点击即重新拉取整表站点。
     ;(mocks.errorRowProps?.onRetry as () => void)()
     expect(refetch).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AccountSitePicker fixed site', () => {
+  it('shows the fixed site as selected without a remove button while keeping others removable', () => {
+    mockQuery({ data: { sites, total: 3 }, isSuccess: true })
+    const { markup } = renderPicker([7, 11], { fixedSite: { id: 7, name: 'gamma' } })
+
+    expect(markup).toContain('gamma')
+    expect(markup).not.toContain('aria-label="移除站点 gamma"')
+    // 其他已选站点仍可正常移除。
+    expect(markup).toContain('aria-label="移除站点 alpha"')
+  })
+
+  it('shows the fixed site name from props while the site table is loading', () => {
+    mockQuery({ isPending: true })
+    const { markup } = renderPicker([], { fixedSite: { id: 7, name: 'gamma' } })
+
+    expect(markup).toContain('gamma')
+    expect(markup).not.toContain('站点 #7')
+    expect(markup).not.toContain('移除站点')
+  })
+
+  it('prefers the loaded site table entry once it is available', () => {
+    mockQuery({ data: { sites, total: 3 }, isSuccess: true })
+    const { markup } = renderPicker([7], { fixedSite: { id: 7, name: '旧名称' } })
+
+    expect(markup).toContain('gamma')
+    expect(markup).not.toContain('旧名称')
+  })
+
+  it('prefers the passed name over a stale cached row while the table is refreshing', () => {
+    mockQuery({ data: { sites, total: 3 }, isSuccess: true, isFetching: true })
+    const { markup } = renderPicker([7], { fixedSite: { id: 7, name: '新名称' } })
+
+    expect(markup).toContain('新名称')
+    expect(markup).not.toContain('gamma')
+    expect(markup).not.toContain('aria-label="移除站点 新名称"')
+  })
+
+  it('shows the refreshed server row name once loading finishes', () => {
+    mockQuery({ data: { sites, total: 3 }, isSuccess: true, isFetching: false })
+    const { markup } = renderPicker([7], { fixedSite: { id: 7, name: '较旧的传入名称' } })
+
+    expect(markup).toContain('gamma')
+    expect(markup).not.toContain('较旧的传入名称')
+  })
+
+  it('keeps the fetched row name when the cache becomes stale without an active request', () => {
+    mockQuery({ data: { sites, total: 3 }, isSuccess: true, isFetching: false, isStale: true })
+    const { markup } = renderPicker([7], { fixedSite: { id: 7, name: '更旧的传入名称' } })
+
+    expect(markup).toContain('gamma')
+    expect(markup).not.toContain('更旧的传入名称')
+  })
+
+  it('falls back to the cached row while refreshing when no usable passed name exists', () => {
+    mockQuery({ data: { sites, total: 3 }, isSuccess: true, isFetching: true })
+    const { markup } = renderPicker([7], { fixedSite: { id: 7 } })
+
+    expect(markup).toContain('gamma')
+    expect(markup).not.toContain('站点 #7')
+  })
+
+  it('falls back to the id label for a missing fixed site without a passed name', () => {
+    mockQuery({ data: { sites: [], total: 0 }, isSuccess: true, isFetching: true })
+    const { markup } = renderPicker([], { fixedSite: { id: 7 } })
+
+    expect(markup).toContain('站点 #7')
+    expect(markup).not.toContain('移除站点')
+  })
+
+  it('auto-selects the fixed site and counts it toward the cap before siteIds catches up', () => {
+    mockQuery({ data: { sites, total: 3 }, isSuccess: true })
+    const ids = Array.from({ length: ACCOUNT_SITES_MAX - 1 }, (_, index) => index + 1000)
+    const { markup } = renderPicker(ids, { fixedSite: { id: 7, name: 'gamma' } })
+
+    expect(markup).toContain('gamma')
+    expect(markup).toContain('最多 100 个站点')
+    expect(mocks.filterProps?.disabled).toBe(true)
+    expect(mocks.filterProps?.ariaDescribedBy).toBe('account-form-sites-max')
+    expect(mocks.filterProps?.options).toEqual([{ value: '11', label: 'alpha' }])
+  })
+
+  it('excludes the fixed site from the addable options even when siteIds omits it', () => {
+    mockQuery({ data: { sites, total: 3 }, isSuccess: true })
+    renderPicker([], { fixedSite: { id: 7, name: 'gamma' } })
+
+    expect(mocks.filterProps?.options).toEqual([{ value: '11', label: 'alpha' }])
   })
 })
 

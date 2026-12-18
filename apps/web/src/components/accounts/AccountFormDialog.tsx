@@ -11,7 +11,7 @@ import {
   updateAccount,
 } from '@/api'
 import type { AccountRow } from '@/api'
-import { ACCOUNT_NOTES_MAX_LENGTH } from '@loom/contracts/accounts'
+import { ACCOUNT_NOTES_MAX_LENGTH, ACCOUNT_SITES_MAX } from '@loom/contracts/accounts'
 import { ApiError } from '@/api/client'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -35,6 +35,7 @@ import {
 import { useImpactSaveFlow } from '@/components/domains/impact-save-flow'
 import { AccountTagInput } from './AccountTagInput'
 import { AccountSitePicker } from './AccountSitePicker'
+import type { AccountFixedSite } from './AccountSitePicker'
 import { describeAccountError } from './account-errors'
 import { invalidateSiteCounts } from './invalidate-site-counts'
 import { notifyAccountCreated, notifyAccountUpdated } from './account-toast'
@@ -75,6 +76,10 @@ export interface AccountFormDialogProps {
   template?: AccountRow | null
   /** 新建时预选的站点编号（例如在站点表单里新建账号）；编辑账号时忽略。 */
   createSiteId?: number | null
+  /** 新建时固定关联的站点：自动选中、不可移除、可再添加其他站点；编辑账号时忽略。 */
+  fixedSite?: AccountFixedSite | null
+  /** 标明当前弹窗由外层表单作为子弹窗打开；一层约束下子弹窗内不再提供新建入口。 */
+  nested?: boolean
   /** 新建成功后的回调（编辑成功不触发）；站点表单借此把新账号加入已选名单。 */
   onCreated?: (account: AccountRow) => void
   /** 对话框关闭动画结束后的回调；用于把焦点还给打开前的元素。 */
@@ -87,11 +92,13 @@ export function AccountFormDialog({
   account,
   template,
   createSiteId,
+  fixedSite,
   onCreated,
   onCloseAutoFocus,
 }: AccountFormDialogProps) {
   const queryClient = useQueryClient()
   const editing = account != null
+  const fixedSiteId = editing ? null : (fixedSite?.id ?? null)
 
   const [values, setValues] = useState<AccountFormValues>(initialFormValues)
   const [errors, setErrors] = useState<AccountFormErrors>({})
@@ -154,7 +161,7 @@ export function AccountFormDialog({
     if (!open) return
     roundRef.current += 1
     roundClosedRef.current = 0
-    setValues(initialFormValues(account, template, createSiteId))
+    setValues(initialFormValues(account, template, createSiteId, fixedSiteId))
     setErrors({})
     setMessage(null)
     setTagMessage(null)
@@ -163,12 +170,12 @@ export function AccountFormDialog({
       nameRef.current?.focus()
     })
     return () => cancelAnimationFrame(frame)
-  }, [open, account, template, createSiteId])
+  }, [open, account, template, createSiteId, fixedSiteId])
 
   // 打开、关闭或切换目标时丢弃在途检查与确认结果，避免旧响应落到新表单上。
   useEffect(() => {
     impactFlow.reset()
-  }, [open, account, template, createSiteId, impactFlow.reset])
+  }, [open, account, template, createSiteId, fixedSiteId, impactFlow.reset])
 
   useEffect(() => () => impactFlow.dispose(), [impactFlow.dispose])
 
@@ -408,21 +415,26 @@ export function AccountFormDialog({
               </div>
               <AccountSitePicker
                 siteIds={values.siteIds}
+                fixedSite={
+                  fixedSiteId != null ? { id: fixedSiteId, name: fixedSite?.name } : undefined
+                }
                 open={open}
                 busy={busy}
-                onAdd={(siteId) =>
+                onAdd={(siteId) => {
+                  if (fixedSiteId != null && siteId === fixedSiteId) return
                   editDraft((prev) =>
-                    prev.siteIds.includes(siteId)
+                    prev.siteIds.includes(siteId) || prev.siteIds.length >= ACCOUNT_SITES_MAX
                       ? prev
                       : { ...prev, siteIds: [...prev.siteIds, siteId] },
                   )
-                }
-                onRemove={(siteId) =>
+                }}
+                onRemove={(siteId) => {
+                  if (fixedSiteId != null && siteId === fixedSiteId) return
                   editDraft((prev) => ({
                     ...prev,
                     siteIds: prev.siteIds.filter((id) => id !== siteId),
                   }))
-                }
+                }}
               />
               <AccountTagInput
                 tags={values.tags}

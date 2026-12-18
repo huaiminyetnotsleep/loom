@@ -246,6 +246,30 @@ describe('AccountFormDialog', () => {
     expect(mocks.sitesRefetch).toHaveBeenCalledTimes(1)
   })
 
+  it('shows a fixed site locked with its fallback name while the site table is loading', () => {
+    const markup = renderToStaticMarkup(
+      <AccountFormDialog open onOpenChange={vi.fn()} fixedSite={{ id: 7, name: '固定站点甲' }} />,
+    )
+
+    expect(markup).toContain('固定站点甲')
+    expect(markup).not.toContain('站点 #7')
+    expect(markup).not.toContain('aria-label="移除站点 固定站点甲"')
+  })
+
+  it('ignores the fixed site option when editing an account', () => {
+    const markup = renderToStaticMarkup(
+      <AccountFormDialog
+        open
+        onOpenChange={vi.fn()}
+        account={account}
+        fixedSite={{ id: 7, name: '固定站点甲' }}
+      />,
+    )
+
+    expect(markup).toContain('编辑账号')
+    expect(markup).not.toContain('固定站点甲')
+  })
+
   it('sends only the create write, reading everything from the frozen variables', async () => {
     renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
     expect(mocks.mutationFn).toBeDefined()

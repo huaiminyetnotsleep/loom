@@ -4,6 +4,7 @@ import {
   ACCOUNT_NAME_MAX_LENGTH,
   ACCOUNT_NOTES_MAX_LENGTH,
   ACCOUNT_PASSWORD_LOCATION_MAX_LENGTH,
+  ACCOUNT_SITES_MAX,
   isAccountEmail,
   normalizeAccountTags,
 } from '@loom/contracts/accounts'
@@ -33,15 +34,26 @@ export type AccountFormField = 'name' | 'identifier' | 'email' | 'passwordLocati
 export type AccountFormErrors = Partial<Record<AccountFormField, string>>
 
 /**
+ * 规范化新建账号时的站点编号列表：去重；固定站点放在首位且绝不丢弃，
+ * 结果不超过站点上限（固定站点本身也计入上限）。
+ */
+export function normalizeCreateSiteIds(siteIds: readonly number[], fixedSiteId: number): number[] {
+  const unique = [...new Set(siteIds)].filter((id) => id !== fixedSiteId)
+  return [fixedSiteId, ...unique].slice(0, ACCOUNT_SITES_MAX)
+}
+
+/**
  * 表单初始值：编辑按当前记录完整回填（null 显示为空字符串，启用状态原样保留）；
  * 新建可带模板（“以此新建”）：沿用登录账号、绑定邮箱、标签与密码库位置，
  * 名称与备注清空、默认启用，绝不携带源账号的任何标识与时间；否则全空。
+ * 固定站点只在新建时生效：自动选中、排在最前且计入上限；普通预选的 createSiteId 仍可移除。
  * 每次打开都从目标记录重建，避免上次弹窗的残留串到别的账号。
  */
 export function initialFormValues(
   account?: AccountRow | null,
   template?: AccountRow | null,
   createSiteId?: number | null,
+  fixedSiteId?: number | null,
 ): AccountFormValues {
   if (account) {
     return {
@@ -64,7 +76,7 @@ export function initialFormValues(
     email: template?.email ?? '',
     tags: template?.tags ?? [],
     tagInput: '',
-    siteIds,
+    siteIds: fixedSiteId != null ? normalizeCreateSiteIds(siteIds, fixedSiteId) : siteIds,
     passwordLocation: template?.password_location ?? '',
     notes: '',
     isActive: true,

@@ -896,6 +896,58 @@ describe('SiteFormDialog result notifications', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
+  it('reports the server-created row through onCreated exactly once', () => {
+    const onOpenChange = vi.fn()
+    const onCreated = vi.fn()
+    const onUpdated = vi.fn()
+    renderDialog({ onOpenChange, onCreated, onUpdated })
+    const variables = submitVariables()
+
+    mocks.onSuccess?.({ kind: 'saved', row: createdSite }, variables)
+    // 同一轮迟到/重复的成功通知不会再触发一次新建回调。
+    mocks.onSuccess?.({ kind: 'saved', row: createdSite }, variables)
+
+    expect(onCreated).toHaveBeenCalledTimes(1)
+    expect(onCreated).toHaveBeenCalledWith(createdSite)
+    expect(onUpdated).not.toHaveBeenCalled()
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('does not call onCreated for edits, cancels, failures or partial roster failures', () => {
+    const onCreated = vi.fn()
+
+    // 取消关闭。
+    renderDialog({ onCreated })
+    ;(mocks.dialogProps?.onOpenChange as (next: boolean) => void)(false)
+    expect(onCreated).not.toHaveBeenCalled()
+
+    // 编辑成功。
+    renderDialog({ site, onCreated })
+    mocks.onSuccess?.({ kind: 'saved', row: site }, submitVariables({ site }))
+    expect(onCreated).not.toHaveBeenCalled()
+
+    // 创建失败（请求错误）。
+    renderDialog({ onCreated })
+    mocks.onError?.(new ApiError(409, 'duplicate_name'))
+    expect(onCreated).not.toHaveBeenCalled()
+
+    // 无改动、名单 404、站点已创建但账号名单保存失败都不算新建成功。
+    renderDialog({ onCreated })
+    const variables = submitVariables()
+    mocks.onSuccess?.({ kind: 'unchanged' }, variables)
+    mocks.onSuccess?.({ kind: 'accounts_not_found' }, variables)
+    mocks.onSuccess?.(
+      {
+        kind: 'roster_save_failed',
+        siteOutcome: 'created',
+        row: null,
+        error: new ApiError(400, 'invalid_input'),
+      },
+      variables,
+    )
+    expect(onCreated).not.toHaveBeenCalled()
+  })
+
   it('closes silently when nothing changed', () => {
     const onOpenChange = vi.fn()
     renderDialog({ site, onOpenChange })
@@ -912,6 +964,7 @@ describe('SiteFormDialog nested new-account dialog', () => {
     const markup = renderDialog({ site })
 
     expect(mocks.accountDialogProps?.createSiteId).toBe(5)
+    expect(mocks.accountDialogProps?.nested).toBe(true)
     expect(mocks.accountDialogProps?.open).toBe(false)
     // 替身按 props 渲染：嵌套弹窗节点在外层 </form> 之后，提交事件不会冒泡到外层表单。
     expect(markup.indexOf('data-stub="account-form-dialog"')).toBeGreaterThan(
@@ -922,6 +975,7 @@ describe('SiteFormDialog nested new-account dialog', () => {
   it('does not preselect a site when creating a new site', () => {
     renderDialog()
     expect(mocks.accountDialogProps?.createSiteId).toBeUndefined()
+    expect(mocks.accountDialogProps?.nested).toBe(true)
   })
 
   it('keeps the outer draft intact when the nested dialog cancels, and returns focus to its button', () => {
@@ -941,6 +995,72 @@ describe('SiteFormDialog nested new-account dialog', () => {
     }) => void
     onCloseAutoFocus({ preventDefault })
     expect(preventDefault).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('SiteFormDialog quick create mode', () => {
+  it('hides the whole account area, skips the account table query and keeps the site fields', () => {
+    mocks.accountsError = true
+    mocks.accountsSuccess = false
+    const markup = renderDialog({ quickCreate: true })
+
+    expect(markup).toContain('新建站点')
+    expect(markup).toContain('id="site-form-name"')
+    expect(markup).toContain('id="site-form-url"')
+    expect(markup).toContain('id="site-form-category"')
+    expect(markup).toContain('aria-label="已建分类"')
+    expect(markup).toContain('id="site-form-icon-url"')
+    expect(markup).toContain('id="site-form-notes"')
+    expect(markup).not.toContain('账号（选填）')
+    expect(markup).not.toContain('新建账号')
+    expect(markup).not.toContain('site-form-accounts')
+    expect(markup).not.toContain('账号列表加载失败。')
+    expect(markup).not.toContain('data-stub="account-form-dialog"')
+    expect(mocks.accountDialogProps).toBeUndefined()
+    expect(mocks.accountsHookOptions).toEqual({ enabled: false })
+  })
+
+  it('creates only the site and reports the server row through onCreated', async () => {
+    const onCreated = vi.fn()
+    const onUpdated = vi.fn()
+    renderDialog({ quickCreate: true, onCreated, onUpdated })
+    const variables = submitVariables({ accountIds: [1] })
+
+    const result = await mocks.mutationFn?.(variables)
+
+    expect(mocks.create).toHaveBeenCalledTimes(1)
+    expect(mocks.putAccounts).not.toHaveBeenCalled()
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: sitesQueryKey })
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: siteCategoriesQueryKey })
+    expect(mocks.invalidate).not.toHaveBeenCalledWith({ queryKey: accountsQueryKey })
+    expect(mocks.invalidate).not.toHaveBeenCalledWith({ queryKey: domainsQueryKey })
+    expect(result).toMatchObject({ kind: 'saved', row: createdSite })
+
+    mocks.onSuccess?.(result, variables)
+    expect(onCreated).toHaveBeenCalledTimes(1)
+    expect(onCreated).toHaveBeenCalledWith(createdSite)
+    expect(onUpdated).not.toHaveBeenCalled()
+  })
+
+  it('keeps onCreated untouched when quick create fails', async () => {
+    const error = new ApiError(409, 'duplicate_name')
+    mocks.create.mockRejectedValueOnce(error)
+    const onCreated = vi.fn()
+    renderDialog({ quickCreate: true, onCreated })
+
+    await expect(mocks.mutationFn?.(submitVariables())).rejects.toBe(error)
+    mocks.onError?.(error)
+
+    expect(mocks.putAccounts).not.toHaveBeenCalled()
+    expect(onCreated).not.toHaveBeenCalled()
+  })
+
+  it('ignores quick create while editing a site', () => {
+    const markup = renderDialog({ site, quickCreate: true })
+
+    expect(markup).toContain('编辑站点')
+    expect(markup).toContain('账号（选填）')
+    expect(mocks.accountsHookOptions).toEqual({ enabled: true })
   })
 })
 

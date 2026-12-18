@@ -5,6 +5,7 @@ import {
   addTag,
   diffAccountPatch,
   initialFormValues,
+  normalizeCreateSiteIds,
   planAccountEditSubmit,
   toAccountInput,
   validateAccountForm,
@@ -150,6 +151,40 @@ describe('initialFormValues', () => {
   it('ignores the create preset site when editing an account', () => {
     expect(initialFormValues(account, null, 12).siteIds).toEqual([5, 9])
     expect(initialFormValues(account, { ...account, site_ids: [1] }, 12).siteIds).toEqual([5, 9])
+  })
+
+  it('auto-selects a fixed site first without duplicates and keeps template sites', () => {
+    expect(initialFormValues(null, null, undefined, 12).siteIds).toEqual([12])
+    expect(initialFormValues(null, account, undefined, 12).siteIds).toEqual([12, 5, 9])
+    // 模板里已经有固定站点时不重复，普通预选站点仍排在后面。
+    expect(initialFormValues(null, account, 12, 12).siteIds).toEqual([12, 5, 9])
+    expect(initialFormValues(null, account, 12, 7).siteIds).toEqual([7, 5, 9, 12])
+  })
+
+  it('ignores the fixed site when editing an account', () => {
+    expect(initialFormValues(account, null, undefined, 12).siteIds).toEqual([5, 9])
+    expect(
+      initialFormValues(account, { ...account, site_ids: [1] }, undefined, 12).siteIds,
+    ).toEqual([5, 9])
+  })
+
+  it('counts the fixed site within the site cap when the template is full', () => {
+    const full = makeAccount({ site_ids: Array.from({ length: 100 }, (_, i) => i + 1) })
+    const siteIds = initialFormValues(null, full, undefined, 200).siteIds
+
+    expect(siteIds).toHaveLength(100)
+    expect(siteIds[0]).toBe(200)
+    expect(new Set(siteIds).size).toBe(100)
+    expect(siteIds).not.toContain(100)
+  })
+})
+
+describe('normalizeCreateSiteIds', () => {
+  it('puts the fixed site first, removes duplicates and respects the cap', () => {
+    expect(normalizeCreateSiteIds([9, 5, 9], 7)).toEqual([7, 9, 5])
+    expect(normalizeCreateSiteIds([9, 7, 5, 9], 7)).toEqual([7, 9, 5])
+    const full = Array.from({ length: 100 }, (_, i) => i + 1)
+    expect(normalizeCreateSiteIds(full, 200)).toEqual([200, ...full.slice(0, 99)])
   })
 })
 
