@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SiteFavorites } from '@/api'
 import { siteFavoritesQueryKey } from '@/api'
 import { ApiError } from '@/api/client'
@@ -27,10 +27,13 @@ const mocks = vi.hoisted(() => ({
   groups: undefined as
     | {
         onReorderFavorites?: (nextIds: number[], expectedIds: number[]) => void
+        onToggleFavorite?: (site: { id: number; name: string; url: string }) => void
         favoriteDisabled?: boolean
         favoriteDisplayIds?: readonly number[]
+        favoriteSort?: { status: string }
       }
     | undefined,
+  error: undefined as { title: string; onRetry?: () => void; retrying?: boolean } | undefined,
 }))
 
 // 只拦截传输层封装：保存流程经真实 QueryClient 缓存与失效重取驱动。
@@ -61,14 +64,23 @@ vi.mock('@/components/sites/site-toast', () => ({
   notifyFavoriteOrderConflicted: mocks.toasts.conflicted,
 }))
 
-// 常用分组用替身捕获页面 props：onReorderFavorites 用来驱动保存流程。
+// 常用分组用替身捕获页面 props：onReorderFavorites / onToggleFavorite 用来驱动读写流程，
+// favoriteDisabled 与 favoriteSort 用来断言失败/重试期间的锁定。
 vi.mock('@/components/sites/SiteCategoryGroups', () => ({
   SiteCategoryGroups: (props: {
     onReorderFavorites?: (nextIds: number[], expectedIds: number[]) => void
+    onToggleFavorite?: (site: { id: number; name: string; url: string }) => void
     favoriteDisabled?: boolean
     favoriteDisplayIds?: readonly number[]
+    favoriteSort?: { status: string }
   }) => {
     mocks.groups = props
+    return null
+  },
+}))
+vi.mock('@/components/shared/QueryErrorState', () => ({
+  QueryErrorState: (props: { title: string; onRetry?: () => void; retrying?: boolean }) => {
+    mocks.error = props
     return null
   },
 }))
@@ -111,15 +123,6 @@ vi.mock('@/components/sites/use-site-all', () => ({
     refetch: vi.fn(),
   }),
 }))
-vi.mock('@/components/sites/use-site-favorites', () => ({
-  useSiteFavorites: () => ({
-    data: { siteIds: [1, 2] },
-    isPending: false,
-    isError: false,
-    isSuccess: true,
-    refetch: vi.fn(),
-  }),
-}))
 vi.mock('@/components/sites/use-site-toolbar-options', () => ({
   useSiteToolbarOptions: () => ({
     categories: [],
@@ -147,25 +150,30 @@ function deferred<T>(): {
 /** 等待一个宏任务边界，让失效重取、mutation 结算等异步链走完。 */
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
-/** 预置已就绪的常用站点查询：失效重取按序出队可控 GET（队列为空即报错）。 */
+/**
+ * 预置已就绪的常用站点查询：真实 useSiteFavorites 的 queryFn 就是 listSiteFavorites，
+ * 失效重取按序出队可控 GET（队列为空即报错）。
+ */
 function seedFavorites(client: QueryClient, gets: Array<Promise<SiteFavorites>>) {
-  client.getQueryCache().build(client, {
-    queryKey: siteFavoritesQueryKey,
-    queryFn: () => {
-      const next = gets.shift()
-      if (!next) return Promise.reject(new Error('多余的常用站点 GET'))
-      return next
-    },
+  mocks.listSiteFavorites.mockImplementation(() => {
+    const next = gets.shift()
+    if (!next) return Promise.reject(new Error('多余的常用站点 GET'))
+    return next
   })
   client.setQueryData(siteFavoritesQueryKey, { siteIds: [1, 2] })
 }
 
 function renderPage(client: QueryClient) {
-  renderToStaticMarkup(
+  return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <SitesPage />
     </QueryClientProvider>,
   )
+}
+
+/** 清空上次渲染捕获的错误条：经函数写入，避免 TS 把后续读取收窄成 undefined。 */
+function resetCapturedError() {
+  mocks.error = undefined
 }
 
 function reorder(nextIds: number[], expectedIds: number[]) {
@@ -178,6 +186,11 @@ beforeEach(() => {
   // reset 而非 clear：抹掉按次入队的 once 实现，避免跨测试泄漏。
   vi.resetAllMocks()
   mocks.groups = undefined
+  mocks.error = undefined
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe('SitesPage favorite order flow', () => {
@@ -249,6 +262,12 @@ describe('SitesPage favorite order flow', () => {
     // 查询保持真实错误态、缓存未被写请求快照覆盖（临时顺序由页面状态承载）。
     expect(client.getQueryState(siteFavoritesQueryKey)?.status).toBe('error')
     expect(client.getQueryData(siteFavoritesQueryKey)).toEqual({ siteIds: [1, 2] })
+    // 刷新失败期间页面锁定：重新渲染读取真实错误态，星标与排序都不可操作。
+    resetCapturedError()
+    renderPage(client)
+    expect(mocks.error?.title).toBe('常用站点加载失败。')
+    expect(mocks.groups?.favoriteDisabled).toBe(true)
+    expect(mocks.groups?.favoriteSort).toEqual({ status: 'saving' })
 
     // 只读重试成功：没有第二次 PUT，错误态解除，数据以服务端为准；不补发提示。
     retryGet.resolve({ siteIds: [2, 1, 3] })
@@ -257,6 +276,69 @@ describe('SitesPage favorite order flow', () => {
     expect(client.getQueryState(siteFavoritesQueryKey)?.status).toBe('success')
     expect(client.getQueryData(siteFavoritesQueryKey)).toEqual({ siteIds: [2, 1, 3] })
     expect(mocks.toasts.refreshFailed).toHaveBeenCalledTimes(1)
+    resetCapturedError()
+    renderPage(client)
+    expect(mocks.error).toBeUndefined()
+    expect(mocks.groups?.favoriteDisabled).toBe(false)
+    expect(mocks.groups?.favoriteSort).toEqual({ status: 'ready' })
+  })
+
+  it('locks favorites after a successful star write when the follow-up read fails and unlocks on a read-only retry', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const failedGet = deferred<SiteFavorites>()
+    const retryGet = deferred<SiteFavorites>()
+    seedFavorites(client, [failedGet.promise, retryGet.promise])
+    // 无 DOM 测试环境：星标处理器读取 activeElement 记录焦点来源。
+    vi.stubGlobal('document', { activeElement: null })
+    renderPage(client)
+    mocks.addSiteFavorite.mockResolvedValueOnce({ siteIds: [1, 2, 3] })
+
+    const site3 = { id: 3, name: 'site-3.example', url: 'https://site-3.example' }
+    const toggle = mocks.groups?.onToggleFavorite
+    if (typeof toggle !== 'function') throw new Error('onToggleFavorite 未捕获')
+    toggle(site3)
+    await flush()
+
+    // 写成功只发一次；随后的失效重读失败：不误报写失败，缓存保留旧值、查询进入错误态。
+    expect(mocks.addSiteFavorite).toHaveBeenCalledTimes(1)
+    expect(mocks.addSiteFavorite).toHaveBeenCalledWith(3)
+    failedGet.reject(new Error('refresh failed'))
+    await flush()
+    expect(mocks.removeSiteFavorite).not.toHaveBeenCalled()
+    expect(mocks.reorderSiteFavorites).not.toHaveBeenCalled()
+    expect(mocks.toasts.favorited).toHaveBeenCalledTimes(1)
+    expect(mocks.toasts.favoriteFailed).not.toHaveBeenCalled()
+    expect(client.getQueryState(siteFavoritesQueryKey)?.status).toBe('error')
+    expect(client.getQueryData(siteFavoritesQueryKey)).toEqual({ siteIds: [1, 2] })
+
+    // 失败期间重新渲染：页面锁定，星标点击与排序提交都被同步守卫拦下，不发新写入。
+    resetCapturedError()
+    renderPage(client)
+    expect(mocks.error?.title).toBe('常用站点加载失败。')
+    expect(mocks.groups?.favoriteDisabled).toBe(true)
+    expect(mocks.groups?.favoriteSort).toEqual({ status: 'saving' })
+    mocks.groups?.onToggleFavorite?.(site3)
+    reorder([2, 1], [1, 2])
+    expect(mocks.addSiteFavorite).toHaveBeenCalledTimes(1)
+    expect(mocks.reorderSiteFavorites).not.toHaveBeenCalled()
+
+    // 页面只读重试：只重新读取，成功后缓存更新为服务端最新结果并解除锁定。
+    const retry = mocks.error?.onRetry
+    if (typeof retry !== 'function') throw new Error('收藏错误条缺少重试按钮')
+    retry()
+    retryGet.resolve({ siteIds: [1, 3, 2] })
+    await flush()
+
+    expect(mocks.addSiteFavorite).toHaveBeenCalledTimes(1)
+    expect(mocks.removeSiteFavorite).not.toHaveBeenCalled()
+    expect(mocks.reorderSiteFavorites).not.toHaveBeenCalled()
+    expect(client.getQueryState(siteFavoritesQueryKey)?.status).toBe('success')
+    expect(client.getQueryData(siteFavoritesQueryKey)).toEqual({ siteIds: [1, 3, 2] })
+    resetCapturedError()
+    renderPage(client)
+    expect(mocks.error).toBeUndefined()
+    expect(mocks.groups?.favoriteDisabled).toBe(false)
+    expect(mocks.groups?.favoriteSort).toEqual({ status: 'ready' })
   })
 
   it('reports a plain save when the write and the calibration refresh both succeed', async () => {

@@ -385,6 +385,9 @@ export default function SitesPage() {
   // 未知（加载中/失败）时星标不可操作，不把未知当作全未收藏。
   const favoritesQuery = useSiteFavorites()
   const favoritesRetry = useQueryRetry(favoritesQuery)
+  // 查询失败或失败后的手动重试尚未成功：缓存可能已过期，但仍照常展示，
+  // 只锁定收藏与排序操作（showError 覆盖这两段；普通后台刷新不触发锁定）。
+  const favoritesFailed = favoritesRetry.showError
   const favoriteSiteIds = favoritesQuery.data?.siteIds
   const favoriteIdsSet = useMemo(() => new Set(favoriteSiteIds ?? []), [favoriteSiteIds])
 
@@ -426,8 +429,9 @@ export default function SitesPage() {
 
   const handleToggleFavorite = (site: SiteRow) => {
     if (favoriting.idsRef.current.has(site.id)) return
-    // 排序保存期间星标整体不可操作（渲染层已 aria-disabled，这里兜底拦截）。
-    if (orderSaving) return
+    // 排序保存期间或常用站点查询失败/重试未成功时星标整体不可操作（渲染层已
+    // aria-disabled，这里兜底拦截）。
+    if (favoriteLocked) return
     favoriting.acquire(site.id)
     const activeElement = document.activeElement
     favoriteStarRef.current = activeElement ? { siteId: site.id, element: activeElement } : null
@@ -493,15 +497,19 @@ export default function SitesPage() {
   const orderSaving =
     pendingOrder !== null || reorderMutation.isPending || refreshFailedOrder !== null
 
+  // 收藏与排序操作共用一把锁：排序保存流程未结束，或常用站点查询失败/重试未成功
+  // （缓存可能过期）。锁只拦截操作，不清缓存、不改变已展示的收藏与顺序。
+  const favoriteLocked = orderSaving || favoritesFailed
+
   const favoriteSortState = useMemo<FavoriteSortState | undefined>(() => {
     if (!favoriteSiteIds) return undefined
     return resolveFavoriteSortState({
       favoriteIds: favoriteSiteIds,
       displayedCount: displayedFavoriteCount,
-      saving: orderSaving,
+      saving: favoriteLocked,
       toggling: favoriting.ids.size > 0,
     })
-  }, [favoriteSiteIds, orderSaving, displayedFavoriteCount, favoriting.ids])
+  }, [favoriteSiteIds, favoriteLocked, displayedFavoriteCount, favoriting.ids])
 
   // 展示顺序只在集合未变时采用乐观预览或刷新失败的临时顺序；集合有增删（并发
   // 切换、其他端同步）时退回最新服务端集合与顺序，避免丢新增项、保留已取消的
@@ -512,15 +520,14 @@ export default function SitesPage() {
   )
 
   const handleReorderFavorites = (nextIds: number[], expectedIds: number[]) => {
-    // 有星标切换未完成或排序流程未结束（保存、校准、刷新失败重试期）时不开起新
-    // 的保存：展示集合或顺序还不可信。正常路径下手柄已禁用，这里兜底拦截同步
-    // 触发的提交。
-    if (orderSaving || favoriting.idsRef.current.size > 0) return
+    // 有星标切换未完成、排序流程未结束（保存、校准、刷新失败重试期）或常用站点查询
+    // 失败/重试未成功时不开起新的保存：展示集合或顺序还不可信。正常路径下手柄已
+    // 禁用，这里兜底拦截同步触发的提交。
+    if (favoriteLocked || favoriting.idsRef.current.size > 0) return
     setPendingOrder(nextIds)
     reorderMutation.mutate({ expected: expectedIds, next: nextIds })
   }
 
-  const favoritesFailed = favoritesRetry.showError
   const auxErrorTitle = describeSiteAuxErrorTitle({
     categoriesFailed,
     favoritesFailed,
@@ -599,7 +606,7 @@ export default function SitesPage() {
               favoriteSort={favoriteSortState}
               onReorderFavorites={handleReorderFavorites}
               favoritingIds={favoriting.ids}
-              favoriteDisabled={orderSaving}
+              favoriteDisabled={favoriteLocked}
               onToggleFavorite={handleToggleFavorite}
               filtered={filtered}
               onClearFilters={clearFilters}
@@ -628,7 +635,7 @@ export default function SitesPage() {
               // 收藏数据未就绪时传 undefined：星标进入不可操作的未知态。
               favoriteIds={favoriteSiteIds === undefined ? undefined : favoriteIdsSet}
               favoritingIds={favoriting.ids}
-              favoriteDisabled={orderSaving}
+              favoriteDisabled={favoriteLocked}
               onToggleFavorite={handleToggleFavorite}
               onEdit={openEdit}
               onDelete={openDelete}

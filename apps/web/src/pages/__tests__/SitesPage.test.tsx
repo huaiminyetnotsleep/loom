@@ -238,6 +238,20 @@ vi.mock('@/components/shared/NotesDialog', () => ({
   ),
 }))
 
+const writeMocks = vi.hoisted(() => ({
+  addSiteFavorite: vi.fn(),
+  removeSiteFavorite: vi.fn(),
+  reorderSiteFavorites: vi.fn(),
+}))
+vi.mock('@/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api')>()
+  return {
+    ...actual,
+    addSiteFavorite: writeMocks.addSiteFavorite,
+    removeSiteFavorite: writeMocks.removeSiteFavorite,
+    reorderSiteFavorites: writeMocks.reorderSiteFavorites,
+  }
+})
 vi.mock('@/components/shared/use-query-retry', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/shared/use-query-retry')>()
   return {
@@ -351,6 +365,29 @@ function expectTableView(markup: string) {
   expect(markup).not.toContain('data-slot="card"')
 }
 
+/** 取出带指定 aria-label 的按钮开始标签，用来断言该按钮自身的禁用标记。 */
+function buttonTagWithLabel(markup: string, label: string) {
+  const labelAt = markup.indexOf(`aria-label="${label}"`)
+  if (labelAt === -1) throw new Error(`未找到按钮：${label}`)
+  const start = markup.lastIndexOf('<button', labelAt)
+  const end = markup.indexOf('>', labelAt)
+  return markup.slice(start, end + 1)
+}
+
+/** 预置「有缓存但查询失败」的收藏：数据照常展示，页面应锁定收藏与排序。 */
+function failFavorites(siteIds: number[]) {
+  mocks.favorites.data = { siteIds }
+  mocks.favorites.isError = true
+  mocks.favorites.isSuccess = false
+}
+
+/** 预置查询成功的收藏：解除锁定。 */
+function succeedFavorites(siteIds: number[]) {
+  mocks.favorites.data = { siteIds }
+  mocks.favorites.isError = false
+  mocks.favorites.isSuccess = true
+}
+
 function toolbarViewChange(): SiteToolbarProps['onViewChange'] {
   const handler = mocks.toolbar?.onViewChange
   if (typeof handler !== 'function') {
@@ -396,6 +433,7 @@ beforeEach(() => {
   mocks.retryOverride = undefined
   mocks.seedSelection.enabled = false
   for (const fn of Object.values(mocks.list)) fn.mockClear()
+  for (const fn of Object.values(writeMocks)) fn.mockClear()
   stubStorage()
 })
 
@@ -590,6 +628,154 @@ describe('SitesPage favorites', () => {
     expect(mocks.favorites.refetch).toHaveBeenCalledWith({ cancelRefetch: false })
     expect(mocks.card.refetch).not.toHaveBeenCalled()
     expect(mocks.query.refetch).not.toHaveBeenCalled()
+  })
+
+  it('locks cached favorites and sorting while favorites fail to load, retrying only the read', () => {
+    failFavorites([2, 1])
+    const markup = renderPage()
+
+    expect(markup).toContain('常用站点加载失败')
+    const favoritesSection = markup.slice(
+      markup.indexOf('<section id="site-favorites"'),
+      markup.indexOf('<section id="site-category-工具"'),
+    )
+    // 缓存里的收藏状态与顺序照常展示；星标与手柄保持 aria-disabled。
+    expect(buttonTagWithLabel(favoritesSection, '取消常用 site-2.example')).toContain(
+      'aria-disabled="true"',
+    )
+    expect(buttonTagWithLabel(favoritesSection, '取消常用 site-1.example')).toContain(
+      'aria-disabled="true"',
+    )
+    expect(favoritesSection.indexOf('site-2.example')).toBeLessThan(
+      favoritesSection.indexOf('site-1.example'),
+    )
+    expect(buttonTagWithLabel(favoritesSection, '拖动调整「site-2.example」的顺序')).toContain(
+      'aria-disabled="true"',
+    )
+    expect(buttonTagWithLabel(favoritesSection, '拖动调整「site-1.example」的顺序')).toContain(
+      'aria-disabled="true"',
+    )
+    expect(markup).not.toContain('拖动左侧手柄，或用键盘调整常用站点顺序。')
+    // 普通分组里的同站点星标也保留已收藏标签并锁定。
+    const normalSection = markup.slice(markup.indexOf('<section id="site-category-工具"'))
+    expect(buttonTagWithLabel(normalSection, '取消常用 site-1.example')).toContain(
+      'aria-disabled="true"',
+    )
+
+    const retry = mocks.errorStates[0]?.onRetry
+    if (typeof retry !== 'function') throw new Error('收藏错误条缺少重试按钮')
+    retry()
+    expect(mocks.favorites.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.favorites.refetch).toHaveBeenCalledWith({ cancelRefetch: false })
+    expect(mocks.query.refetch).not.toHaveBeenCalled()
+    expect(mocks.card.refetch).not.toHaveBeenCalled()
+    expect(writeMocks.addSiteFavorite).not.toHaveBeenCalled()
+    expect(writeMocks.removeSiteFavorite).not.toHaveBeenCalled()
+    expect(writeMocks.reorderSiteFavorites).not.toHaveBeenCalled()
+  })
+
+  it('locks cached table stars while favorites fail to load, retrying only the read', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    failFavorites([1])
+    const markup = renderPage()
+
+    expectTableView(markup)
+    expect(markup).toContain('常用站点加载失败')
+    // 表格继续显示缓存里的取消常用标签，但星标不可操作。
+    expect(buttonTagWithLabel(markup, '取消常用 site-1.example')).toContain('aria-disabled="true"')
+    const retry = mocks.errorStates[0]?.onRetry
+    if (typeof retry !== 'function') throw new Error('收藏错误条缺少重试按钮')
+    retry()
+    expect(mocks.favorites.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.favorites.refetch).toHaveBeenCalledWith({ cancelRefetch: false })
+    expect(mocks.query.refetch).not.toHaveBeenCalled()
+    expect(mocks.card.refetch).not.toHaveBeenCalled()
+    expect(writeMocks.addSiteFavorite).not.toHaveBeenCalled()
+    expect(writeMocks.removeSiteFavorite).not.toHaveBeenCalled()
+    expect(writeMocks.reorderSiteFavorites).not.toHaveBeenCalled()
+  })
+
+  it('keeps cached favorites locked while a manual retry has not succeeded', () => {
+    mocks.favorites.data = { siteIds: [2, 1] }
+    mocks.favorites.isError = false
+    mocks.favorites.isSuccess = false
+    // 覆盖重试中 isError 已短暂为 false 的窗口：showError 仍为真，锁不提前解除。
+    mocks.retryOverride = (query) =>
+      query === mocks.favorites
+        ? { retrying: true, showError: true, retry: vi.fn() }
+        : { retrying: false, showError: false, retry: vi.fn() }
+    const cardMarkup = renderPage()
+
+    expect(mocks.errorStates.at(-1)).toMatchObject({
+      variant: 'compact',
+      title: '常用站点加载失败。',
+      retrying: true,
+    })
+    const favoritesSection = cardMarkup.slice(
+      cardMarkup.indexOf('<section id="site-favorites"'),
+      cardMarkup.indexOf('<section id="site-category-工具"'),
+    )
+    expect(buttonTagWithLabel(favoritesSection, '取消常用 site-2.example')).toContain(
+      'aria-disabled="true"',
+    )
+    expect(buttonTagWithLabel(favoritesSection, '拖动调整「site-2.example」的顺序')).toContain(
+      'aria-disabled="true"',
+    )
+    expect(cardMarkup).not.toContain('拖动左侧手柄，或用键盘调整常用站点顺序。')
+
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.favorites.data = { siteIds: [1] }
+    const tableMarkup = renderPage()
+    expectTableView(tableMarkup)
+    expect(mocks.errorStates.at(-1)).toMatchObject({ retrying: true })
+    expect(buttonTagWithLabel(tableMarkup, '取消常用 site-1.example')).toContain(
+      'aria-disabled="true"',
+    )
+  })
+
+  it('unlocks favorites and sorting with fresh cached data after a retry succeeds', () => {
+    failFavorites([2, 1])
+    expect(renderPage()).toContain('aria-disabled="true"')
+
+    succeedFavorites([1, 2])
+    const recoveredCard = renderPage()
+    expect(recoveredCard).not.toContain('常用站点加载失败')
+    expect(recoveredCard).not.toContain('aria-disabled="true"')
+    expect(recoveredCard).toContain('拖动左侧手柄，或用键盘调整常用站点顺序。')
+    const favoritesSection = recoveredCard.slice(
+      recoveredCard.indexOf('<section id="site-favorites"'),
+      recoveredCard.indexOf('<section id="site-category-工具"'),
+    )
+    expect(favoritesSection.indexOf('site-1.example')).toBeLessThan(
+      favoritesSection.indexOf('site-2.example'),
+    )
+
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    failFavorites([1])
+    const failedTable = renderPage()
+    expect(buttonTagWithLabel(failedTable, '取消常用 site-1.example')).toContain(
+      'aria-disabled="true"',
+    )
+
+    succeedFavorites([1])
+    const recoveredTable = renderPage()
+    expect(recoveredTable).not.toContain('常用站点加载失败')
+    expect(buttonTagWithLabel(recoveredTable, '取消常用 site-1.example')).not.toContain(
+      'aria-disabled="true"',
+    )
+  })
+
+  it('keeps an empty cached favorites list valid while locked on failure', () => {
+    failFavorites([])
+    const markup = renderPage()
+
+    expect(markup).toContain('常用站点加载失败')
+    expect(markup).not.toContain('<section id="site-favorites"')
+    expect(markup).toContain('<section id="site-category-工具"')
+    expect(buttonTagWithLabel(markup, '加入常用 site-1.example')).toContain('aria-disabled="true"')
   })
 
   it('keeps table stars wired with favorite state in the table view', () => {
