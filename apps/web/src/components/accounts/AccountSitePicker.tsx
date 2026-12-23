@@ -4,7 +4,8 @@ import { ACCOUNT_SITES_MAX } from '@loom/contracts/accounts'
 import type { SiteRow } from '@/api'
 import { cn } from '@/lib/utils'
 import { useSiteAllSites } from '@/components/sites/use-site-all'
-import { ListQueryErrorRow } from '@/components/shared/ListQueryErrorRow'
+import { QueryErrorState } from '@/components/shared/QueryErrorState'
+import { useQueryRetry } from '@/components/shared/use-query-retry'
 import { FilterableSelect } from '@/components/shared/FilterableSelect'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -73,6 +74,7 @@ export function AccountSitePicker({
   onRemove,
 }: AccountSitePickerProps) {
   const sitesQuery = useSiteAllSites({ filters: {}, enabled: open })
+  const sitesRetry = useQueryRetry(sitesQuery)
   const sites = sitesQuery.data?.sites ?? []
   const byId = new Map(sites.map((site) => [site.id, site]))
   const fixedSiteId = fixedSite?.id ?? null
@@ -199,8 +201,13 @@ export function AccountSitePicker({
           最多 100 个站点
         </p>
       )}
-      {sitesQuery.isError && (
-        <ListQueryErrorRow message="站点列表加载失败。" onRetry={() => void sitesQuery.refetch()} />
+      {sitesRetry.showError && (
+        <QueryErrorState
+          variant="compact"
+          title="站点列表加载失败。"
+          onRetry={sitesRetry.retry}
+          retrying={sitesRetry.retrying}
+        />
       )}
     </div>
   )

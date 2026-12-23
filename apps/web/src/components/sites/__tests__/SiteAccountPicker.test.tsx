@@ -7,7 +7,7 @@ import { SiteAccountPicker } from '../SiteAccountPicker'
 
 const mocks = vi.hoisted(() => ({
   filterProps: undefined as Record<string, unknown> | undefined,
-  errorRowProps: undefined as Record<string, unknown> | undefined,
+  errorStateProps: undefined as Record<string, unknown> | undefined,
   buttons: [] as Record<string, unknown>[],
 }))
 
@@ -18,14 +18,14 @@ vi.mock('@/components/shared/FilterableSelect', () => ({
   },
 }))
 
-vi.mock('@/components/shared/ListQueryErrorRow', () => ({
-  ListQueryErrorRow: (props: { message?: string } & Record<string, unknown>) => {
-    mocks.errorRowProps = props
+vi.mock('@/components/shared/QueryErrorState', () => ({
+  QueryErrorState: (props: { variant?: string; title?: string } & Record<string, unknown>) => {
+    mocks.errorStateProps = props
     return (
-      <span role="alert" data-stub="list-query-error-row">
-        {props.message}
+      <div role="alert" data-stub="query-error-state" data-variant={props.variant}>
+        {props.title}
         <button type="button">重试</button>
-      </span>
+      </div>
     )
   },
 }))
@@ -81,7 +81,7 @@ function renderPicker(overrides: Partial<PickerProps> = {}) {
 
 beforeEach(() => {
   mocks.filterProps = undefined
-  mocks.errorRowProps = undefined
+  mocks.errorStateProps = undefined
   mocks.buttons = []
 })
 
@@ -130,7 +130,7 @@ describe('SiteAccountPicker field', () => {
 
     expect(mocks.filterProps?.disabled).toBe(true)
     expect(mocks.filterProps?.placeholder).toBe('加载中…')
-    expect(mocks.errorRowProps).toBeUndefined()
+    expect(mocks.errorStateProps).toBeUndefined()
     const onValueChange = mocks.filterProps?.onValueChange as (value: string) => void
     onValueChange('1')
     expect(onAdd).not.toHaveBeenCalled()
@@ -187,7 +187,7 @@ describe('SiteAccountPicker field', () => {
 })
 
 describe('SiteAccountPicker query failure', () => {
-  it('shows the error text, wires aria-invalid/describedby and retries', () => {
+  it('shows a compact error bar, wires aria-invalid/describedby and retries', () => {
     const onRetry = vi.fn()
     const { markup } = renderPicker({ status: 'error', accounts: [], onRetry })
 
@@ -197,9 +197,58 @@ describe('SiteAccountPicker query failure', () => {
     expect(mocks.filterProps?.ariaInvalid).toBe(true)
     expect(mocks.filterProps?.ariaDescribedBy).toBe('site-form-accounts-error')
     expect(mocks.filterProps?.disabled).toBe(true)
-    expect(mocks.errorRowProps?.onRetry).toBeDefined()
-    ;(mocks.errorRowProps?.onRetry as () => void)()
+    expect(mocks.errorStateProps).toMatchObject({
+      variant: 'compact',
+      title: '账号列表加载失败。',
+      onRetry: expect.any(Function),
+      retrying: false,
+    })
+    ;(mocks.errorStateProps?.onRetry as () => void)()
     expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the error bar visible with retrying while a no-cache retry is loading', () => {
+    const onRetry = vi.fn()
+    const { markup } = renderPicker({ status: 'loading', accounts: [], retrying: true, onRetry })
+
+    expect(markup).toContain('账号列表加载失败。')
+    expect(mocks.errorStateProps).toMatchObject({
+      variant: 'compact',
+      title: '账号列表加载失败。',
+      onRetry,
+      retrying: true,
+    })
+    expect(mocks.filterProps?.ariaInvalid).toBe(true)
+    expect(mocks.filterProps?.ariaDescribedBy).toBe('site-form-accounts-error')
+    expect(mocks.filterProps?.disabled).toBe(true)
+  })
+
+  it('keeps the retrying state on the error bar during a cached refresh retry', () => {
+    renderPicker({ status: 'error', accounts: accounts.slice(0, 1), retrying: true })
+
+    expect(mocks.errorStateProps).toMatchObject({
+      variant: 'compact',
+      title: '账号列表加载失败。',
+      retrying: true,
+    })
+  })
+
+  it('hides the error bar once the account table is ready even if a retry just settled', () => {
+    const { markup } = renderPicker({ status: 'ready', retrying: true })
+
+    expect(mocks.errorStateProps).toBeUndefined()
+    expect(mocks.filterProps?.ariaInvalid).toBeUndefined()
+    expect(markup).not.toContain('账号列表加载失败。')
+  })
+
+  it('does not render the error bar while the account table is loading or ready', () => {
+    const loading = renderPicker({ status: 'loading', accounts: [] })
+    expect(mocks.errorStateProps).toBeUndefined()
+    expect(loading.markup).not.toContain('账号列表加载失败。')
+
+    const ready = renderPicker()
+    expect(mocks.errorStateProps).toBeUndefined()
+    expect(ready.markup).not.toContain('账号列表加载失败。')
   })
 
   it('combines the error and cap descriptions and clears aria-invalid once ready', () => {

@@ -2,9 +2,9 @@ import { useState } from 'react'
 import type { Ref } from 'react'
 import { X } from 'lucide-react'
 import { asciiLowerTag } from '@loom/contracts/tags'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { QueryErrorState } from './QueryErrorState'
 import { splitTagInput } from './tag-input'
 import type { AddTagResult } from './tag-input'
 
@@ -18,6 +18,8 @@ export interface TagInputProps {
   /** 已有标签候选；加载失败时显示重试入口。 */
   suggestions: { name: string }[] | undefined
   queryError: boolean
+  /** 手动重试进行中：无缓存初次失败重试期间错误条保持展示并拦截重复点击。 */
+  retrying?: boolean
   onRetry: () => void
   /** 把一个新标签并入已选列表；规范化规则由调用方注入。 */
   addTag: (values: string[], value: string) => AddTagResult
@@ -39,6 +41,7 @@ export function TagInput({
   inputRef,
   suggestions,
   queryError,
+  retrying = false,
   onRetry,
   addTag,
   onChange,
@@ -127,19 +130,13 @@ export function TagInput({
           {error}
         </p>
       )}
-      {queryError ? (
-        <div className="flex items-center gap-2 text-xs text-destructive" role="alert">
-          <span>已有标签加载失败。</span>
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            className="h-auto p-0"
-            onClick={() => void onRetry()}
-          >
-            重试
-          </Button>
-        </div>
+      {queryError || retrying ? (
+        <QueryErrorState
+          variant="compact"
+          title="已有标签加载失败。"
+          onRetry={onRetry}
+          retrying={retrying}
+        />
       ) : suggestions?.length ? (
         <div className="flex flex-wrap gap-1.5" aria-label="已有标签建议">
           {suggestions

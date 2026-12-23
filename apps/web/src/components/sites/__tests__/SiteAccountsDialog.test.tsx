@@ -30,6 +30,9 @@ const mocks = vi.hoisted(() => ({
   contentProps: {} as Record<string, unknown>,
   /** Dialog 替身收到的 props，用来验证开关状态与 onOpenChange 接线。 */
   rootProps: {} as Record<string, unknown>,
+  /** 重试状态替身：模拟无缓存重试期间 showError 仍为 true 的场景。 */
+  retryOverride: undefined as
+    { retrying: boolean; showError: boolean; retry: () => void } | undefined,
 }))
 
 vi.mock('@tanstack/react-query', () => ({
@@ -38,6 +41,15 @@ vi.mock('@tanstack/react-query', () => ({
     return { ...mocks.queryState, refetch: mocks.queryState.refetch ?? (async () => {}) }
   },
 }))
+
+vi.mock('@/components/shared/use-query-retry', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/shared/use-query-retry')>()
+  return {
+    ...actual,
+    useQueryRetry: (...args: Parameters<typeof actual.useQueryRetry>) =>
+      mocks.retryOverride ?? actual.useQueryRetry(...args),
+  }
+})
 
 vi.mock('@/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api')>()),
@@ -112,6 +124,7 @@ beforeEach(() => {
   mocks.buttons = {}
   mocks.contentProps = {}
   mocks.rootProps = {}
+  mocks.retryOverride = undefined
 })
 
 describe('nextDisplaySite', () => {
@@ -136,6 +149,8 @@ describe('SiteAccountsDialog', () => {
     expect(markup).toContain('data-testid="dialog-content"')
     expect(markup).toContain('Home NAS 的账号')
     expect(markup).toContain('查看该站点下的账号清单')
+    expect(markup).not.toContain('账号加载失败。')
+    expect(markup).not.toContain('role="alert"')
   })
 
   it('renders nothing when closed', () => {
@@ -173,20 +188,40 @@ describe('SiteAccountsDialog', () => {
     expect(markup).not.toContain('GitHub 工作号')
   })
 
-  it('shows a retryable error row when loading fails', () => {
+  it('shows a compact retryable error bar when loading fails', () => {
     mocks.queryState.isError = true
     const refetch = vi.fn().mockResolvedValue(undefined)
     mocks.queryState.refetch = refetch
     const markup = renderDialog()
 
+    expect(markup).toContain('role="alert"')
     expect(markup).toContain('账号加载失败。')
+    expect(markup).not.toContain('min-h-40')
     expect(markup).not.toContain('data-slot="skeleton"')
     expect(markup).not.toContain('这个站点下还没有账号')
 
     const retry = mocks.buttons['重试']
-    if (typeof retry !== 'function') throw new Error('错误行缺少重试按钮')
+    if (typeof retry !== 'function') throw new Error('错误条缺少重试按钮')
     retry()
     expect(refetch).toHaveBeenCalledTimes(1)
+    expect(refetch).toHaveBeenCalledWith({ cancelRefetch: false })
+  })
+
+  it('keeps the error bar over the skeleton with retrying while a no-cache retry is in flight', () => {
+    mocks.queryState.isPending = true
+    mocks.queryState.isError = false
+    const retry = vi.fn()
+    mocks.retryOverride = { showError: true, retrying: true, retry }
+    const markup = renderDialog()
+
+    expect(markup).toContain('role="alert"')
+    expect(markup).toContain('账号加载失败。')
+    expect(markup).toContain('aria-busy="true"')
+    expect(markup).toContain('aria-disabled="true"')
+    expect(markup).not.toContain('data-slot="skeleton"')
+    expect(markup).not.toContain('这个站点下还没有账号')
+    mocks.buttons['重试']?.()
+    expect(retry).not.toHaveBeenCalled()
   })
 
   it('shows the empty state when the site has no accounts', () => {

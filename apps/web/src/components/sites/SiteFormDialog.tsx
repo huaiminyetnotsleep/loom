@@ -26,6 +26,7 @@ import {
   checkSiteDomainImpact,
 } from '@/components/domains/domain-account-impact'
 import { useImpactSaveFlow } from '@/components/domains/impact-save-flow'
+import { useQueryRetry } from '@/components/shared/use-query-retry'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -194,6 +195,7 @@ export function SiteFormDialog({
 
   // 账号整表（含停用）只在弹窗打开且不是快捷新建时请求；用于编辑初值、已选显示名与添加候选。
   const accountsQuery = useAccountAllAccounts({ enabled: open && !quickCreateMode })
+  const accountsRetry = useQueryRetry(accountsQuery)
   const accounts = accountsQuery.data?.rows ?? EMPTY_ACCOUNTS
   const accountsStatus = siteAccountsQueryStatus({
     data: accountsQuery.data,
@@ -703,7 +705,8 @@ export function SiteFormDialog({
                   onAdd={addAccount}
                   onRemove={removeAccount}
                   onNewAccount={openNewAccountDialog}
-                  onRetry={() => void accountsQuery.refetch()}
+                  onRetry={accountsRetry.retry}
+                  retrying={accountsRetry.retrying}
                   newAccountButtonRef={newAccountButtonRef}
                 />
               )}

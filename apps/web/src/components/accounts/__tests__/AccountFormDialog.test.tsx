@@ -36,9 +36,11 @@ const mocks = vi.hoisted(() => ({
   dialogProps: undefined as Record<string, unknown> | undefined,
   contentProps: undefined as Record<string, unknown> | undefined,
   siteDialogProps: undefined as Record<string, unknown> | undefined,
-  errorRowProps: undefined as Record<string, unknown> | undefined,
+  errorStateProps: undefined as Record<string, unknown> | undefined,
   tags: { tags: [{ name: 'work', count: 2 }] } as
     { tags: { name: string; count: number }[] } | undefined,
+  tagsError: false,
+  tagsRefetch: vi.fn().mockResolvedValue(undefined),
   sites: undefined as
     { sites: { id: number; name: string; is_active: boolean }[]; total: number } | undefined,
   sitesError: false,
@@ -81,7 +83,7 @@ vi.mock('@tanstack/react-query', () => ({
     if (options.queryKey?.includes('sites')) {
       return { data: mocks.sites, isError: mocks.sitesError, refetch: mocks.sitesRefetch }
     }
-    return { data: mocks.tags, isError: false, refetch: vi.fn() }
+    return { data: mocks.tags, isError: mocks.tagsError, refetch: mocks.tagsRefetch }
   },
 }))
 vi.mock('sonner', () => ({
@@ -122,10 +124,14 @@ vi.mock('@/components/sites/SiteFormDialog', () => ({
   },
 }))
 
-vi.mock('@/components/shared/ListQueryErrorRow', () => ({
-  ListQueryErrorRow: (props: { message?: string } & Record<string, unknown>) => {
-    mocks.errorRowProps = props
-    return <div data-stub="list-query-error-row">{props.message}</div>
+vi.mock('@/components/shared/QueryErrorState', () => ({
+  QueryErrorState: (props: { variant?: string; title?: string } & Record<string, unknown>) => {
+    mocks.errorStateProps = props
+    return (
+      <div role="alert" data-stub="query-error-state" data-variant={props.variant}>
+        {props.title}
+      </div>
+    )
   },
 }))
 
@@ -165,6 +171,8 @@ beforeEach(() => {
   mocks.toastSuccess.mockClear()
   mocks.toastError.mockClear()
   mocks.sitesRefetch.mockClear()
+  mocks.tagsError = false
+  mocks.tagsRefetch.mockClear()
   mocks.isPending = false
   mocks.networkMode = undefined
   mocks.mutationFn = undefined
@@ -173,7 +181,7 @@ beforeEach(() => {
   mocks.dialogProps = undefined
   mocks.contentProps = undefined
   mocks.siteDialogProps = undefined
-  mocks.errorRowProps = undefined
+  mocks.errorStateProps = undefined
   mocks.queryOptionsList = []
   mocks.sites = undefined
   mocks.sitesError = false
@@ -253,15 +261,37 @@ describe('AccountFormDialog', () => {
     expect(markup).not.toContain('移除站点')
   })
 
-  it('shows a retry row when the site table fails to load', () => {
+  it('shows a compact retry bar when the site table fails to load', () => {
     mocks.sitesError = true
     const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
 
     expect(markup).toContain('站点列表加载失败。')
-    expect(mocks.errorRowProps?.onRetry).toBeDefined()
-    // 重试入口重新请求整表站点。
-    ;(mocks.errorRowProps?.onRetry as () => void)()
+    expect(mocks.errorStateProps).toMatchObject({
+      variant: 'compact',
+      title: '站点列表加载失败。',
+      onRetry: expect.any(Function),
+      retrying: false,
+    })
+    // 重试入口重新请求整表站点，并用 cancelRefetch: false 复用查询自身防重。
+    ;(mocks.errorStateProps?.onRetry as () => void)()
     expect(mocks.sitesRefetch).toHaveBeenCalledTimes(1)
+    expect(mocks.sitesRefetch).toHaveBeenCalledWith({ cancelRefetch: false })
+  })
+
+  it('shows the tag candidate error and retries through the tag query', () => {
+    mocks.tagsError = true
+    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+
+    expect(markup).toContain('已有标签加载失败。')
+    expect(mocks.errorStateProps).toMatchObject({
+      variant: 'compact',
+      title: '已有标签加载失败。',
+      onRetry: expect.any(Function),
+      retrying: false,
+    })
+    ;(mocks.errorStateProps?.onRetry as () => void)()
+    expect(mocks.tagsRefetch).toHaveBeenCalledTimes(1)
+    expect(mocks.tagsRefetch).toHaveBeenCalledWith({ cancelRefetch: false })
   })
 
   it('shows a fixed site locked with its fallback name while the site table is loading', () => {

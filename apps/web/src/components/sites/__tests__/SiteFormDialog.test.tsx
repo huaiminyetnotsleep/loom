@@ -42,7 +42,9 @@ const mocks = vi.hoisted(() => ({
   accountsFetching: false,
   accountsStale: false,
   accountsRefetch: vi.fn().mockResolvedValue(undefined),
-  errorRowProps: undefined as Record<string, unknown> | undefined,
+  errorStateProps: undefined as Record<string, unknown> | undefined,
+  retryOverride: undefined as
+    { retrying: boolean; showError: boolean; retry: () => void } | undefined,
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   dialogProps: undefined as Record<string, unknown> | undefined,
@@ -137,16 +139,25 @@ vi.mock('@/components/accounts/AccountFormDialogCore', () => ({
   },
 }))
 
-vi.mock('@/components/shared/ListQueryErrorRow', () => ({
-  ListQueryErrorRow: (props: { message?: string } & Record<string, unknown>) => {
-    mocks.errorRowProps = props
+vi.mock('@/components/shared/QueryErrorState', () => ({
+  QueryErrorState: (props: { variant?: string; title?: string } & Record<string, unknown>) => {
+    mocks.errorStateProps = props
     return (
-      <span role="alert" data-stub="list-query-error-row">
-        {props.message}
+      <span role="alert" data-stub="query-error-state" data-variant={props.variant}>
+        {props.title}
       </span>
     )
   },
 }))
+
+vi.mock('@/components/shared/use-query-retry', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/shared/use-query-retry')>()
+  return {
+    ...actual,
+    useQueryRetry: (...args: Parameters<typeof actual.useQueryRetry>) =>
+      mocks.retryOverride ?? actual.useQueryRetry(...args),
+  }
+})
 
 // Radix 的 Portal 在静态渲染下不渲染内容；用透传替身验证文案与结构，并记录根级与内容的 props。
 vi.mock('@/components/ui/dialog', () => {
@@ -281,7 +292,8 @@ beforeEach(() => {
   mocks.accountsError = false
   mocks.accountsFetching = false
   mocks.accountsStale = false
-  mocks.errorRowProps = undefined
+  mocks.errorStateProps = undefined
+  mocks.retryOverride = undefined
   mocks.dialogProps = undefined
   mocks.contentProps = undefined
   mocks.accountDialogProps = undefined
@@ -370,9 +382,33 @@ describe('SiteFormDialog', () => {
 
     expect(markup).toContain('账号列表加载失败。')
     expect(markup).toContain('id="site-form-accounts-error"')
-    expect(mocks.errorRowProps?.onRetry).toBeDefined()
-    ;(mocks.errorRowProps?.onRetry as () => void)()
+    expect(mocks.errorStateProps).toMatchObject({
+      variant: 'compact',
+      title: '账号列表加载失败。',
+      onRetry: expect.any(Function),
+      retrying: false,
+    })
+    ;(mocks.errorStateProps?.onRetry as () => void)()
     expect(mocks.accountsRefetch).toHaveBeenCalledTimes(1)
+    expect(mocks.accountsRefetch).toHaveBeenCalledWith({ cancelRefetch: false })
+  })
+
+  it('passes the manual retrying state and retry callback through to the account picker', () => {
+    mocks.accountsError = true
+    mocks.accountsSuccess = false
+    const retry = vi.fn()
+    mocks.retryOverride = { showError: true, retrying: true, retry }
+    const markup = renderDialog()
+
+    expect(markup).toContain('账号列表加载失败。')
+    expect(mocks.errorStateProps).toMatchObject({
+      variant: 'compact',
+      title: '账号列表加载失败。',
+      retrying: true,
+    })
+    ;(mocks.errorStateProps?.onRetry as () => void)()
+    expect(retry).toHaveBeenCalledTimes(1)
+    expect(mocks.accountsRefetch).not.toHaveBeenCalled()
   })
 
   it('locks account actions while editing and stale cached accounts are refetching', () => {

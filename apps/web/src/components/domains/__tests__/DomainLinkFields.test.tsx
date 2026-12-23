@@ -28,7 +28,12 @@ const mocks = vi.hoisted(() => ({
   selects: [] as Record<string, unknown>[],
   // 按渲染顺序捕获的 + 按钮替身 props：注册商站点、注册商账号、DNS 站点、DNS 账号。
   buttons: [] as Record<string, unknown>[],
-  errorRows: [] as { message?: string; onRetry?: () => void }[],
+  errorRows: [] as {
+    variant?: string
+    title?: string
+    onRetry?: () => void
+    retrying?: boolean
+  }[],
 }))
 
 // 可筛选下拉的选项与交互都在打开后的浮层里，静态标记看不到；替身按渲染顺序
@@ -72,12 +77,12 @@ vi.mock('@/components/ui/tooltip', () => {
   }
 })
 
-vi.mock('@/components/shared/ListQueryErrorRow', () => ({
-  ListQueryErrorRow: (props: { message?: string; onRetry?: () => void }) => {
+vi.mock('@/components/shared/QueryErrorState', () => ({
+  QueryErrorState: (props: { variant?: string; title?: string; onRetry?: () => void }) => {
     mocks.errorRows.push(props)
     return (
-      <div data-stub="list-query-error-row">
-        {props.message}
+      <div data-stub="query-error-state" data-variant={props.variant}>
+        <span role="alert">{props.title}</span>
         <button type="button" onClick={props.onRetry}>
           重试
         </button>
@@ -361,19 +366,62 @@ describe('DomainLinkFields rendering', () => {
     expect(markup).toContain('id="domain-form-registrar-account-error"')
   })
 
-  it('offers retry rows when the candidate queries fail', () => {
+  it('merges site and account candidate failures into one compact retry bar', () => {
     mocks.sitesError = true
     mocks.accountsError = true
     const markup = renderFields()
 
-    expect(markup).toContain('站点候选加载失败。')
-    expect(markup).toContain('账号候选加载失败。')
+    expect(mocks.errorRows).toEqual([
+      {
+        variant: 'compact',
+        title: '站点与账号候选加载失败。',
+        onRetry: expect.any(Function),
+        retrying: false,
+      },
+    ])
+    expect(markup).toContain('站点与账号候选加载失败。')
     expect(markup).toContain('重试')
+    expect(markup.match(/data-stub="query-error-state"/g)).toHaveLength(1)
   })
 
-  it('does not render the error rows when candidates load fine', () => {
+  it('keeps the failed candidate bar visible and retrying during a no-cache retry', () => {
+    // 无缓存初次失败重试时 isError 会立刻变 false，但站点候选仍在手动重试中。
+    mocks.sitesError = false
+    mocks.accountsError = false
+    const markup = renderFields({ sitesRetrying: true })
+
+    expect(mocks.errorRows).toEqual([
+      {
+        variant: 'compact',
+        title: '站点候选加载失败。',
+        onRetry: expect.any(Function),
+        retrying: true,
+      },
+    ])
+    expect(markup).toContain('站点候选加载失败。')
+    expect(markup).toContain('data-stub="query-error-state"')
+  })
+
+  it('keeps the merged bar retrying while any failed candidate retry is still in flight', () => {
+    mocks.sitesError = false
+    mocks.accountsError = true
+    renderFields({ sitesError: false, accountsError: true, accountsRetrying: true })
+
+    expect(mocks.errorRows).toEqual([
+      {
+        variant: 'compact',
+        title: '账号候选加载失败。',
+        onRetry: expect.any(Function),
+        retrying: true,
+      },
+    ])
+  })
+
+  it('does not render the error bar when candidates load fine', () => {
     const markup = renderFields()
+    expect(mocks.errorRows).toHaveLength(0)
     expect(markup).not.toContain('候选加载失败')
+    expect(markup).not.toContain('data-stub="query-error-state"')
   })
 
   it('shows the selected site and account from the domain summaries while candidates load', () => {
@@ -885,18 +933,42 @@ describe('DomainLinkFields quick-create buttons', () => {
     ])
   })
 
-  it('routes the two candidate retry rows to their own refetch callbacks', () => {
+  it('retries only the failed candidate queries from the merged bar', () => {
     mocks.sitesError = true
     mocks.accountsError = true
     renderFields()
 
-    expect(mocks.errorRows.map((row) => row.message)).toEqual([
-      '站点候选加载失败。',
-      '账号候选加载失败。',
-    ])
+    expect(mocks.errorRows).toHaveLength(1)
     mocks.errorRows[0]?.onRetry?.()
-    mocks.errorRows[1]?.onRetry?.()
     expect(mocks.sitesRefetch).toHaveBeenCalledTimes(1)
+    expect(mocks.accountsRefetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries only the site query when only site candidates fail', () => {
+    mocks.sitesError = true
+    renderFields()
+
+    expect(mocks.errorRows).toHaveLength(1)
+    expect(mocks.errorRows[0]).toMatchObject({
+      variant: 'compact',
+      title: '站点候选加载失败。',
+    })
+    mocks.errorRows[0]?.onRetry?.()
+    expect(mocks.sitesRefetch).toHaveBeenCalledTimes(1)
+    expect(mocks.accountsRefetch).not.toHaveBeenCalled()
+  })
+
+  it('retries only the account query when only account candidates fail', () => {
+    mocks.accountsError = true
+    renderFields()
+
+    expect(mocks.errorRows).toHaveLength(1)
+    expect(mocks.errorRows[0]).toMatchObject({
+      variant: 'compact',
+      title: '账号候选加载失败。',
+    })
+    mocks.errorRows[0]?.onRetry?.()
+    expect(mocks.sitesRefetch).not.toHaveBeenCalled()
     expect(mocks.accountsRefetch).toHaveBeenCalledTimes(1)
   })
 })

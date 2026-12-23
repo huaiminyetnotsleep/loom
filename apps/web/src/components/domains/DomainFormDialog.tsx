@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createDomain, domainsQueryKey, listTags, tagsQueryKey, updateDomain } from '@/api'
 import { ApiError } from '@/api/client'
 import { confirmPendingTag } from '@/components/shared/tag-input'
+import { useQueryRetry } from '@/components/shared/use-query-retry'
 import {
   addTag,
   canQuickCreateAccount,
@@ -120,6 +121,8 @@ export function DomainFormDialog({
   // 两组下拉与子弹窗共用的整表候选：只在弹窗打开时请求，快捷新建行合并进解析结果。
   const sitesQuery = useSiteAllSites({ filters: {}, enabled: open })
   const accountsQuery = useAccountAllAccounts({ enabled: open })
+  const sitesRetry = useQueryRetry(sitesQuery)
+  const accountsRetry = useQueryRetry(accountsQuery)
   const tableSites = sitesQuery.data?.sites ?? EMPTY_SITES
   const tableAccounts = accountsQuery.data?.rows ?? EMPTY_ACCOUNTS
   const sitesUpdateCount = sitesQuery.dataUpdateCount ?? 0
@@ -145,6 +148,7 @@ export function DomainFormDialog({
   const linkSummaries = resolveLinkSummaries(values, source, sites, accounts)
 
   const tagsQuery = useQuery({ queryKey: tagsQueryKey, queryFn: listTags, enabled: open })
+  const tagsRetry = useQueryRetry(tagsQuery)
 
   // 每次打开/关闭、切换域名或模板时开启新会话：让上一会话迟到的快捷新建回调失效，
   // 并清掉临时新建候选、错误提示与子弹窗状态；关闭状态下不写入表单值。
@@ -402,8 +406,10 @@ export function DomainFormDialog({
                 accountsReady={accountsReady}
                 sitesError={sitesQuery.isError}
                 accountsError={accountsQuery.isError}
-                onRetrySites={() => void sitesQuery.refetch()}
-                onRetryAccounts={() => void accountsQuery.refetch()}
+                sitesRetrying={sitesRetry.retrying}
+                accountsRetrying={accountsRetry.retrying}
+                onRetrySites={sitesRetry.retry}
+                onRetryAccounts={accountsRetry.retry}
                 saving={saving}
                 onNewSite={openNewSiteDialog}
                 onNewAccount={openNewAccountDialog}
@@ -417,7 +423,8 @@ export function DomainFormDialog({
                 inputRef={tagInputRef}
                 suggestions={tagsQuery.data?.tags}
                 queryError={tagsQuery.isError}
-                onRetry={() => void tagsQuery.refetch()}
+                retrying={tagsRetry.retrying}
+                onRetry={tagsRetry.retry}
                 onChange={(tags, tagInput) => setValues((prev) => ({ ...prev, tags, tagInput }))}
                 onTagsChange={(tags) => setValues((prev) => ({ ...prev, tags }))}
                 onTagInputChange={(tagInput) => setValues((prev) => ({ ...prev, tagInput }))}

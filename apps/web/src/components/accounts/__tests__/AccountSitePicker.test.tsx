@@ -9,7 +9,9 @@ import type { AccountCreatedSite, AccountFixedSite } from '../AccountSitePicker'
 const mocks = vi.hoisted(() => ({
   useSiteAllSites: vi.fn(),
   filterProps: undefined as Record<string, unknown> | undefined,
-  errorRowProps: undefined as Record<string, unknown> | undefined,
+  errorStateProps: undefined as Record<string, unknown> | undefined,
+  retryOverride: undefined as
+    { retrying: boolean; showError: boolean; retry: () => void } | undefined,
   buttons: [] as Record<string, unknown>[],
 }))
 
@@ -26,12 +28,25 @@ vi.mock('@/components/shared/FilterableSelect', () => ({
   },
 }))
 
-vi.mock('@/components/shared/ListQueryErrorRow', () => ({
-  ListQueryErrorRow: (props: { message?: string } & Record<string, unknown>) => {
-    mocks.errorRowProps = props
-    return <div data-stub="list-query-error-row">{props.message}</div>
+vi.mock('@/components/shared/QueryErrorState', () => ({
+  QueryErrorState: (props: { variant?: string; title?: string } & Record<string, unknown>) => {
+    mocks.errorStateProps = props
+    return (
+      <div role="alert" data-stub="query-error-state" data-variant={props.variant}>
+        {props.title}
+      </div>
+    )
   },
 }))
+
+vi.mock('@/components/shared/use-query-retry', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/shared/use-query-retry')>()
+  return {
+    ...actual,
+    useQueryRetry: (...args: Parameters<typeof actual.useQueryRetry>) =>
+      mocks.retryOverride ?? actual.useQueryRetry(...args),
+  }
+})
 
 // 记录按钮 props，便于在静态渲染里驱动「新建站点」的点击拦截。
 vi.mock('@/components/ui/button', () => ({
@@ -152,7 +167,8 @@ function newSiteButton() {
 beforeEach(() => {
   mocks.useSiteAllSites.mockReset()
   mocks.filterProps = undefined
-  mocks.errorRowProps = undefined
+  mocks.errorStateProps = undefined
+  mocks.retryOverride = undefined
   mocks.buttons = []
 })
 
@@ -281,18 +297,57 @@ describe('AccountSitePicker chips', () => {
 })
 
 describe('AccountSitePicker failure', () => {
-  it('shows the error row and retries the site table query', () => {
+  it('shows a compact error bar and retries the site table query', () => {
     const refetch = vi.fn().mockResolvedValue(undefined)
     mockQuery({ isError: true, refetch })
     const { markup } = renderPicker()
 
     expect(markup).toContain('站点列表加载失败。')
-    expect(mocks.errorRowProps?.onRetry).toBeDefined()
-    expect(mocks.errorRowProps?.className).toBeUndefined()
+    expect(mocks.errorStateProps).toMatchObject({
+      variant: 'compact',
+      title: '站点列表加载失败。',
+      onRetry: expect.any(Function),
+      retrying: false,
+    })
+    expect(mocks.errorStateProps?.className).toBeUndefined()
 
-    // 重试入口透传 refetch：点击即重新拉取整表站点。
-    ;(mocks.errorRowProps?.onRetry as () => void)()
+    // 重试入口透传 refetch：点击即重新拉取整表站点，并复用查询自身防重。
+    ;(mocks.errorStateProps?.onRetry as () => void)()
     expect(refetch).toHaveBeenCalledTimes(1)
+    expect(refetch).toHaveBeenCalledWith({ cancelRefetch: false })
+  })
+
+  it('does not render an error bar when the site table loads normally', () => {
+    mockQuery({ data: { sites, total: 3 }, isSuccess: true })
+    const { markup } = renderPicker()
+
+    expect(mocks.errorStateProps).toBeUndefined()
+    expect(markup).not.toContain('站点列表加载失败。')
+  })
+
+  it('does not render an error bar while the site table is loading for the first time', () => {
+    mockQuery({ isPending: true, isSuccess: false, isError: false, isFetching: true })
+    const { markup } = renderPicker()
+
+    expect(mocks.errorStateProps).toBeUndefined()
+    expect(markup).not.toContain('站点列表加载失败。')
+  })
+
+  it('keeps the error bar visible with retrying while a no-cache failure is retried', () => {
+    mockQuery({ isPending: true, isSuccess: false, isError: false, isFetching: true })
+    const retry = vi.fn()
+    mocks.retryOverride = { retrying: true, showError: true, retry }
+    const { markup } = renderPicker()
+
+    expect(markup).toContain('站点列表加载失败。')
+    expect(mocks.errorStateProps).toMatchObject({
+      variant: 'compact',
+      title: '站点列表加载失败。',
+      retrying: true,
+      onRetry: retry,
+    })
+    ;(mocks.errorStateProps?.onRetry as () => void)()
+    expect(retry).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -621,7 +676,7 @@ describe('AccountSitePicker quick-created sites', () => {
     ])
     expect(mocks.filterProps?.disabled).toBeFalsy()
     expect(markup).toContain('站点列表加载失败。')
-    ;(mocks.errorRowProps?.onRetry as () => void)()
+    ;(mocks.errorStateProps?.onRetry as () => void)()
     expect(refetch).toHaveBeenCalledTimes(1)
   })
 

@@ -9,6 +9,8 @@ interface DomainTagInputProps {
   inputRef: Ref<HTMLInputElement>
   suggestions: { name: string }[] | undefined
   queryError: boolean
+  /** 手动重试进行中：无缓存初次失败重试期间错误条保持展示并拦截重复点击。 */
+  retrying?: boolean
   onRetry: () => void
   onChange: (tags: string[], tagInput: string) => void
   onTagsChange: (tags: string[]) => void

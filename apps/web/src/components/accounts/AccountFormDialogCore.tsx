@@ -28,6 +28,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { confirmPendingTag } from '@/components/shared/tag-input'
+import { useQueryRetry } from '@/components/shared/use-query-retry'
 import { DomainImpactDialog } from '@/components/domains/DomainImpactDialog'
 import {
   DOMAIN_IMPACT_CHECK_FAILED_MESSAGE,
@@ -160,6 +161,7 @@ export function AccountFormDialogCore({
     queryFn: listAccountTags,
     enabled: open,
   })
+  const tagsRetry = useQueryRetry(tagsQuery)
 
   // 提交进行中的重复触发用 ref 同步拦截：state 更新前的第二次触发拦不住。
   const submittingRef = useRef(false)
@@ -541,7 +543,8 @@ export function AccountFormDialogCore({
                 inputRef={tagInputRef}
                 suggestions={tagsQuery.data?.tags}
                 queryError={tagsQuery.isError}
-                onRetry={() => void tagsQuery.refetch()}
+                retrying={tagsRetry.retrying}
+                onRetry={tagsRetry.retry}
                 onChange={(tags, tagInput) => editDraft((prev) => ({ ...prev, tags, tagInput }))}
                 onTagsChange={(tags) => editDraft((prev) => ({ ...prev, tags }))}
                 onTagInputChange={(tagInput) => editDraft((prev) => ({ ...prev, tagInput }))}

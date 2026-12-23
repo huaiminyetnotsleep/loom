@@ -4,7 +4,7 @@ import { SITE_ACCOUNTS_MAX_ITEMS } from '@loom/contracts/sites'
 import type { AccountRow } from '@/api'
 import { cn } from '@/lib/utils'
 import { FilterableSelect } from '@/components/shared/FilterableSelect'
-import { ListQueryErrorRow } from '@/components/shared/ListQueryErrorRow'
+import { QueryErrorState } from '@/components/shared/QueryErrorState'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { addableSiteAccounts, siteAccountChips } from './site-form-accounts'
@@ -20,6 +20,8 @@ export interface SiteAccountPickerProps {
   status: SiteAccountPickerStatus
   /** 保存中：拦截增删与新建，不用原生 disabled 以免焦点丢失。 */
   busy?: boolean
+  /** 账号整表手动重试进行中：无缓存初次失败重试期间错误条保持展示并拦截重复点击。 */
+  retrying?: boolean
   /** 名单尚不可编辑（编辑时整表加载中、刷新失败或初始基准未建立）：同样拦截增删与新建。 */
   locked?: boolean
   onAdd: (accountId: number) => void
@@ -40,6 +42,7 @@ export function SiteAccountPicker({
   accounts,
   status,
   busy = false,
+  retrying = false,
   locked = false,
   onAdd,
   onRemove,
@@ -55,6 +58,9 @@ export function SiteAccountPicker({
   const noAccounts = status === 'ready' && accounts.length === 0
   const allActiveSelected = accounts.some((account) => account.is_active) && addable.length === 0
   const queryFailed = status === 'error'
+  // 手动重试期间可能因无缓存而回到 loading（isError 短暂变 false），仍保持错误条；
+  // 一旦整表就绪则让位给正常内容，不把成功后的瞬间误标成失败。
+  const showQueryError = queryFailed || (retrying && status !== 'ready')
 
   const placeholder =
     status === 'loading'
@@ -66,7 +72,7 @@ export function SiteAccountPicker({
           : '添加账号'
 
   const describedBy =
-    [queryFailed ? 'site-form-accounts-error' : null, atMax ? 'site-form-accounts-max' : null]
+    [showQueryError ? 'site-form-accounts-error' : null, atMax ? 'site-form-accounts-max' : null]
       .filter((id): id is string => id !== null)
       .join(' ') || undefined
 
@@ -118,7 +124,7 @@ export function SiteAccountPicker({
         <FilterableSelect
           id="site-form-accounts"
           ariaLabel="添加账号"
-          ariaInvalid={queryFailed || undefined}
+          ariaInvalid={showQueryError || undefined}
           ariaDescribedBy={describedBy}
           className="h-8 min-w-24 flex-1 border-0 px-1 shadow-none focus-visible:ring-0 sm:h-7"
           options={addable.map((account) => ({
@@ -141,9 +147,14 @@ export function SiteAccountPicker({
           最多 {SITE_ACCOUNTS_MAX_ITEMS} 个账号
         </p>
       )}
-      {queryFailed && (
+      {showQueryError && (
         <div id="site-form-accounts-error">
-          <ListQueryErrorRow message="账号列表加载失败。" onRetry={onRetry} />
+          <QueryErrorState
+            variant="compact"
+            title="账号列表加载失败。"
+            onRetry={onRetry}
+            retrying={retrying}
+          />
         </div>
       )}
     </div>

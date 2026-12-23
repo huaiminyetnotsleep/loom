@@ -2,7 +2,7 @@ import type { Ref } from 'react'
 import { Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { accountRowLabel } from '@/components/accounts/account-label'
-import { ListQueryErrorRow } from '@/components/shared/ListQueryErrorRow'
+import { QueryErrorState } from '@/components/shared/QueryErrorState'
 import { FilterableSelect } from '@/components/shared/FilterableSelect'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -157,6 +157,14 @@ export function withSelectedAccountPadded(
   return [...options, { id: current.id, label }]
 }
 
+/** 同一区域的站点与账号候选失败文案：同时失败合并成一条，都未失败返回 null。 */
+function candidateFailureTitle(sitesError: boolean, accountsError: boolean): string | null {
+  if (sitesError && accountsError) return '站点与账号候选加载失败。'
+  if (sitesError) return '站点候选加载失败。'
+  if (accountsError) return '账号候选加载失败。'
+  return null
+}
+
 /** 下拉选项：固定「无」在前，候选编号转字符串作为取值。 */
 function toSelectOptions(options: readonly LinkOption[]) {
   return [
@@ -236,6 +244,10 @@ export interface DomainLinkFieldsProps {
   sitesError: boolean
   /** 账号候选查询是否失败。 */
   accountsError: boolean
+  /** 站点候选手动重试进行中；无缓存初次失败重试期间 sitesError 会短暂变 false。 */
+  sitesRetrying?: boolean
+  /** 账号候选手动重试进行中；无缓存初次失败重试期间 accountsError 会短暂变 false。 */
+  accountsRetrying?: boolean
   onRetrySites: () => void
   onRetryAccounts: () => void
   /** 域名保存中：拦截新建入口；+ 按钮用 aria-disabled 而不是原生 disabled，避免丢焦点。 */
@@ -270,6 +282,8 @@ export function DomainLinkFields({
   accountsReady,
   sitesError,
   accountsError,
+  sitesRetrying = false,
+  accountsRetrying = false,
   onRetrySites,
   onRetryAccounts,
   saving = false,
@@ -288,12 +302,30 @@ export function DomainLinkFields({
     if (!keepAccountAfterSiteChange(account, nextSiteId)) onAccountChange(group, null)
   }
 
+  // 无缓存初次失败重试期间 isError 会立刻变 false：手动重试中的失败项仍按失败展示，
+  // 直到查询成功、失败或本轮重试结束。
+  const sitesFailed = sitesError || sitesRetrying
+  const accountsFailed = accountsError || accountsRetrying
+  const candidateErrorTitle = candidateFailureTitle(sitesFailed, accountsFailed)
+  const retryingCandidates = sitesRetrying || accountsRetrying
+
+  // 同区域多项候选同时失败时只展示一条，点击只重试其中确实失败的查询；重复触发由
+  // 各查询的重试状态同步拦截，进行中的那个不会因另一个先结束而被取消或重发。
+  const retryFailedCandidates = () => {
+    if (sitesError) onRetrySites()
+    if (accountsError) onRetryAccounts()
+  }
+
   return (
     <TooltipProvider delayDuration={150}>
       <div className="space-y-4">
-        {sitesError && <ListQueryErrorRow message="站点候选加载失败。" onRetry={onRetrySites} />}
-        {accountsError && (
-          <ListQueryErrorRow message="账号候选加载失败。" onRetry={onRetryAccounts} />
+        {candidateErrorTitle && (
+          <QueryErrorState
+            variant="compact"
+            title={candidateErrorTitle}
+            onRetry={retryFailedCandidates}
+            retrying={retryingCandidates}
+          />
         )}
         {GROUPS.map((group) => {
           const siteId = getLinkSiteId(values, group.key)

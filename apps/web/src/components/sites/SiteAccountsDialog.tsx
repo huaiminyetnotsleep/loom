@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { accountListQueryKey, listAccounts, type AccountRow, type SiteRow } from '@/api'
 import { accountDisplayLabel } from '@/components/accounts/account-label'
-import { ListQueryErrorRow } from '@/components/shared/ListQueryErrorRow'
+import { QueryErrorState } from '@/components/shared/QueryErrorState'
+import { useQueryRetry } from '@/components/shared/use-query-retry'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -87,6 +88,7 @@ export function SiteAccountsDialog({
     enabled: open && siteId !== undefined,
   })
 
+  const queryRetry = useQueryRetry(query, siteId)
   const accounts = query.data?.accounts
   const total = query.data?.total
   const truncated = accounts !== undefined && total !== undefined && total > accounts.length
@@ -98,19 +100,20 @@ export function SiteAccountsDialog({
           <DialogTitle className="break-all">{`${display?.name ?? ''} 的账号`}</DialogTitle>
           <DialogDescription className="sr-only">查看该站点下的账号清单</DialogDescription>
         </DialogHeader>
-        {query.isPending ? (
+        {queryRetry.showError ? (
+          <QueryErrorState
+            variant="compact"
+            title="账号加载失败。"
+            onRetry={queryRetry.retry}
+            retrying={queryRetry.retrying}
+          />
+        ) : query.isPending ? (
           <div role="status" aria-busy="true" className="space-y-2.5">
             <p className="sr-only">加载中…</p>
             {Array.from({ length: ACCOUNTS_DIALOG_SKELETON_ROWS }, (_, row) => (
               <Skeleton key={row} className="h-8 w-full" />
             ))}
           </div>
-        ) : query.isError ? (
-          <ListQueryErrorRow
-            message="账号加载失败。"
-            onRetry={() => void query.refetch()}
-            className="text-sm"
-          />
         ) : !accounts || accounts.length === 0 ? (
           <p className="text-sm text-muted-foreground">这个站点下还没有账号</p>
         ) : (

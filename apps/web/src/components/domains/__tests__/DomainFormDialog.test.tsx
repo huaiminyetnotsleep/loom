@@ -33,6 +33,13 @@ const mocks = vi.hoisted(() => ({
   dialogProps: undefined as Record<string, unknown> | undefined,
   contentProps: undefined as Record<string, unknown> | undefined,
   linkFieldsProps: undefined as Record<string, unknown> | undefined,
+  retryOverride: undefined as
+    | ((query: { refetch: unknown }) => {
+        retrying: boolean
+        showError: boolean
+        retry: () => void
+      })
+    | undefined,
   siteDialogProps: undefined as Record<string, unknown> | undefined,
   accountDialogProps: undefined as Record<string, unknown> | undefined,
   // 静态渲染没有客户端状态：按钩子调用顺序保存 useState 的值，让同一测试里的多次
@@ -104,6 +111,14 @@ vi.mock('@tanstack/react-query', () => ({
     return { data: mocks.tags, isError: false, refetch: vi.fn(), dataUpdateCount: 0 }
   },
 }))
+vi.mock('@/components/shared/use-query-retry', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/shared/use-query-retry')>()
+  return {
+    ...actual,
+    useQueryRetry: (query: Parameters<typeof actual.useQueryRetry>[0], scope?: unknown) =>
+      mocks.retryOverride ? mocks.retryOverride(query) : actual.useQueryRetry(query, scope),
+  }
+})
 vi.mock('sonner', () => ({
   toast: { success: mocks.toastSuccess, error: vi.fn() },
 }))
@@ -210,6 +225,7 @@ beforeEach(() => {
   mocks.dialogProps = undefined
   mocks.contentProps = undefined
   mocks.linkFieldsProps = undefined
+  mocks.retryOverride = undefined
   mocks.siteDialogProps = undefined
   mocks.accountDialogProps = undefined
   mocks.isPending = false
@@ -399,6 +415,8 @@ describe('DomainFormDialog quick-create subdialogs', () => {
       saving: boolean
       sitesError: boolean
       accountsError: boolean
+      sitesRetrying?: boolean
+      accountsRetrying?: boolean
       onRetrySites: () => void
       onRetryAccounts: () => void
       onNewSite: (group: 'registrar' | 'dns') => void
@@ -538,10 +556,53 @@ describe('DomainFormDialog quick-create subdialogs', () => {
 
     expect(linkFieldsProps().sitesError).toBe(true)
     expect(linkFieldsProps().accountsError).toBe(true)
+    expect(linkFieldsProps().sitesRetrying).toBe(false)
+    expect(linkFieldsProps().accountsRetrying).toBe(false)
     linkFieldsProps().onRetrySites()
     linkFieldsProps().onRetryAccounts()
     expect(mocks.sitesRefetch).toHaveBeenCalledTimes(1)
     expect(mocks.accountsRefetch).toHaveBeenCalledTimes(1)
+    expect(mocks.sitesRefetch).toHaveBeenCalledWith({ cancelRefetch: false })
+    expect(mocks.accountsRefetch).toHaveBeenCalledWith({ cancelRefetch: false })
+  })
+
+  it('forwards separate candidate retrying flags and the tag retrying state from the query hooks', () => {
+    mocks.sitesError = true
+    mocks.accountsError = true
+    const retrySites = vi.fn()
+    const retryAccounts = vi.fn()
+    const retryTags = vi.fn()
+    mocks.retryOverride = (query) => {
+      if (query.refetch === mocks.sitesRefetch) {
+        return { retrying: true, showError: true, retry: retrySites }
+      }
+      if (query.refetch === mocks.accountsRefetch) {
+        return { retrying: false, showError: true, retry: retryAccounts }
+      }
+      return { retrying: false, showError: false, retry: retryTags }
+    }
+    const markup = renderDialog()
+
+    expect(linkFieldsProps()).toMatchObject({ sitesRetrying: true, accountsRetrying: false })
+    expect(markup).not.toContain('已有标签加载失败。')
+    linkFieldsProps().onRetrySites()
+    expect(retrySites).toHaveBeenCalledTimes(1)
+    linkFieldsProps().onRetryAccounts()
+    expect(retryAccounts).toHaveBeenCalledTimes(1)
+  })
+
+  it('forwards tag retrying into the tag input without marking a healthy tag query as failed', () => {
+    const retryTags = vi.fn()
+    mocks.retryOverride = (query) =>
+      query.refetch === mocks.sitesRefetch || query.refetch === mocks.accountsRefetch
+        ? { retrying: false, showError: false, retry: vi.fn() }
+        : { retrying: true, showError: true, retry: retryTags }
+    const markup = renderDialog()
+
+    expect(markup).toContain('已有标签加载失败。')
+    expect(markup).toContain('aria-busy="true"')
+    expect(linkFieldsProps()).toMatchObject({ sitesRetrying: false, accountsRetrying: false })
+    expect(markup).not.toContain('候选加载失败。')
   })
 
   it('intercepts outer close, Esc, outside clicks and focus return while a site subdialog is open', () => {
