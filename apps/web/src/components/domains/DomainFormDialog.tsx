@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createDomain, domainsQueryKey, listTags, tagsQueryKey, updateDomain } from '@/api'
 import { ApiError } from '@/api/client'
 import { confirmPendingTag } from '@/components/shared/tag-input'
+import { FormErrorMessage } from '@/components/shared/FormErrorMessage'
 import { useQueryRetry } from '@/components/shared/use-query-retry'
 import {
   addTag,
@@ -443,8 +444,8 @@ export function DomainFormDialog({
                   placeholder="可选，比如在哪注册、怎么续费"
                 />
               </div>
-              {message && <p className="text-sm text-destructive">{message}</p>}
             </div>
+            <FormErrorMessage message={message} />
             <div className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-border/70 bg-muted/40 px-5 py-3 sm:flex sm:flex-row sm:justify-end sm:gap-2">
               <Button
                 type="button"

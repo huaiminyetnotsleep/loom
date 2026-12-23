@@ -209,6 +209,19 @@ const renderDialog = (props: Partial<Parameters<typeof DomainFormDialog>[0]> = {
   return renderToStaticMarkup(<DomainFormDialog open onOpenChange={vi.fn()} {...props} />)
 }
 
+/** 从 start 处的 <div> 开始扫描，返回配对 </div> 结束后的下标。 */
+function divEnd(markup: string, start: number): number {
+  const pattern = /<\/?div\b[^>]*>/g
+  pattern.lastIndex = start
+  let depth = 0
+  for (let match = pattern.exec(markup); match; match = pattern.exec(markup)) {
+    if (match[0].startsWith('</')) depth -= 1
+    else depth += 1
+    if (depth === 0) return match.index + match[0].length
+  }
+  return -1
+}
+
 beforeEach(() => {
   mocks.hookIndex = 0
   mocks.states.clear()
@@ -395,6 +408,49 @@ describe('DomainFormDialog saving', () => {
     expect(onOpenChange).not.toHaveBeenCalled()
     expect(mocks.invalidate).not.toHaveBeenCalled()
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
+  })
+})
+
+describe('DomainFormDialog save error placement', () => {
+  const scrollMarker = '<div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">'
+  const message = '保存失败（unavailable）'
+
+  const expectPlacement = (props: Partial<Parameters<typeof DomainFormDialog>[0]>) => {
+    mocks.states.clear()
+    const initial = renderDialog(props)
+    // 正常时提示返回 null：不出现空壳角色或错误文案。
+    expect(initial).not.toContain('role="alert"')
+    expect(initial).not.toContain('保存失败')
+
+    mocks.onError?.(new ApiError(503, 'unavailable'))
+    const markup = renderDialog(props)
+
+    const scrollStart = markup.indexOf(scrollMarker)
+    expect(scrollStart).toBeGreaterThan(-1)
+    const scrollEnd = divEnd(markup, scrollStart)
+    expect(scrollEnd).toBeGreaterThan(scrollStart)
+
+    const alertStart = markup.indexOf('role="alert"')
+    expect(alertStart).toBeGreaterThan(scrollEnd)
+    const alertEnd = markup.indexOf('</div>', alertStart)
+    expect(alertEnd).toBeGreaterThan(alertStart)
+    expect(markup.indexOf('取消</button>')).toBeGreaterThan(alertEnd)
+    expect(markup.indexOf('type="submit"')).toBeGreaterThan(alertEnd)
+
+    const alertTag = markup.match(/<div[^>]*role="alert"[^>]*>/)?.[0] ?? ''
+    expect(alertTag).toContain('max-h-[min(6rem,calc(100dvh_-_10rem))]')
+    expect(alertTag).toContain('overflow-y-auto')
+    const alertSnippet = markup.slice(alertStart, alertEnd)
+    expect(alertSnippet).toContain('wrap-anywhere')
+    expect(alertSnippet).toContain('whitespace-pre-wrap')
+    // 提示只出现一次，主滚动区内不再重复渲染。
+    expect(markup.match(/role="alert"/g)).toHaveLength(1)
+    expect(markup.match(new RegExp(message, 'g'))).toHaveLength(1)
+  }
+
+  it('places the save error outside the scroll area above the actions for create and edit', () => {
+    expectPlacement({})
+    expectPlacement({ domain })
   })
 })
 

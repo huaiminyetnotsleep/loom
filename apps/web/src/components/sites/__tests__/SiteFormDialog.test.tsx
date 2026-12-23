@@ -59,7 +59,37 @@ const mocks = vi.hoisted(() => ({
   flowSettle: vi.fn(),
   flowReset: vi.fn(),
   flowDispose: vi.fn(),
+  // 静态渲染没有客户端状态：按钩子调用顺序保存 useState 的值，让同一测试里的多次
+  // 静态渲染看到事件回调写入的错误提示（每次渲染前把计数归零）。
+  hookIndex: 0,
+  states: new Map<number, unknown>(),
 }))
+
+// 只替换 useState；其他 React 钩子沿用真实实现（与域名表单的 SSR 测试方式一致）。
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>()
+  return {
+    ...actual,
+    useState: (initial: unknown) => {
+      const index = mocks.hookIndex++
+      if (!mocks.states.has(index)) {
+        mocks.states.set(
+          index,
+          typeof initial === 'function' ? (initial as () => unknown)() : initial,
+        )
+      }
+      const value = mocks.states.get(index)
+      const setValue = (next: unknown) => {
+        const previous = mocks.states.get(index)
+        mocks.states.set(
+          index,
+          typeof next === 'function' ? (next as (prev: unknown) => unknown)(previous) : next,
+        )
+      }
+      return [value, setValue]
+    },
+  }
+})
 
 vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({
@@ -264,8 +294,27 @@ function submitVariables(overrides: SubmitOverrides = {}) {
   }
 }
 
+/** 每次静态渲染重置钩子序号，同一测试内的多次渲染复用已写入的 useState 值。 */
+const renderMarkup = (element: ReactNode) => {
+  mocks.hookIndex = 0
+  return renderToStaticMarkup(element)
+}
+
 const renderDialog = (props: Partial<Parameters<typeof SiteFormDialog>[0]> = {}) =>
-  renderToStaticMarkup(<SiteFormDialog open onOpenChange={vi.fn()} {...props} />)
+  renderMarkup(<SiteFormDialog open onOpenChange={vi.fn()} {...props} />)
+
+/** 从 start 处的 <div> 开始扫描，返回配对 </div> 结束后的下标。 */
+function divEnd(markup: string, start: number): number {
+  const pattern = /<\/?div\b[^>]*>/g
+  pattern.lastIndex = start
+  let depth = 0
+  for (let match = pattern.exec(markup); match; match = pattern.exec(markup)) {
+    if (match[0].startsWith('</')) depth -= 1
+    else depth += 1
+    if (depth === 0) return match.index + match[0].length
+  }
+  return -1
+}
 
 beforeEach(() => {
   mocks.invalidate.mockClear()
@@ -299,6 +348,8 @@ beforeEach(() => {
   mocks.accountDialogProps = undefined
   mocks.impactOptions = undefined
   mocks.flowState = { checking: false, confirmOpen: false, busy: false }
+  mocks.hookIndex = 0
+  mocks.states.clear()
 })
 
 describe('SiteFormDialog', () => {
@@ -370,7 +421,7 @@ describe('SiteFormDialog', () => {
     expect(mocks.queryOptions?.enabled).toBe(true)
     expect(mocks.accountsHookOptions).toEqual({ enabled: true })
 
-    renderToStaticMarkup(<SiteFormDialog open={false} onOpenChange={vi.fn()} />)
+    renderMarkup(<SiteFormDialog open={false} onOpenChange={vi.fn()} />)
     expect(mocks.queryOptions?.enabled).toBe(false)
     expect(mocks.accountsHookOptions).toEqual({ enabled: false })
   })
@@ -1037,6 +1088,51 @@ describe('SiteFormDialog nested new-account dialog', () => {
     }) => void
     onCloseAutoFocus({ preventDefault })
     expect(preventDefault).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('SiteFormDialog save error placement', () => {
+  const scrollMarker = '<div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">'
+  const message = '保存失败（unavailable）'
+
+  it('places save errors outside the scroll area above the actions in create, edit and quick-create modes', () => {
+    const variants: Partial<Parameters<typeof SiteFormDialog>[0]>[] = [
+      {},
+      { site },
+      { quickCreate: true },
+    ]
+    for (const props of variants) {
+      mocks.states.clear()
+      const initial = renderDialog(props)
+      // 正常时提示返回 null：不出现空壳角色或错误文案。
+      expect(initial).not.toContain('role="alert"')
+      expect(initial).not.toContain('保存失败')
+
+      mocks.onError?.(new ApiError(503, 'unavailable'))
+      const markup = renderDialog(props)
+
+      const scrollStart = markup.indexOf(scrollMarker)
+      expect(scrollStart).toBeGreaterThan(-1)
+      const scrollEnd = divEnd(markup, scrollStart)
+      expect(scrollEnd).toBeGreaterThan(scrollStart)
+
+      const alertStart = markup.indexOf('role="alert"')
+      expect(alertStart).toBeGreaterThan(scrollEnd)
+      const alertEnd = markup.indexOf('</div>', alertStart)
+      expect(alertEnd).toBeGreaterThan(alertStart)
+      expect(markup.indexOf('取消</button>')).toBeGreaterThan(alertEnd)
+      expect(markup.indexOf('type="submit"')).toBeGreaterThan(alertEnd)
+
+      const alertTag = markup.match(/<div[^>]*role="alert"[^>]*>/)?.[0] ?? ''
+      expect(alertTag).toContain('max-h-[min(6rem,calc(100dvh_-_10rem))]')
+      expect(alertTag).toContain('overflow-y-auto')
+      const alertSnippet = markup.slice(alertStart, alertEnd)
+      expect(alertSnippet).toContain('wrap-anywhere')
+      expect(alertSnippet).toContain('whitespace-pre-wrap')
+      // 提示只出现一次，主滚动区内不再重复渲染。
+      expect(markup.match(/role="alert"/g)).toHaveLength(1)
+      expect(markup.match(new RegExp(message, 'g'))).toHaveLength(1)
+    }
   })
 })
 

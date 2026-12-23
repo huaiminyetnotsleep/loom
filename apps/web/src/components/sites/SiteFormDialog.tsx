@@ -27,6 +27,7 @@ import {
 } from '@/components/domains/domain-account-impact'
 import { useImpactSaveFlow } from '@/components/domains/impact-save-flow'
 import { useQueryRetry } from '@/components/shared/use-query-retry'
+import { FormErrorMessage } from '@/components/shared/FormErrorMessage'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -710,12 +711,8 @@ export function SiteFormDialog({
                   newAccountButtonRef={newAccountButtonRef}
                 />
               )}
-              {message && (
-                <p role="alert" className="text-sm text-destructive">
-                  {message}
-                </p>
-              )}
             </div>
+            <FormErrorMessage message={message} />
             {/* 保存中不用 disabled（会把焦点甩到 body），改用 aria-disabled 外观并在各入口拦截触发。 */}
             <div className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-border/70 bg-muted/40 px-5 py-3 sm:flex sm:flex-row sm:justify-end sm:gap-2">
               <Button

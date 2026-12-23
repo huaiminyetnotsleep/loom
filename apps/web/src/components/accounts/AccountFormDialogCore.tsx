@@ -28,6 +28,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { confirmPendingTag } from '@/components/shared/tag-input'
+import { FormErrorMessage } from '@/components/shared/FormErrorMessage'
 import { useQueryRetry } from '@/components/shared/use-query-retry'
 import { DomainImpactDialog } from '@/components/domains/DomainImpactDialog'
 import {
@@ -630,12 +631,8 @@ export function AccountFormDialogCore({
                   className={cn(busy && 'cursor-not-allowed opacity-50')}
                 />
               </div>
-              {message && (
-                <p role="alert" className="text-sm text-destructive">
-                  {message}
-                </p>
-              )}
             </div>
+            <FormErrorMessage message={message} />
             {/* 保存中不用 disabled（会把焦点甩到 body），改用 aria-disabled 外观并在各入口拦截触发。 */}
             <div className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-border/70 bg-muted/40 px-5 py-3 sm:flex sm:flex-row sm:justify-end sm:gap-2">
               <Button

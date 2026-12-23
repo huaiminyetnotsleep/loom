@@ -56,7 +56,37 @@ const mocks = vi.hoisted(() => ({
   flowSettle: vi.fn(),
   flowReset: vi.fn(),
   flowDispose: vi.fn(),
+  // 静态渲染没有客户端状态：按钩子调用顺序保存 useState 的值，让同一测试里的多次
+  // 静态渲染看到事件回调写入的错误提示（每次渲染前把计数归零）。
+  hookIndex: 0,
+  states: new Map<number, unknown>(),
 }))
+
+// 只替换 useState；其他 React 钩子沿用真实实现（与域名表单的 SSR 测试方式一致）。
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>()
+  return {
+    ...actual,
+    useState: (initial: unknown) => {
+      const index = mocks.hookIndex++
+      if (!mocks.states.has(index)) {
+        mocks.states.set(
+          index,
+          typeof initial === 'function' ? (initial as () => unknown)() : initial,
+        )
+      }
+      const value = mocks.states.get(index)
+      const setValue = (next: unknown) => {
+        const previous = mocks.states.get(index)
+        mocks.states.set(
+          index,
+          typeof next === 'function' ? (next as (prev: unknown) => unknown)(previous) : next,
+        )
+      }
+      return [value, setValue]
+    },
+  }
+})
 
 vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({
@@ -189,7 +219,28 @@ beforeEach(() => {
   mocks.flowState = { checking: false, confirmOpen: false, busy: false }
   mocks.listDomains.mockReset()
   mocks.listAccounts.mockReset()
+  mocks.hookIndex = 0
+  mocks.states.clear()
 })
+
+/** 每次静态渲染重置钩子序号，同一测试内的多次渲染复用已写入的 useState 值。 */
+const renderMarkup = (element: ReactNode) => {
+  mocks.hookIndex = 0
+  return renderToStaticMarkup(element)
+}
+
+/** 从 start 处的 <div> 开始扫描，返回配对 </div> 结束后的下标。 */
+function divEnd(markup: string, start: number): number {
+  const pattern = /<\/?div\b[^>]*>/g
+  pattern.lastIndex = start
+  let depth = 0
+  for (let match = pattern.exec(markup); match; match = pattern.exec(markup)) {
+    if (match[0].startsWith('</')) depth -= 1
+    else depth += 1
+    if (depth === 0) return match.index + match[0].length
+  }
+  return -1
+}
 
 /**
  * 静态渲染不跑打开 effect，roundRef 停在初始值 0；
@@ -200,7 +251,7 @@ const staleRound = 7
 
 describe('AccountFormDialog', () => {
   it('renders the create title, all fields with placeholders and the password-location hint', () => {
-    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    const markup = renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
 
     expect(markup).toContain('新建账号')
     expect(markup).toContain('例如 GitHub 工作号')
@@ -218,9 +269,7 @@ describe('AccountFormDialog', () => {
   })
 
   it('renders the edit title and the save button when editing', () => {
-    const markup = renderToStaticMarkup(
-      <AccountFormDialog open onOpenChange={vi.fn()} account={account} />,
-    )
+    const markup = renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
 
     expect(markup).toContain('编辑账号')
     expect(markup).toContain('保存</button>')
@@ -230,14 +279,14 @@ describe('AccountFormDialog', () => {
   it('defaults the switch to enabled when creating', () => {
     // 静态渲染不跑 useEffect，编辑回填无法从标记断言；回填逻辑由 account-form 的
     // initialFormValues 测试覆盖，实际交互留给浏览器验收。
-    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    const markup = renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
 
     expect(markup).toContain('data-state="checked"')
     expect(markup).toContain('aria-label="启用该账号"')
   })
 
   it('requests tag candidates and the site table only while the dialog is open', () => {
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
     const openOptions = mocks.queryOptionsList.slice()
 
     expect(openOptions.length).toBeGreaterThanOrEqual(2)
@@ -245,7 +294,7 @@ describe('AccountFormDialog', () => {
     // 站点候选按缓存键区分：整表站点走 sites 前缀。
     expect(openOptions.some((options) => options.queryKey?.includes('sites'))).toBe(true)
 
-    renderToStaticMarkup(<AccountFormDialog open={false} onOpenChange={vi.fn()} />)
+    renderMarkup(<AccountFormDialog open={false} onOpenChange={vi.fn()} />)
     const closedOptions = mocks.queryOptionsList.slice(openOptions.length)
 
     expect(closedOptions.length).toBeGreaterThanOrEqual(1)
@@ -253,7 +302,7 @@ describe('AccountFormDialog', () => {
   })
 
   it('renders the site picker with the site field label', () => {
-    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    const markup = renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
 
     expect(markup).toContain('所属站点')
     expect(markup).toContain('aria-label="添加站点"')
@@ -263,7 +312,7 @@ describe('AccountFormDialog', () => {
 
   it('shows a compact retry bar when the site table fails to load', () => {
     mocks.sitesError = true
-    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    const markup = renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
 
     expect(markup).toContain('站点列表加载失败。')
     expect(mocks.errorStateProps).toMatchObject({
@@ -280,7 +329,7 @@ describe('AccountFormDialog', () => {
 
   it('shows the tag candidate error and retries through the tag query', () => {
     mocks.tagsError = true
-    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    const markup = renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
 
     expect(markup).toContain('已有标签加载失败。')
     expect(mocks.errorStateProps).toMatchObject({
@@ -295,7 +344,7 @@ describe('AccountFormDialog', () => {
   })
 
   it('shows a fixed site locked with its fallback name while the site table is loading', () => {
-    const markup = renderToStaticMarkup(
+    const markup = renderMarkup(
       <AccountFormDialog open onOpenChange={vi.fn()} fixedSite={{ id: 7, name: '固定站点甲' }} />,
     )
 
@@ -305,7 +354,7 @@ describe('AccountFormDialog', () => {
   })
 
   it('ignores the fixed site option when editing an account', () => {
-    const markup = renderToStaticMarkup(
+    const markup = renderMarkup(
       <AccountFormDialog
         open
         onOpenChange={vi.fn()}
@@ -319,7 +368,7 @@ describe('AccountFormDialog', () => {
   })
 
   it('sends only the create write, reading everything from the frozen variables', async () => {
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
     expect(mocks.mutationFn).toBeDefined()
     await mocks.mutationFn?.({
       mode: 'create',
@@ -352,7 +401,7 @@ describe('AccountFormDialog', () => {
   })
 
   it('forwards the edit patch as-is, including site_ids only when changed', async () => {
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
     await mocks.mutationFn?.({
       mode: 'edit',
       accountId: 42,
@@ -373,7 +422,7 @@ describe('AccountFormDialog', () => {
   })
 
   it('always sends the mutation over the network instead of queueing it while offline', () => {
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
 
     expect(mocks.networkMode).toBe('always')
   })
@@ -394,7 +443,7 @@ describe('AccountFormDialog', () => {
       created_at: '2026-12-12T00:00:00.000Z',
       updated_at: '2026-12-12T00:00:00.000Z',
     }
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
 
     mocks.onSuccess?.(created, { mode: 'create', input: {}, round: currentRound })
 
@@ -411,7 +460,7 @@ describe('AccountFormDialog', () => {
 
   it('marks site list caches stale when a create carries site associations', async () => {
     const onOpenChange = vi.fn()
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
 
     mocks.onSuccess?.(
       { ...account, id: 9, site_ids: [3, 7] },
@@ -439,7 +488,7 @@ describe('AccountFormDialog', () => {
 
   it('leaves site list caches alone when a create has no site associations', async () => {
     const onOpenChange = vi.fn()
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
 
     mocks.onSuccess?.(
       { ...account, id: 9 },
@@ -468,7 +517,7 @@ describe('AccountFormDialog', () => {
   })
 
   it('marks site list caches stale when the edit patch changes site associations', async () => {
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
 
     // PATCH 携带 site_ids 即代表关联变了（清空的空数组也是变化）：站点账号数需要重取。
     mocks.onSuccess?.(
@@ -480,7 +529,7 @@ describe('AccountFormDialog', () => {
   })
 
   it('keeps site list caches on text-only edits that do not touch associations', async () => {
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
 
     mocks.onSuccess?.(
       { ...account },
@@ -495,7 +544,7 @@ describe('AccountFormDialog', () => {
   })
 
   it('invalidates domains when an edit changes site associations, including first assignment', () => {
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
 
     // 首次挂站点（[] → [7]）也会触发 0020 清空所有旧的域名账号关联。
     mocks.onSuccess?.(
@@ -522,7 +571,7 @@ describe('AccountFormDialog', () => {
   })
 
   it('does not invalidate domains for text-only edits or account creation', () => {
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
 
     mocks.onSuccess?.(
       { ...account },
@@ -540,7 +589,7 @@ describe('AccountFormDialog', () => {
   })
 
   it('still invalidates domains for a late edit response that changed associations', () => {
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
 
     mocks.onSuccess?.(
       { ...account, id: 9 },
@@ -553,7 +602,7 @@ describe('AccountFormDialog', () => {
 
   it('ignores a late response from an earlier round without touching the new dialog', async () => {
     const onOpenChange = vi.fn()
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
 
     // 迟到的成功只刷新缓存（写确实发生了），不关新弹窗、不弹上一轮的提示。
     mocks.onSuccess?.(
@@ -577,7 +626,7 @@ describe('AccountFormDialog', () => {
 
   it('refreshes list, tag, site and email caches on a 404 while keeping the draft dialog open', async () => {
     const onOpenChange = vi.fn()
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} account={account} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={onOpenChange} account={account} />)
 
     mocks.onError?.(new ApiError(404, 'not_found'), {
       mode: 'edit',
@@ -600,7 +649,7 @@ describe('AccountFormDialog', () => {
 
   it('skips the in-dialog failure message on 401 and leaves handling to session expiry', async () => {
     const onOpenChange = vi.fn()
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
 
     mocks.onError?.(new ApiError(401, 'unauthorized'), {
       mode: 'create',
@@ -616,7 +665,7 @@ describe('AccountFormDialog', () => {
 
   it('routes user closes through the root guard when idle', () => {
     const onOpenChange = vi.fn()
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
 
     // Dialog 根级收到的 onOpenChange 就是统一关闭入口（× / Esc / 遮罩 / 取消都汇到这里）。
     expect(typeof mocks.dialogProps?.onOpenChange).toBe('function')
@@ -626,7 +675,7 @@ describe('AccountFormDialog', () => {
 
   it('reports a successfully created account through onCreated for the current create round only', () => {
     const onCreated = vi.fn()
-    renderToStaticMarkup(
+    renderMarkup(
       <AccountFormDialog open onOpenChange={vi.fn()} createSiteId={7} onCreated={onCreated} />,
     )
 
@@ -650,7 +699,7 @@ describe('AccountFormDialog', () => {
 
   it('locks text fields with readOnly and actions with aria-disabled while checking', () => {
     mocks.flowState.checking = true
-    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    const markup = renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
     const element = (marker: string) => markup.match(new RegExp(`<[^>]*${marker}[^>]*>`))?.[0] ?? ''
 
     expect(mocks.contentProps?.closeDisabled).toBe(true)
@@ -672,14 +721,14 @@ describe('AccountFormDialog', () => {
 
   it('keeps the draft locked while the impact confirmation is open', () => {
     mocks.flowState.confirmOpen = true
-    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    const markup = renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
 
     expect(markup.match(/<[^>]*id="account-form-name"[^>]*>/)?.[0] ?? '').toContain('readOnly=""')
   })
 
   it('marks all close and save entries unavailable while submitting', () => {
     mocks.isPending = true
-    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    const markup = renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
 
     // 右上角 × 通过 closeDisabled 收到同样的视觉提示。
     expect(mocks.contentProps?.closeDisabled).toBe(true)
@@ -724,6 +773,56 @@ function makeDomain(overrides: Partial<DomainRow> = {}): DomainRow {
 
 type DomainPage = { domains: DomainRow[]; total: number; page: number; pageSize: number }
 
+describe('AccountFormDialog save error placement', () => {
+  const scrollMarker = '<div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">'
+  const message = '保存失败（unavailable）'
+
+  it('places save errors outside the scroll area above the actions in default, nested and quick-create modes', () => {
+    const variants: Parameters<typeof AccountFormDialog>[0][] = [
+      { open: true, onOpenChange: vi.fn() },
+      { open: true, onOpenChange: vi.fn(), nested: true },
+      { open: true, onOpenChange: vi.fn(), quickCreate: true },
+      { open: true, onOpenChange: vi.fn(), nested: true, quickCreate: true },
+    ]
+    for (const props of variants) {
+      mocks.states.clear()
+      const initial = renderMarkup(<AccountFormDialog {...props} />)
+      // 正常时提示返回 null：不出现空壳角色或错误文案。
+      expect(initial).not.toContain('role="alert"')
+      expect(initial).not.toContain('保存失败')
+
+      mocks.onError?.(new ApiError(503, 'unavailable'), {
+        mode: 'create',
+        input: {},
+        round: currentRound,
+      })
+      const markup = renderMarkup(<AccountFormDialog {...props} />)
+
+      const scrollStart = markup.indexOf(scrollMarker)
+      expect(scrollStart).toBeGreaterThan(-1)
+      const scrollEnd = divEnd(markup, scrollStart)
+      expect(scrollEnd).toBeGreaterThan(scrollStart)
+
+      const alertStart = markup.indexOf('role="alert"')
+      expect(alertStart).toBeGreaterThan(scrollEnd)
+      const alertEnd = markup.indexOf('</div>', alertStart)
+      expect(alertEnd).toBeGreaterThan(alertStart)
+      expect(markup.indexOf('取消</button>')).toBeGreaterThan(alertEnd)
+      expect(markup.indexOf('type="submit"')).toBeGreaterThan(alertEnd)
+
+      const alertTag = markup.match(/<div[^>]*role="alert"[^>]*>/)?.[0] ?? ''
+      expect(alertTag).toContain('max-h-[min(6rem,calc(100dvh_-_10rem))]')
+      expect(alertTag).toContain('overflow-y-auto')
+      const alertSnippet = markup.slice(alertStart, alertEnd)
+      expect(alertSnippet).toContain('wrap-anywhere')
+      expect(alertSnippet).toContain('whitespace-pre-wrap')
+      // 提示只出现一次，主滚动区内不再重复渲染。
+      expect(markup.match(/role="alert"/g)).toHaveLength(1)
+      expect(markup.match(new RegExp(message, 'g'))).toHaveLength(1)
+    }
+  })
+})
+
 describe('AccountFormDialog impact save wiring', () => {
   const editAccount = makeAccount({
     id: 5,
@@ -737,7 +836,7 @@ describe('AccountFormDialog impact save wiring', () => {
   })
 
   function setupFlow() {
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={editAccount} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={editAccount} />)
     if (!mocks.impactOptions) throw new Error('missing impact flow options')
     let savePromise: Promise<unknown> | undefined
     mocks.mutate.mockImplementation((variables: unknown) => {
@@ -933,7 +1032,7 @@ describe('AccountFormDialog quick create site', () => {
     )
 
   it('adds the new-site entry beside the site label and mounts the quick-create dialog outside the form', () => {
-    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    const markup = renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
 
     expect(markup).toContain('新建站点')
     expect(markup.indexOf('for="account-form-sites"')).toBeLessThan(markup.indexOf('新建站点'))
@@ -947,9 +1046,7 @@ describe('AccountFormDialog quick create site', () => {
   })
 
   it('keeps the new-site entry available while editing an account', () => {
-    const markup = renderToStaticMarkup(
-      <AccountFormDialog open onOpenChange={vi.fn()} account={account} />,
-    )
+    const markup = renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} account={account} />)
 
     expect(markup).toContain('编辑账号')
     expect(markup).toContain('新建站点')
@@ -957,7 +1054,7 @@ describe('AccountFormDialog quick create site', () => {
   })
 
   it('hides the new-site entry and never renders the site dialog when nested', () => {
-    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} nested />)
+    const markup = renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} nested />)
 
     expect(markup).toContain('所属站点')
     expect(markup).not.toContain('新建站点')
@@ -967,7 +1064,7 @@ describe('AccountFormDialog quick create site', () => {
 
   it('keeps the outer form open when the site dialog closes and returns focus to its button', () => {
     const onOpenChange = vi.fn()
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
 
     const siteDialogOpenChange = mocks.siteDialogProps?.onOpenChange as (next: boolean) => void
     siteDialogOpenChange(false)
@@ -983,7 +1080,7 @@ describe('AccountFormDialog quick create site', () => {
 
   it('ignores a created-site callback when no site dialog session is open', () => {
     const onOpenChange = vi.fn()
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={onOpenChange} />)
 
     const onCreated = mocks.siteDialogProps?.onCreated as (site: {
       id: number
@@ -1000,7 +1097,7 @@ describe('AccountFormDialog quick create site', () => {
 
   it('disables the new-site entry with aria-disabled while the form is busy', () => {
     mocks.flowState.checking = true
-    const markup = renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    const markup = renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
 
     const newSite = buttonMarkup(markup, '新建站点')
     expect(newSite).toContain('aria-disabled="true"')
@@ -1010,7 +1107,7 @@ describe('AccountFormDialog quick create site', () => {
 
 describe('AccountFormDialog quick create account', () => {
   it('awaits cancellation of the exact stale unfiltered accounts request before returning the created row', async () => {
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} quickCreate />)
+    renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} quickCreate />)
     const cancel = deferred<void>()
     mocks.cancelQueries.mockReturnValueOnce(cancel.promise)
     const created: AccountRow = makeAccount({ id: 31, name: '刚建账号' })
@@ -1042,7 +1139,7 @@ describe('AccountFormDialog quick create account', () => {
   })
 
   it('keeps the normal account create path free of stale-request cancellation', async () => {
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
     await mocks.mutationFn?.({
       mode: 'create',
       input: { name: '普通新建', identifier: 'normal@example.com' },
@@ -1055,7 +1152,7 @@ describe('AccountFormDialog quick create account', () => {
     const onOpenChange = vi.fn()
     const onCreated = vi.fn()
     const created: AccountRow = makeAccount({ id: 31, name: '刚建账号', site_ids: [7] })
-    renderToStaticMarkup(
+    renderMarkup(
       <AccountFormDialog open onOpenChange={onOpenChange} quickCreate onCreated={onCreated} />,
     )
 
@@ -1085,7 +1182,7 @@ describe('AccountFormDialog quick create account', () => {
     const onOpenChange = vi.fn()
     const onCreated = vi.fn()
     const created: AccountRow = makeAccount({ id: 31, name: '迟到账号' })
-    renderToStaticMarkup(
+    renderMarkup(
       <AccountFormDialog open onOpenChange={onOpenChange} quickCreate onCreated={onCreated} />,
     )
 
@@ -1103,7 +1200,7 @@ describe('AccountFormDialog quick create account', () => {
 
   it('does not cancel or hand back anything when the create request fails', async () => {
     mocks.create.mockRejectedValueOnce(new Error('create failed'))
-    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} quickCreate />)
+    renderMarkup(<AccountFormDialog open onOpenChange={vi.fn()} quickCreate />)
 
     await expect(
       mocks.mutationFn?.({
