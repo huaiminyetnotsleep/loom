@@ -5,7 +5,6 @@ import { AccountTable, ACCOUNT_TABLE_SKELETON_COLUMNS } from '@/components/accou
 import { AccountToolbar } from '@/components/accounts/AccountToolbar'
 import { AccountDeleteDialog } from '@/components/accounts/AccountDeleteDialog'
 import { AccountFormDialog } from '@/components/accounts/AccountFormDialog'
-import { createAccountRetryGroup } from '@/components/accounts/account-retry-group'
 import { useAccountToolbarOptions } from '@/components/accounts/use-account-toolbar-options'
 import { useAccountToggle } from '@/components/accounts/use-account-toggle'
 import {
@@ -17,6 +16,7 @@ import { useAccountList } from '@/components/accounts/use-account-list'
 import { Pagination } from '@/components/shared/Pagination'
 import { ListFillSkeleton } from '@/components/shared/ListFillSkeleton'
 import { QueryErrorState } from '@/components/shared/QueryErrorState'
+import { createRetryGroup } from '@/components/shared/retry-group'
 import { useQueryRetry } from '@/components/shared/use-query-retry'
 import {
   TABLE_FILL_BODY_CLASS,
@@ -85,7 +85,7 @@ export default function AccountsPage() {
   const candidateErrorTitle = describeCandidateErrorTitle(tagsFailed, sitesFailed, emailsFailed)
   // 当前错误区域负责列表与失败的候选：只要还有失败且未重试中的项就允许点击，
   // 点击只发给这些项；所有未恢复项都在重试中才显示整组忙碌并拦截。
-  const retryGroup = createAccountRetryGroup([
+  const retryGroup = createRetryGroup([
     { failed: listFailed, retrying: listRetry.retrying, retry: listRetry.retry },
     { failed: tagsFailed, retrying: tagsRetrying, retry: retryTags },
     { failed: sitesFailed, retrying: sitesRetrying, retry: retrySites },

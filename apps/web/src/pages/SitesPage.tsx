@@ -13,7 +13,6 @@ import { SiteFormDialog } from '@/components/sites/SiteFormDialog'
 import { SiteGroupsSkeleton } from '@/components/sites/SiteGroupsSkeleton'
 import { SiteTable, SITE_TABLE_SKELETON_COLUMNS } from '@/components/sites/SiteTable'
 import { SiteToolbar } from '@/components/sites/SiteToolbar'
-import { createSiteRetryGroup } from '@/components/sites/site-retry-group'
 import {
   describeFavoriteOrderError,
   describeSiteAuxErrorTitle,
@@ -69,6 +68,7 @@ import { NotesDialog } from '@/components/shared/NotesDialog'
 import { Pagination } from '@/components/shared/Pagination'
 import { ListFillSkeleton } from '@/components/shared/ListFillSkeleton'
 import { QueryErrorState } from '@/components/shared/QueryErrorState'
+import { createRetryGroup } from '@/components/shared/retry-group'
 import { useQueryRetry } from '@/components/shared/use-query-retry'
 import {
   TABLE_FILL_BODY_CLASS,
@@ -528,7 +528,7 @@ export default function SitesPage() {
   })
   // 当前错误区域负责当前视图主列表与辅助项（分类筛选、常用站点）：只触发失败且
   // 未在重试中的项；未启用视图的列表不参与。重试只重新读取数据，不重复提交排序。
-  const retryGroup = createSiteRetryGroup([
+  const retryGroup = createRetryGroup([
     { failed: listFailed, retrying: activeListRetry.retrying, retry: activeListRetry.retry },
     { failed: categoriesFailed, retrying: categoriesRetrying, retry: retryCategories },
     { failed: favoritesFailed, retrying: favoritesRetry.retrying, retry: favoritesRetry.retry },

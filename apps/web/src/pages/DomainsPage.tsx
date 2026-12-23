@@ -24,12 +24,12 @@ import {
   type DomainSelection,
   type SelectionConditions,
 } from '@/components/domains/domain-selection'
-import { createDomainRetryGroup } from '@/components/domains/domain-retry-group'
 import { useDomainList } from '@/components/domains/use-domain-list'
 import { useDomainToolbarOptions } from '@/components/domains/use-domain-toolbar-options'
 import { Pagination } from '@/components/shared/Pagination'
 import { ListFillSkeleton } from '@/components/shared/ListFillSkeleton'
 import { QueryErrorState } from '@/components/shared/QueryErrorState'
+import { createRetryGroup } from '@/components/shared/retry-group'
 import { useQueryRetry } from '@/components/shared/use-query-retry'
 import {
   TABLE_FILL_BODY_CLASS,
@@ -79,7 +79,7 @@ export default function DomainsPage() {
           : null
   // 当前错误区域负责列表与失败的候选：只要还有失败且未重试中的项就允许点击，
   // 点击只发给这些项；所有未恢复项都在重试中才显示整组忙碌并拦截。
-  const retryGroup = createDomainRetryGroup([
+  const retryGroup = createRetryGroup([
     { failed: listFailed, retrying: listRetry.retrying, retry: listRetry.retry },
     { failed: tagsFailed, retrying: tagsRetrying, retry: retryTags },
     { failed: sitesFailed, retrying: sitesRetrying, retry: retrySites },

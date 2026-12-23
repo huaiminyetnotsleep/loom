@@ -6,10 +6,10 @@ import {
   type QueryRetryStore,
 } from '@/components/shared/use-query-retry'
 import {
-  createAccountRetryGroup,
-  type AccountRetryGroup,
-  type AccountRetryTarget,
-} from '../account-retry-group'
+  createRetryGroup,
+  type RetryGroup,
+  type RetryTarget,
+} from '@/components/shared/retry-group'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -53,7 +53,7 @@ function createQueuedFetch() {
 interface ObservedQuery {
   observer: QueryObserver<Snapshot>
   store: QueryRetryStore
-  target: () => AccountRetryTarget
+  target: () => RetryTarget
   cancelRefetchCalls: ({ cancelRefetch?: boolean } | undefined)[]
   unsubscribe: () => void
 }
@@ -99,16 +99,16 @@ function createClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } })
 }
 
-function group(...queries: ObservedQuery[]): AccountRetryGroup {
-  return createAccountRetryGroup(queries.map((query) => query.target()))
+function group(...queries: ObservedQuery[]): RetryGroup {
+  return createRetryGroup(queries.map((query) => query.target()))
 }
 
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('createAccountRetryGroup with real queries and query retry stores', () => {
-  it('retries only failed list and candidate items and keeps partial recovery busy until all settle', async () => {
+describe('createRetryGroup with real queries and query retry stores', () => {
+  it('retries only failed items and keeps the group busy until every failed item settles', async () => {
     const client = createClient()
     const listFetch = createQueuedFetch()
     const tagsFetch = createQueuedFetch()
@@ -130,7 +130,7 @@ describe('createAccountRetryGroup with real queries and query retry stores', () 
     const emails = observe(client, ['emails'], emailsFetch.queryFn)
     const observed = [list, tags, sites, emails]
 
-    // 列表与站点正常；标签和邮箱候选先失败。
+    // 列表与站点正常；标签和邮箱先失败。
     listInitial.deferred.resolve({ rows: ['cached'] })
     sitesInitial.deferred.resolve({ rows: ['site'] })
     tagsInitial.deferred.reject(new Error('tags failed'))
@@ -213,7 +213,7 @@ describe('createAccountRetryGroup with real queries and query retry stores', () 
     for (const query of observed) query.unsubscribe()
   })
 
-  it('lets newly failed candidates retry immediately while another candidate retry is in flight and handles a repeat failure', async () => {
+  it('lets newly failed items retry immediately while another retry is in flight and handles a repeat failure', async () => {
     const client = createClient()
     const listFetch = createQueuedFetch()
     const tagsFetch = createQueuedFetch()

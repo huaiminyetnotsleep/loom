@@ -6,10 +6,10 @@ import {
   type QueryRetryStore,
 } from '@/components/shared/use-query-retry'
 import {
-  createSiteRetryGroup,
-  type SiteRetryGroup,
-  type SiteRetryTarget,
-} from '../site-retry-group'
+  createRetryGroup,
+  type RetryGroup,
+  type RetryTarget,
+} from '@/components/shared/retry-group'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -53,7 +53,7 @@ function createQueuedFetch() {
 interface ObservedQuery {
   observer: QueryObserver<Snapshot>
   store: QueryRetryStore
-  target: () => SiteRetryTarget
+  target: () => RetryTarget
   cancelRefetchCalls: ({ cancelRefetch?: boolean } | undefined)[]
   unsubscribe: () => void
 }
@@ -99,161 +99,15 @@ function createClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } })
 }
 
-function group(...queries: ObservedQuery[]): SiteRetryGroup {
-  return createSiteRetryGroup(queries.map((query) => query.target()))
+function group(...queries: ObservedQuery[]): RetryGroup {
+  return createRetryGroup(queries.map((query) => query.target()))
 }
 
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('createSiteRetryGroup with real queries and query retry stores', () => {
-  it('retries only failed list, category and favorites items and keeps partial recovery busy', async () => {
-    const client = createClient()
-    const listFetch = createQueuedFetch()
-    const categoriesFetch = createQueuedFetch()
-    const favoritesFetch = createQueuedFetch()
-    const listInitial = listFetch.enqueue()
-    const categoriesInitial = categoriesFetch.enqueue()
-    const favoritesInitial = favoritesFetch.enqueue()
-    const favoritesRetryRequest = favoritesFetch.enqueue()
-    const listRefreshFailure = listFetch.enqueue()
-    const listRetryRequest = listFetch.enqueue()
-    const categoriesRetryRequest = categoriesFetch.enqueue()
-
-    const list = observe(client, ['sites', { page: 1 }], listFetch.queryFn, { page: 1 })
-    const categories = observe(client, ['site-categories'], categoriesFetch.queryFn)
-    const favorites = observe(client, ['site-favorites'], favoritesFetch.queryFn)
-    const observed = [list, categories, favorites]
-
-    // 列表正常；分类与常用站点先失败。
-    listInitial.deferred.resolve({ rows: ['cached'] })
-    categoriesInitial.deferred.reject(new Error('categories failed'))
-    favoritesInitial.deferred.reject(new Error('favorites failed'))
-    await flush()
-    expect(list.observer.getCurrentResult().isSuccess).toBe(true)
-    expect(categories.observer.getCurrentResult().isError).toBe(true)
-    expect(favorites.observer.getCurrentResult().isError).toBe(true)
-
-    const compactGroup = group(list, categories, favorites)
-    expect(compactGroup.retrying).toBe(false)
-    compactGroup.retry()
-    expect(categoriesFetch.queryFn).toHaveBeenCalledTimes(2)
-    expect(favoritesFetch.queryFn).toHaveBeenCalledTimes(2)
-    expect(categories.cancelRefetchCalls).toEqual([{ cancelRefetch: false }])
-    expect(favorites.cancelRefetchCalls).toEqual([{ cancelRefetch: false }])
-    expect(listFetch.queryFn).toHaveBeenCalledTimes(1)
-
-    // 两项失败都在重试中：整组忙碌，连续点击被拦截且不重发。
-    const busyGroup = group(list, categories, favorites)
-    expect(busyGroup.retrying).toBe(true)
-    busyGroup.retry()
-    expect(categoriesFetch.queryFn).toHaveBeenCalledTimes(2)
-    expect(favoritesFetch.queryFn).toHaveBeenCalledTimes(2)
-    expect(categoriesRetryRequest.signal?.aborted).toBe(false)
-    expect(favoritesRetryRequest.signal?.aborted).toBe(false)
-
-    // 两个辅助项重试在途时列表独立失败：列表可立即重试，不重发或取消在途辅助项。
-    const listRefresh = list.observer.refetch()
-    listRefreshFailure.deferred.reject(new Error('list failed'))
-    await listRefresh
-    await flush()
-    expect(list.observer.getCurrentResult().isError).toBe(true)
-    expect(categories.store.isRetrying()).toBe(true)
-    expect(favorites.store.isRetrying()).toBe(true)
-    const mixedGroup = group(list, categories, favorites)
-    expect(mixedGroup.retrying).toBe(false)
-    mixedGroup.retry()
-    expect(listFetch.queryFn).toHaveBeenCalledTimes(3)
-    expect(list.cancelRefetchCalls).toEqual([{ cancelRefetch: false }])
-    expect(categoriesFetch.queryFn).toHaveBeenCalledTimes(2)
-    expect(favoritesFetch.queryFn).toHaveBeenCalledTimes(2)
-    expect(categoriesRetryRequest.signal?.aborted).toBe(false)
-    expect(favoritesRetryRequest.signal?.aborted).toBe(false)
-
-    // 列表先恢复，只剩分类与常用站点在途：整组重新忙碌且不再重发。
-    listRetryRequest.deferred.resolve({ rows: ['fresh'] })
-    await flush()
-    expect(list.observer.getCurrentResult().isSuccess).toBe(true)
-    const auxOnly = group(list, categories, favorites)
-    expect(auxOnly.retrying).toBe(true)
-    auxOnly.retry()
-    expect(listFetch.queryFn).toHaveBeenCalledTimes(3)
-    expect(categoriesFetch.queryFn).toHaveBeenCalledTimes(2)
-    expect(favoritesFetch.queryFn).toHaveBeenCalledTimes(2)
-
-    // 常用站点恢复、分类仍在途：仍忙碌；分类也恢复后才可再次点击。
-    favoritesRetryRequest.deferred.resolve({ rows: ['favorite'] })
-    await flush()
-    expect(favorites.observer.getCurrentResult().isSuccess).toBe(true)
-    const categoryOnly = group(list, categories, favorites)
-    expect(categoryOnly.retrying).toBe(true)
-    categoryOnly.retry()
-    expect(categoriesFetch.queryFn).toHaveBeenCalledTimes(2)
-
-    categoriesRetryRequest.deferred.resolve({ rows: ['category'] })
-    await flush()
-    const recovered = group(list, categories, favorites)
-    expect(recovered.retrying).toBe(false)
-    recovered.retry()
-    expect(listFetch.queryFn).toHaveBeenCalledTimes(3)
-    expect(categoriesFetch.queryFn).toHaveBeenCalledTimes(2)
-    expect(favoritesFetch.queryFn).toHaveBeenCalledTimes(2)
-    for (const query of observed) query.unsubscribe()
-  })
-
-  it('lets a list failure retry immediately while an auxiliary retry is in flight', async () => {
-    const client = createClient()
-    const listFetch = createQueuedFetch()
-    const categoriesFetch = createQueuedFetch()
-    const listInitial = listFetch.enqueue()
-    const categoriesInitial = categoriesFetch.enqueue()
-    const listRefreshFailure = listFetch.enqueue()
-    const listRetryRequest = listFetch.enqueue()
-    const categoriesRetryRequest = categoriesFetch.enqueue()
-
-    const list = observe(client, ['sites', { page: 1 }], listFetch.queryFn, { page: 1 })
-    const categories = observe(client, ['site-categories'], categoriesFetch.queryFn)
-
-    listInitial.deferred.resolve({ rows: ['cached'] })
-    categoriesInitial.deferred.reject(new Error('categories failed'))
-    await flush()
-
-    // 分类重试在途。
-    const firstGroup = group(list, categories)
-    expect(firstGroup.retrying).toBe(false)
-    firstGroup.retry()
-    expect(categoriesFetch.queryFn).toHaveBeenCalledTimes(2)
-
-    // 分类重试在途时列表刷新失败：只给列表发重试，不重发或取消分类。
-    const listRefresh = list.observer.refetch()
-    listRefreshFailure.deferred.reject(new Error('list failed'))
-    await listRefresh
-    await flush()
-    expect(list.observer.getCurrentResult().isError).toBe(true)
-    const retryListGroup = group(list, categories)
-    expect(retryListGroup.retrying).toBe(false)
-    retryListGroup.retry()
-    retryListGroup.retry()
-    expect(listFetch.queryFn).toHaveBeenCalledTimes(3)
-    expect(list.cancelRefetchCalls).toEqual([{ cancelRefetch: false }])
-    expect(categoriesFetch.queryFn).toHaveBeenCalledTimes(2)
-    expect(categoriesRetryRequest.signal?.aborted).toBe(false)
-
-    // 两项都在途：整组忙碌并拦截；分类重试再次失败后立即回到可点击且只重发分类。
-    expect(group(list, categories).retrying).toBe(true)
-    categoriesRetryRequest.deferred.reject(new Error('categories retry failed'))
-    await flush()
-    const retryCategoriesAgain = group(list, categories)
-    expect(retryCategoriesAgain.retrying).toBe(false)
-    retryCategoriesAgain.retry()
-    expect(categoriesFetch.queryFn).toHaveBeenCalledTimes(3)
-    expect(listFetch.queryFn).toHaveBeenCalledTimes(3)
-    expect(listRetryRequest.signal?.aborted).toBe(false)
-    list.unsubscribe()
-    categories.unsubscribe()
-  })
-
+describe('site retry group with shared grouping and real queries', () => {
   it('retries a saved-but-refresh-failed favorites query with a read-only refetch and leaves the list alone', async () => {
     const client = createClient()
     const listFetch = createQueuedFetch()
@@ -344,32 +198,5 @@ describe('createSiteRetryGroup with real queries and query retry stores', () => 
     tableList.unsubscribe()
     cardList.unsubscribe()
     categories.unsubscribe()
-  })
-
-  it('stays idle and retries nothing when every target is healthy', async () => {
-    const client = createClient()
-    const listFetch = createQueuedFetch()
-    const categoriesFetch = createQueuedFetch()
-    const favoritesFetch = createQueuedFetch()
-    const listInitial = listFetch.enqueue()
-    const categoriesInitial = categoriesFetch.enqueue()
-    const favoritesInitial = favoritesFetch.enqueue()
-    const list = observe(client, ['sites', {}], listFetch.queryFn)
-    const categories = observe(client, ['site-categories'], categoriesFetch.queryFn)
-    const favorites = observe(client, ['site-favorites'], favoritesFetch.queryFn)
-    listInitial.deferred.resolve({ rows: ['list'] })
-    categoriesInitial.deferred.resolve({ rows: ['category'] })
-    favoritesInitial.deferred.resolve({ rows: ['favorite'] })
-    await flush()
-
-    const healthy = group(list, categories, favorites)
-    expect(healthy.retrying).toBe(false)
-    healthy.retry()
-    expect(listFetch.queryFn).toHaveBeenCalledTimes(1)
-    expect(categoriesFetch.queryFn).toHaveBeenCalledTimes(1)
-    expect(favoritesFetch.queryFn).toHaveBeenCalledTimes(1)
-    list.unsubscribe()
-    categories.unsubscribe()
-    favorites.unsubscribe()
   })
 })
