@@ -1,12 +1,10 @@
 import { Plus } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
-import { listSiteCategories, siteCategoriesQueryKey } from '@/api'
+import type { SiteCategory } from '@/api'
 import type { Ref } from 'react'
 import { Button } from '@/components/ui/button'
 import { ListSearchInput } from '@/components/shared/ListSearchInput'
 import { ListFacetSelect } from '@/components/shared/ListFacetSelect'
 import { ACTIVE_FILTER_OPTIONS, ListStatusSelect } from '@/components/shared/ListStatusSelect'
-import { ListQueryErrorRow } from '@/components/shared/ListQueryErrorRow'
 import type { SiteActiveFilter } from './site-list-query'
 import type { SiteView } from './site-view'
 import { SiteViewToggle } from './SiteViewToggle'
@@ -21,6 +19,8 @@ export interface SiteToolbarProps {
   onCategoryChange: (category: string | null) => void
   active: SiteActiveFilter
   onActiveChange: (active: SiteActiveFilter) => void
+  /** 页面统一查询的分类筛选候选；工具栏不自行请求。 */
+  categories: SiteCategory[]
   onCreate: () => void
   /** 新建按钮的 ref；对话框关闭后恢复焦点的兜底目标。 */
   createButtonRef?: Ref<HTMLButtonElement>
@@ -40,19 +40,13 @@ export function SiteToolbar({
   onCategoryChange,
   active,
   onActiveChange,
+  categories,
   onCreate,
   createButtonRef,
   view,
   onViewChange,
   desktopLayout,
 }: SiteToolbarProps) {
-  const categoriesQuery = useQuery({
-    queryKey: siteCategoriesQueryKey,
-    queryFn: listSiteCategories,
-  })
-
-  const categories = categoriesQuery.data?.categories ?? []
-
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2">
       <ListSearchInput
@@ -84,12 +78,6 @@ export function SiteToolbar({
         <Plus aria-hidden="true" />
         新建站点
       </Button>
-      {categoriesQuery.isError && (
-        <ListQueryErrorRow
-          message="分类列表加载失败。"
-          onRetry={() => void categoriesQuery.refetch()}
-        />
-      )}
     </div>
   )
 }

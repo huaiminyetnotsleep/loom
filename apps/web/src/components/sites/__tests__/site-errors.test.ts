@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   describeFavoriteOrderError,
   describeSiteAccountsSaveError,
+  describeSiteAuxErrorTitle,
   describeSiteBatchDeleteError,
   describeSiteError,
 } from '../site-errors'
@@ -89,6 +90,59 @@ describe('describeFavoriteOrderError', () => {
 
   it('reports a network error like the shared helper', () => {
     expect(describeFavoriteOrderError(new TypeError('fetch failed'))).toBe('网络错误，请重试')
+  })
+})
+
+describe('describeSiteAuxErrorTitle', () => {
+  it('returns null when neither categories nor favorites failed', () => {
+    expect(
+      describeSiteAuxErrorTitle({
+        categoriesFailed: false,
+        favoritesFailed: false,
+        favoritesRefreshFailed: false,
+      }),
+    ).toBeNull()
+  })
+
+  it('describes each failed auxiliary item and merges both failures', () => {
+    expect(
+      describeSiteAuxErrorTitle({
+        categoriesFailed: true,
+        favoritesFailed: false,
+        favoritesRefreshFailed: false,
+      }),
+    ).toBe('分类筛选加载失败。')
+    expect(
+      describeSiteAuxErrorTitle({
+        categoriesFailed: false,
+        favoritesFailed: true,
+        favoritesRefreshFailed: false,
+      }),
+    ).toBe('常用站点加载失败。')
+    expect(
+      describeSiteAuxErrorTitle({
+        categoriesFailed: true,
+        favoritesFailed: true,
+        favoritesRefreshFailed: false,
+      }),
+    ).toBe('分类筛选与常用站点加载失败。')
+  })
+
+  it('preserves the saved-but-refresh-failed wording alone and alongside categories', () => {
+    expect(
+      describeSiteAuxErrorTitle({
+        categoriesFailed: false,
+        favoritesFailed: true,
+        favoritesRefreshFailed: true,
+      }),
+    ).toBe('常用站点顺序已保存，但刷新失败。')
+    const combined = describeSiteAuxErrorTitle({
+      categoriesFailed: true,
+      favoritesFailed: true,
+      favoritesRefreshFailed: true,
+    })
+    expect(combined).toContain('分类筛选加载失败')
+    expect(combined).toContain('常用站点顺序已保存，但刷新失败')
   })
 })
 

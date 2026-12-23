@@ -55,6 +55,34 @@ export function describeSiteBatchDeleteError(error: unknown): string {
   )
 }
 
+export interface SiteAuxErrorTitleInput {
+  /** 分类筛选候选加载失败（或重试尚未成功）。 */
+  categoriesFailed: boolean
+  /** 常用站点加载失败（或重试尚未成功）。 */
+  favoritesFailed: boolean
+  /** 常用站点顺序已保存，但保存后的刷新失败。 */
+  favoritesRefreshFailed: boolean
+}
+
+/**
+ * 站点页列表上方紧凑提示的标题：仅分类筛选或常用站点失败时说明失败项；
+ * 顺序已保存但刷新失败保留既有文案语义；都未失败返回 null。
+ */
+export function describeSiteAuxErrorTitle({
+  categoriesFailed,
+  favoritesFailed,
+  favoritesRefreshFailed,
+}: SiteAuxErrorTitleInput): string | null {
+  if (!categoriesFailed && !favoritesFailed) return null
+  if (categoriesFailed && favoritesFailed) {
+    return favoritesRefreshFailed
+      ? '分类筛选加载失败，常用站点顺序已保存，但刷新失败。'
+      : '分类筛选与常用站点加载失败。'
+  }
+  if (categoriesFailed) return '分类筛选加载失败。'
+  return favoritesRefreshFailed ? '常用站点顺序已保存，但刷新失败。' : '常用站点加载失败。'
+}
+
 /** 把常用站点排序接口的错误转成用户可读文案；与站点表单共用其余文案。 */
 export function describeFavoriteOrderError(error: unknown): string {
   return describeApiError(

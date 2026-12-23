@@ -15,6 +15,7 @@ function renderToolbar(searchInput = '', overrides: Partial<SiteToolbarProps> = 
         onCategoryChange={vi.fn()}
         active="all"
         onActiveChange={vi.fn()}
+        categories={[]}
         onCreate={vi.fn()}
         view="card"
         onViewChange={vi.fn()}
@@ -75,5 +76,18 @@ describe('SiteToolbar', () => {
     expect(markup).toContain('flex-wrap')
     expect(markup).toContain('shrink-0')
     expect(markup).toContain('lg:ml-0')
+  })
+
+  it('consumes category options passed by the page without rendering its own error row', () => {
+    const markup = renderToolbar('', {
+      category: '工具',
+      categories: [{ name: '工具', count: 2 }],
+    })
+
+    // 分类候选由页面统一提供；工具栏只渲染下拉，不再包含加载失败提示行。
+    expect(markup).toContain('aria-label="分类筛选"')
+    expect(markup).not.toContain('分类列表加载失败')
+    expect(markup).not.toContain('分类筛选加载失败')
+    expect(markup).not.toContain('role="alert"')
   })
 })

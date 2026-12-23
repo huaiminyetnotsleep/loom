@@ -1,4 +1,3 @@
-import { isValidElement, type ComponentProps, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -30,22 +29,36 @@ interface SiteListDataMock {
   pageSize: number
 }
 
+interface RetryController {
+  retrying: boolean
+  showError: boolean
+  retry: () => void
+}
+
+interface ToolbarOptionsMock {
+  categories: { name: string; count: number }[]
+  categoriesFailed: boolean
+  categoriesRetrying: boolean
+  retryCategories: ReturnType<typeof vi.fn>
+}
+
 interface PageMocks {
   query: {
     data: SiteListDataMock | undefined
     isError: boolean
     isPending: boolean
+    isSuccess: boolean
     refetch: ReturnType<typeof vi.fn>
   }
   card: {
     data: SiteListDataMock | undefined
     isPending: boolean
     isError: boolean
+    isSuccess: boolean
     refetch: ReturnType<typeof vi.fn>
   }
   cardOptions: { filters: object; enabled: boolean } | undefined
   listOptions: { enabled: boolean } | undefined
-  buttonsByText: Record<string, (() => void) | undefined>
   desktopLayout: boolean
   queriedMedia: string | undefined
   listState: SiteListStateMock
@@ -59,11 +72,23 @@ interface PageMocks {
     clearFilters: ReturnType<typeof vi.fn>
   }
   toolbar: SiteToolbarProps | undefined
+  toolbarOptions: ToolbarOptionsMock
   favorites: {
     data: { siteIds: number[] } | undefined
     isError: boolean
+    isSuccess: boolean
     refetch: ReturnType<typeof vi.fn>
   }
+  errorStates: {
+    variant?: string
+    title?: string
+    description?: string
+    onRetry?: () => void
+    retrying?: boolean
+    className?: string
+  }[]
+  retryCalls: { query: unknown; scope: unknown }[]
+  retryOverride: undefined | ((query: { refetch: unknown }) => RetryController)
   // 「有勾选」种子：开启后首次新建勾选状态时预置一条已选记录。
   seedSelection: { enabled: boolean }
   seedItem: { id: number; name: string; url: string }
@@ -74,17 +99,18 @@ const mocks: PageMocks = vi.hoisted(() => ({
     data: undefined,
     isError: false,
     isPending: false,
+    isSuccess: true,
     refetch: vi.fn(),
   },
   card: {
     data: undefined,
     isPending: false,
     isError: false,
+    isSuccess: true,
     refetch: vi.fn(),
   },
   cardOptions: undefined,
   listOptions: undefined,
-  buttonsByText: {},
   desktopLayout: false,
   queriedMedia: undefined,
   listState: {
@@ -104,11 +130,21 @@ const mocks: PageMocks = vi.hoisted(() => ({
     clearFilters: vi.fn(),
   },
   toolbar: undefined,
+  toolbarOptions: {
+    categories: [],
+    categoriesFailed: false,
+    categoriesRetrying: false,
+    retryCategories: vi.fn(),
+  },
   favorites: {
     data: undefined,
     isError: false,
+    isSuccess: true,
     refetch: vi.fn(),
   },
+  errorStates: [],
+  retryCalls: [],
+  retryOverride: undefined,
   seedSelection: { enabled: false },
   seedItem: { id: 1, name: 'seed-site.example', url: 'https://seed.example' },
 }))
@@ -133,13 +169,11 @@ vi.mock('@/components/sites/use-site-list', () => ({
 vi.mock('@/components/sites/use-site-all', () => ({
   useSiteAllSites: (options: { filters: object; enabled: boolean }) => {
     mocks.cardOptions = { filters: options.filters, enabled: options.enabled }
-    return {
-      data: mocks.card.data,
-      isPending: mocks.card.isPending,
-      isError: mocks.card.isError,
-      refetch: mocks.card.refetch,
-    }
+    return mocks.card
   },
+}))
+vi.mock('@/components/sites/use-site-toolbar-options', () => ({
+  useSiteToolbarOptions: () => mocks.toolbarOptions,
 }))
 vi.mock('@/components/sites/use-site-favorites', () => ({
   useSiteFavorites: () => mocks.favorites,
@@ -162,7 +196,7 @@ vi.mock('@/components/sites/site-selection', async (importOriginal) => {
 vi.mock('@/components/sites/SiteToolbar', () => ({
   SiteToolbar: (props: SiteToolbarProps) => {
     mocks.toolbar = props
-    return null
+    return <div data-stub="site-toolbar" />
   },
 }))
 vi.mock('@/lib/use-media-query', () => ({
@@ -204,22 +238,40 @@ vi.mock('@/components/shared/NotesDialog', () => ({
   ),
 }))
 
-function nodeText(node: ReactNode): string {
-  if (typeof node === 'string') return node
-  if (typeof node === 'number') return String(node)
-  if (Array.isArray(node)) return node.map((child) => nodeText(child)).join('')
-  if (isValidElement(node)) return nodeText((node.props as { children?: ReactNode }).children)
-  return ''
-}
-
-// Button 替身按展示文本记录点击回调，用来验证错误行的重试接线。
-vi.mock('@/components/ui/button', () => ({
-  Button: ({ children, ...props }: ComponentProps<'button'>) => {
-    const text = nodeText(children)
-    if (text && typeof props.onClick === 'function') {
-      mocks.buttonsByText[text] = props.onClick as () => void
-    }
-    return <button {...props}>{children}</button>
+vi.mock('@/components/shared/use-query-retry', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/shared/use-query-retry')>()
+  return {
+    ...actual,
+    useQueryRetry: (query: Parameters<typeof actual.useQueryRetry>[0], scope?: unknown) => {
+      mocks.retryCalls.push({ query, scope })
+      return mocks.retryOverride ? mocks.retryOverride(query) : actual.useQueryRetry(query, scope)
+    },
+  }
+})
+vi.mock('@/components/shared/QueryErrorState', () => ({
+  QueryErrorState: (props: {
+    variant?: string
+    title: string
+    description?: string
+    onRetry: () => void
+    retrying?: boolean
+    className?: string
+  }) => {
+    mocks.errorStates.push(props)
+    return (
+      <div
+        data-stub="query-error-state"
+        data-variant={props.variant ?? 'block'}
+        data-retrying={String(props.retrying ?? false)}
+        className={props.className}
+      >
+        <span role="alert">{props.title}</span>
+        {props.description && <span>{props.description}</span>}
+        <button type="button" onClick={props.onRetry}>
+          重试
+        </button>
+      </div>
+    )
   },
 }))
 
@@ -287,6 +339,8 @@ function renderPage() {
   )
 }
 
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
 function expectCardView(markup: string) {
   expect(markup).toContain('data-slot="card"')
   expect(markup).not.toContain('data-slot="table"')
@@ -305,26 +359,41 @@ function toolbarViewChange(): SiteToolbarProps['onViewChange'] {
   return handler
 }
 
+function resetToolbarOptions(): ToolbarOptionsMock {
+  return {
+    categories: [],
+    categoriesFailed: false,
+    categoriesRetrying: false,
+    retryCategories: vi.fn(),
+  }
+}
+
 beforeEach(() => {
   mocks.query.data = oldData
   mocks.query.isError = false
   mocks.query.isPending = false
+  mocks.query.isSuccess = true
   mocks.query.refetch.mockClear()
   mocks.card.data = cardData
   mocks.card.isPending = false
   mocks.card.isError = false
+  mocks.card.isSuccess = true
   mocks.card.refetch.mockClear()
   mocks.cardOptions = undefined
   mocks.listOptions = undefined
-  mocks.buttonsByText = {}
   mocks.desktopLayout = false
   mocks.queriedMedia = undefined
   mocks.listState = { category: null, active: 'all', q: '', page: 2, pageSize: 20 }
   mocks.listCalls = 0
   mocks.toolbar = undefined
+  mocks.toolbarOptions = resetToolbarOptions()
   mocks.favorites.data = undefined
   mocks.favorites.isError = false
+  mocks.favorites.isSuccess = true
   mocks.favorites.refetch.mockClear()
+  mocks.errorStates = []
+  mocks.retryCalls = []
+  mocks.retryOverride = undefined
   mocks.seedSelection.enabled = false
   for (const fn of Object.values(mocks.list)) fn.mockClear()
   stubStorage()
@@ -383,21 +452,31 @@ describe('SitesPage card view', () => {
 
   it('shows a retryable error instead of partial results when whole-result loading fails', () => {
     mocks.card.isError = true
+    mocks.card.isSuccess = false
     const markup = renderPage()
 
     expect(markup).toContain('站点列表加载失败')
     expect(markup).not.toContain('site-1.example')
     expect(markup).toContain('>重试</button>')
+    expect(markup).not.toContain('data-slot="site-group-skeleton"')
+    expect(markup).not.toContain('没有符合条件的站点')
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      title: '站点列表加载失败。',
+      description: '请检查网络后重试。',
+      retrying: false,
+    })
   })
 
-  it('retries the whole-result query from the card error row', () => {
+  it('retries the whole-result query from the card error state', () => {
     mocks.card.isError = true
     renderPage()
 
-    const retry = mocks.buttonsByText['重试']
-    if (typeof retry !== 'function') throw new Error('卡片视图错误行缺少重试按钮')
+    const retry = mocks.errorStates[0]?.onRetry
+    if (typeof retry !== 'function') throw new Error('卡片视图错误块缺少重试按钮')
     retry()
     expect(mocks.card.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.card.refetch).toHaveBeenCalledWith({ cancelRefetch: false })
     expect(mocks.query.refetch).not.toHaveBeenCalled()
   })
 
@@ -488,7 +567,7 @@ describe('SitesPage favorites', () => {
     expect(markup).not.toContain('共 460 个站点')
   })
 
-  it('shows a retryable error row when favorites fail to load and keeps the list rendered', () => {
+  it('shows a retryable compact bar when favorites fail to load and keeps the list rendered', () => {
     mocks.favorites.isError = true
     const markup = renderPage()
 
@@ -496,11 +575,19 @@ describe('SitesPage favorites', () => {
     expect(markup).toContain('<section id="site-category-工具"')
     // 收藏加载失败时列表照常渲染，但星标全部不可操作。
     expect(markup).toContain('aria-disabled="true"')
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      variant: 'compact',
+      title: '常用站点加载失败。',
+      retrying: false,
+      className: expect.stringContaining('mb-4'),
+    })
 
-    const retry = mocks.buttonsByText['重试']
-    if (typeof retry !== 'function') throw new Error('收藏错误行缺少重试按钮')
+    const retry = mocks.errorStates[0]?.onRetry
+    if (typeof retry !== 'function') throw new Error('收藏错误条缺少重试按钮')
     retry()
     expect(mocks.favorites.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.favorites.refetch).toHaveBeenCalledWith({ cancelRefetch: false })
     expect(mocks.card.refetch).not.toHaveBeenCalled()
     expect(mocks.query.refetch).not.toHaveBeenCalled()
   })
@@ -605,15 +692,19 @@ describe('SitesPage table view', () => {
     mocks.desktopLayout = true
     stubStorage({ initial: { 'loom-sites-view': 'table' } })
     mocks.query.isError = true
+    mocks.query.isSuccess = false
     const markup = renderPage()
 
     expect(markup).toContain('站点列表加载失败')
     expect(markup).not.toContain('site-1.example')
+    expect(markup).not.toContain('aria-label="站点列表分页"')
+    expect(markup).not.toContain('data-slot="skeleton"')
 
-    const retry = mocks.buttonsByText['重试']
-    if (typeof retry !== 'function') throw new Error('表格视图错误行缺少重试按钮')
+    const retry = mocks.errorStates[0]?.onRetry
+    if (typeof retry !== 'function') throw new Error('表格视图错误块缺少重试按钮')
     retry()
     expect(mocks.query.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.query.refetch).toHaveBeenCalledWith({ cancelRefetch: false })
     expect(mocks.card.refetch).not.toHaveBeenCalled()
   })
 
@@ -697,6 +788,94 @@ describe('SitesPage batch bar placement', () => {
     const markup = renderPage()
     expect(markup).not.toContain('aria-label="批量操作"')
     expect(markup).not.toContain('pb-24')
+  })
+})
+
+describe('SitesPage batch bar during primary list failure', () => {
+  beforeEach(() => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.seedSelection.enabled = true
+  })
+
+  it('shows the bar with the seeded selection on a healthy table', () => {
+    const markup = renderPage()
+
+    expect(markup).toContain('aria-label="批量操作"')
+    expect(markup).toContain('已选 1 条')
+    expect(markup).toContain('aria-label="站点列表分页"')
+  })
+
+  it('hides the bar when cached list data fails and keeps it hidden while retrying', () => {
+    // 缓存仍在时后台刷新失败：主列表与分页被整块错误替换，操作栏不能继续操作不可见的行。
+    mocks.query.data = oldData
+    mocks.query.isError = true
+    mocks.query.isSuccess = false
+    const failed = renderPage()
+
+    expect(failed).toContain('站点列表加载失败')
+    expect(failed).not.toContain('aria-label="站点列表分页"')
+    expect(failed).not.toContain('aria-label="批量操作"')
+    expect(failed).not.toContain('已选 1 条')
+
+    const retry = mocks.errorStates[0]?.onRetry
+    if (typeof retry !== 'function') throw new Error('表格视图错误块缺少重试按钮')
+    retry()
+    expect(mocks.query.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.query.refetch).toHaveBeenCalledWith({ cancelRefetch: false })
+    expect(mocks.card.refetch).not.toHaveBeenCalled()
+
+    // 无缓存重试期间 isError 可能已短暂变 false，错误块仍展示时操作栏也保持隐藏。
+    mocks.retryOverride = (query) =>
+      query === mocks.query
+        ? { retrying: true, showError: true, retry: vi.fn() }
+        : { retrying: false, showError: false, retry: vi.fn() }
+    mocks.query.isError = false
+    const retrying = renderPage()
+
+    expect(mocks.errorStates.at(-1)).toMatchObject({ retrying: true })
+    expect(retrying).toContain('站点列表加载失败')
+    expect(retrying).not.toContain('aria-label="批量操作"')
+    expect(retrying).not.toContain('已选 1 条')
+  })
+
+  it('shows the bar again after the list recovers', () => {
+    mocks.query.isError = true
+    mocks.query.isSuccess = false
+    expect(renderPage()).not.toContain('aria-label="批量操作"')
+
+    mocks.query.isError = false
+    mocks.query.isSuccess = true
+    const recovered = renderPage()
+
+    expect(recovered).toContain('aria-label="批量操作"')
+    expect(recovered).toContain('已选 1 条')
+    expect(recovered).toContain('aria-label="站点列表分页"')
+  })
+
+  it('keeps the bar when only auxiliary queries fail', () => {
+    mocks.toolbarOptions.categoriesFailed = true
+    const categoryFailed = renderPage()
+    expect(categoryFailed).toContain('aria-label="批量操作"')
+    expect(categoryFailed).toContain('已选 1 条')
+    expect(categoryFailed).toContain('site-1.example')
+
+    mocks.toolbarOptions.categoriesFailed = false
+    mocks.favorites.isError = true
+    const favoritesFailed = renderPage()
+    expect(favoritesFailed).toContain('aria-label="批量操作"')
+    expect(favoritesFailed).toContain('已选 1 条')
+    expect(favoritesFailed).toContain('site-1.example')
+  })
+
+  it('keeps the bar when only the inactive card list has an old error', () => {
+    mocks.card.isError = true
+    mocks.card.isSuccess = false
+    const markup = renderPage()
+
+    expect(markup).toContain('aria-label="批量操作"')
+    expect(markup).toContain('已选 1 条')
+    expect(markup).toContain('aria-label="站点列表分页"')
   })
 })
 
@@ -879,5 +1058,393 @@ describe('SitesPage account count entries', () => {
     expect(markup).toContain('aria-label="查看 site-1.example 的账号（2 个）"')
     expect(markup).toContain('>账号</th>')
     expect(markup).toContain('data-testid="site-accounts-dialog"')
+  })
+})
+
+describe('SitesPage view-specific primary errors', () => {
+  it('ignores an old table list error while the card view is active and healthy', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'card' } })
+    mocks.query.isError = true
+    mocks.query.isSuccess = false
+    const markup = renderPage()
+
+    expectCardView(markup)
+    expect(markup).toContain('site-1.example')
+    expect(markup).not.toContain('站点列表加载失败')
+    expect(mocks.errorStates).toHaveLength(0)
+  })
+
+  it('ignores an old card list error while the table view is active and healthy', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.card.isError = true
+    mocks.card.isSuccess = false
+    const markup = renderPage()
+
+    expectTableView(markup)
+    expect(markup).toContain('aria-label="站点列表分页"')
+    expect(markup).not.toContain('站点列表加载失败')
+    expect(mocks.errorStates).toHaveLength(0)
+  })
+
+  it('keeps the card skeleton when the inactive table query is errored', () => {
+    mocks.query.isError = true
+    mocks.query.isSuccess = false
+    mocks.card.data = undefined
+    mocks.card.isPending = true
+    const markup = renderPage()
+
+    expect(markup).toContain('data-slot="site-group-skeleton"')
+    expect(markup).not.toContain('站点列表加载失败')
+    expect(mocks.errorStates).toHaveLength(0)
+  })
+
+  it('does not retry the inactive table list when only the category failure is shown in card view', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'card' } })
+    mocks.query.isError = true
+    mocks.query.isSuccess = false
+    mocks.toolbarOptions.categoriesFailed = true
+    renderPage()
+
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      variant: 'compact',
+      title: '分类筛选加载失败。',
+    })
+    mocks.errorStates[0]?.onRetry?.()
+    expect(mocks.toolbarOptions.retryCategories).toHaveBeenCalledTimes(1)
+    expect(mocks.query.refetch).not.toHaveBeenCalled()
+    expect(mocks.card.refetch).not.toHaveBeenCalled()
+    expect(mocks.favorites.refetch).not.toHaveBeenCalled()
+  })
+
+  it('does not retry the inactive card list when only favorites fail in table view', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.card.isError = true
+    mocks.card.isSuccess = false
+    mocks.favorites.isError = true
+    const markup = renderPage()
+
+    expectTableView(markup)
+    expect(markup).toContain('aria-label="站点列表分页"')
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      variant: 'compact',
+      title: '常用站点加载失败。',
+    })
+    mocks.errorStates[0]?.onRetry?.()
+    expect(mocks.favorites.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.favorites.refetch).toHaveBeenCalledWith({ cancelRefetch: false })
+    expect(mocks.card.refetch).not.toHaveBeenCalled()
+    expect(mocks.query.refetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('SitesPage auxiliary error states', () => {
+  it('shows one compact category bar outside the toolbar above the usable card list', () => {
+    mocks.toolbarOptions.categories = [{ name: '工具', count: 2 }]
+    mocks.toolbarOptions.categoriesFailed = true
+    const markup = renderPage()
+
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      variant: 'compact',
+      title: '分类筛选加载失败。',
+      retrying: false,
+      className: expect.stringContaining('mb-4'),
+    })
+    expect(mocks.toolbar?.categories).toEqual([{ name: '工具', count: 2 }])
+    expect(markup).toContain('<section id="site-category-工具"')
+    expect(markup).not.toContain('站点列表加载失败')
+    const toolbarAt = markup.indexOf('data-stub="site-toolbar"')
+    const errorAt = markup.indexOf('data-stub="query-error-state"')
+    const listAt = markup.indexOf('<section id="site-category-工具"')
+    expect(toolbarAt).toBeGreaterThan(-1)
+    expect(errorAt).toBeGreaterThan(toolbarAt)
+    expect(listAt).toBeGreaterThan(errorAt)
+  })
+
+  it('keeps the table and pagination usable when only categories fail', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.toolbarOptions.categoriesFailed = true
+    const markup = renderPage()
+
+    expectTableView(markup)
+    expect(markup).toContain('aria-label="站点列表分页"')
+    expect(markup).toContain('site-1.example')
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({ variant: 'compact' })
+    mocks.errorStates[0]?.onRetry?.()
+    expect(mocks.toolbarOptions.retryCategories).toHaveBeenCalledTimes(1)
+    expect(mocks.query.refetch).not.toHaveBeenCalled()
+    expect(mocks.card.refetch).not.toHaveBeenCalled()
+    expect(mocks.favorites.refetch).not.toHaveBeenCalled()
+  })
+
+  it('merges failure in categories and favorites into one compact retry for both', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.toolbarOptions.categoriesFailed = true
+    mocks.favorites.isError = true
+    const markup = renderPage()
+
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      variant: 'compact',
+      title: '分类筛选与常用站点加载失败。',
+      retrying: false,
+    })
+    expect(markup).toContain('aria-label="站点列表分页"')
+    expect(markup).toContain('site-1.example')
+    // 常用站点未知时星标保持不可操作。
+    expect(markup).toContain('aria-disabled="true"')
+    mocks.errorStates[0]?.onRetry?.()
+    expect(mocks.toolbarOptions.retryCategories).toHaveBeenCalledTimes(1)
+    expect(mocks.favorites.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.favorites.refetch).toHaveBeenCalledWith({ cancelRefetch: false })
+    expect(mocks.query.refetch).not.toHaveBeenCalled()
+    expect(mocks.card.refetch).not.toHaveBeenCalled()
+  })
+
+  it('shows only the block when the active list and auxiliary items fail together', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.query.isError = true
+    mocks.query.isSuccess = false
+    mocks.toolbarOptions.categoriesFailed = true
+    mocks.favorites.isError = true
+    const markup = renderPage()
+
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      title: '站点列表加载失败。',
+      description: '请检查网络后重试。',
+      retrying: false,
+    })
+    expect(mocks.errorStates[0]?.variant).toBeUndefined()
+    expect(markup).toContain('data-stub="site-toolbar"')
+    expect(markup).not.toContain('分类筛选加载失败')
+    expect(markup).not.toContain('常用站点加载失败')
+    expect(markup).not.toContain('site-1.example')
+    expect(markup).not.toContain('data-slot="skeleton"')
+    expect(markup).not.toContain('还没有站点')
+    expect(markup).not.toContain('aria-label="站点列表分页"')
+
+    mocks.errorStates[0]?.onRetry?.()
+    expect(mocks.query.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.query.refetch).toHaveBeenCalledWith({ cancelRefetch: false })
+    expect(mocks.toolbarOptions.retryCategories).toHaveBeenCalledTimes(1)
+    expect(mocks.favorites.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.favorites.refetch).toHaveBeenCalledWith({ cancelRefetch: false })
+    expect(mocks.card.refetch).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the compact bar when the list recovers while auxiliary failures remain', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.query.isError = false
+    mocks.query.isSuccess = true
+    mocks.toolbarOptions.categoriesFailed = true
+    mocks.favorites.isError = true
+    const markup = renderPage()
+
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      variant: 'compact',
+      title: '分类筛选与常用站点加载失败。',
+    })
+    expect(markup).toContain('site-1.example')
+    expect(markup).toContain('aria-label="站点列表分页"')
+    expect(markup).not.toContain('站点列表加载失败')
+    mocks.errorStates[0]?.onRetry?.()
+    expect(mocks.toolbarOptions.retryCategories).toHaveBeenCalledTimes(1)
+    expect(mocks.favorites.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.query.refetch).not.toHaveBeenCalled()
+  })
+
+  it('keeps the block and retries only still-failed items after categories recover first', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.query.isError = true
+    mocks.query.isSuccess = false
+    mocks.toolbarOptions.categoriesFailed = false
+    mocks.favorites.isError = true
+    renderPage()
+
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]?.variant).toBeUndefined()
+    mocks.errorStates[0]?.onRetry?.()
+    expect(mocks.query.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.favorites.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.toolbarOptions.retryCategories).not.toHaveBeenCalled()
+  })
+
+  it('keeps the compact bar visible with retrying feedback during a no-cache category retry', () => {
+    mocks.toolbarOptions.categoriesFailed = true
+    mocks.toolbarOptions.categoriesRetrying = true
+    const markup = renderPage()
+
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      variant: 'compact',
+      title: '分类筛选加载失败。',
+      retrying: true,
+    })
+    expect(markup).toContain('<section id="site-category-工具"')
+  })
+
+  it('keeps the list block visible with retrying feedback while every failed item is in flight', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.query.isError = false
+    mocks.query.isSuccess = false
+    mocks.toolbarOptions.categoriesFailed = true
+    mocks.toolbarOptions.categoriesRetrying = true
+    mocks.retryOverride = (query) => {
+      if (query === mocks.query) return { retrying: true, showError: true, retry: vi.fn() }
+      return { retrying: false, showError: false, retry: vi.fn() }
+    }
+    const markup = renderPage()
+
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      title: '站点列表加载失败。',
+      retrying: true,
+    })
+    expect(mocks.errorStates[0]?.variant).toBeUndefined()
+    expect(markup).not.toContain('分类筛选加载失败')
+  })
+
+  it('allows retrying newly failed auxiliary items while another failed item is already retrying', () => {
+    mocks.toolbarOptions.categoriesFailed = true
+    mocks.toolbarOptions.categoriesRetrying = true
+    mocks.favorites.isError = true
+    renderPage()
+
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      variant: 'compact',
+      title: '分类筛选与常用站点加载失败。',
+      retrying: false,
+    })
+    mocks.errorStates[0]?.onRetry?.()
+    expect(mocks.favorites.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.toolbarOptions.retryCategories).not.toHaveBeenCalled()
+  })
+
+  it('allows retrying a newly failed list while an auxiliary retry is in flight', () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.query.isError = true
+    mocks.query.isSuccess = false
+    mocks.toolbarOptions.categoriesFailed = true
+    mocks.toolbarOptions.categoriesRetrying = true
+    renderPage()
+
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      title: '站点列表加载失败。',
+      retrying: false,
+    })
+    mocks.errorStates[0]?.onRetry?.()
+    expect(mocks.query.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.toolbarOptions.retryCategories).not.toHaveBeenCalled()
+  })
+})
+
+describe('SitesPage error retry wiring', () => {
+  it('scopes the list retries to the active query keys including filters and pagination', () => {
+    mocks.listState = { category: null, active: 'all', q: '', page: 2, pageSize: 20 }
+    renderPage()
+    const tableScope = mocks.retryCalls.find((call) => call.query === mocks.query)?.scope
+    expect(tableScope).toBe(mocks.listState)
+    const cardScope = mocks.retryCalls.find((call) => call.query === mocks.card)?.scope
+    expect(cardScope).toEqual({ q: undefined, category: undefined, active: undefined })
+    expect(cardScope).not.toHaveProperty('page')
+    expect(cardScope).not.toHaveProperty('pageSize')
+
+    // 翻页与搜索/筛选变化都会切换表格范围，避免旧范围的重试收尾影响新范围。
+    const nextState: SiteListStateMock = {
+      ...mocks.listState,
+      page: 3,
+      q: 'nas',
+      category: '工具',
+      active: 'active',
+    }
+    mocks.listState = nextState
+    renderPage()
+    const latestTableScope = mocks.retryCalls
+      .filter((call) => call.query === mocks.query)
+      .at(-1)?.scope
+    expect(latestTableScope).toBe(nextState)
+    expect(latestTableScope).not.toBe(tableScope)
+    const latestCardScope = mocks.retryCalls
+      .filter((call) => call.query === mocks.card)
+      .at(-1)?.scope
+    expect(latestCardScope).toEqual({ q: 'nas', category: '工具', active: true })
+    expect(latestCardScope).not.toHaveProperty('page')
+  })
+
+  it('retries only the failed table list and ignores rapid duplicate triggers', async () => {
+    mocks.desktopLayout = true
+    stubStorage({ initial: { 'loom-sites-view': 'table' } })
+    mocks.query.isError = true
+    mocks.query.isSuccess = false
+    renderPage()
+    const retry = mocks.errorStates[0]?.onRetry
+    if (typeof retry !== 'function') throw new Error('表格视图错误块缺少重试按钮')
+
+    retry()
+    retry()
+    expect(mocks.query.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.query.refetch).toHaveBeenCalledWith({ cancelRefetch: false })
+    expect(mocks.card.refetch).not.toHaveBeenCalled()
+    expect(mocks.toolbarOptions.retryCategories).not.toHaveBeenCalled()
+    expect(mocks.favorites.refetch).not.toHaveBeenCalled()
+
+    // 第一轮结束后仍失败可再次重试，健康项仍不重发。
+    await flush()
+    retry()
+    expect(mocks.query.refetch).toHaveBeenCalledTimes(2)
+    expect(mocks.card.refetch).not.toHaveBeenCalled()
+    expect(mocks.toolbarOptions.retryCategories).not.toHaveBeenCalled()
+    expect(mocks.favorites.refetch).not.toHaveBeenCalled()
+  })
+
+  it('retries only the failed card list and ignores rapid duplicate triggers', async () => {
+    mocks.card.isError = true
+    mocks.card.isSuccess = false
+    renderPage()
+    const retry = mocks.errorStates[0]?.onRetry
+    if (typeof retry !== 'function') throw new Error('卡片视图错误块缺少重试按钮')
+
+    retry()
+    retry()
+    expect(mocks.card.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.card.refetch).toHaveBeenCalledWith({ cancelRefetch: false })
+    expect(mocks.query.refetch).not.toHaveBeenCalled()
+    expect(mocks.favorites.refetch).not.toHaveBeenCalled()
+
+    await flush()
+    retry()
+    expect(mocks.card.refetch).toHaveBeenCalledTimes(2)
+    expect(mocks.query.refetch).not.toHaveBeenCalled()
+  })
+
+  it('retries only still-failed auxiliary items after a partial recovery', () => {
+    mocks.toolbarOptions.categoriesFailed = true
+    mocks.toolbarOptions.categoriesRetrying = true
+    mocks.favorites.isError = true
+    renderPage()
+
+    mocks.errorStates[0]?.onRetry?.()
+    expect(mocks.favorites.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.toolbarOptions.retryCategories).not.toHaveBeenCalled()
+    expect(mocks.query.refetch).not.toHaveBeenCalled()
+    expect(mocks.card.refetch).not.toHaveBeenCalled()
   })
 })

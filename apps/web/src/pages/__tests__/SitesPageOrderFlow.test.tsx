@@ -120,6 +120,14 @@ vi.mock('@/components/sites/use-site-favorites', () => ({
     refetch: vi.fn(),
   }),
 }))
+vi.mock('@/components/sites/use-site-toolbar-options', () => ({
+  useSiteToolbarOptions: () => ({
+    categories: [],
+    categoriesFailed: false,
+    categoriesRetrying: false,
+    retryCategories: vi.fn(),
+  }),
+}))
 
 /** 可控 promise：手动决定校准/重试 GET 的返回时机。 */
 function deferred<T>(): {

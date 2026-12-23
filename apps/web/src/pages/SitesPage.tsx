@@ -13,7 +13,12 @@ import { SiteFormDialog } from '@/components/sites/SiteFormDialog'
 import { SiteGroupsSkeleton } from '@/components/sites/SiteGroupsSkeleton'
 import { SiteTable, SITE_TABLE_SKELETON_COLUMNS } from '@/components/sites/SiteTable'
 import { SiteToolbar } from '@/components/sites/SiteToolbar'
-import { describeFavoriteOrderError, describeSiteError } from '@/components/sites/site-errors'
+import { createSiteRetryGroup } from '@/components/sites/site-retry-group'
+import {
+  describeFavoriteOrderError,
+  describeSiteAuxErrorTitle,
+  describeSiteError,
+} from '@/components/sites/site-errors'
 import { shouldRestoreFavoriteStarFocus } from '@/components/sites/site-focus'
 import {
   createSelection,
@@ -55,6 +60,7 @@ import { pickFavoriteSites } from '@/components/sites/site-groups'
 import { useSiteAllSites } from '@/components/sites/use-site-all'
 import { useSiteFavorites } from '@/components/sites/use-site-favorites'
 import { useSiteList } from '@/components/sites/use-site-list'
+import { useSiteToolbarOptions } from '@/components/sites/use-site-toolbar-options'
 import { useSiteView } from '@/components/sites/use-site-view'
 import { toggleSiteFavorite } from '@/components/sites/site-favorite-toggle'
 import { usePendingIds } from '@/components/sites/use-pending-ids'
@@ -62,6 +68,8 @@ import { isUsableDialogOpener, shouldRestoreLayoutFocus } from '@/components/sit
 import { NotesDialog } from '@/components/shared/NotesDialog'
 import { Pagination } from '@/components/shared/Pagination'
 import { ListFillSkeleton } from '@/components/shared/ListFillSkeleton'
+import { QueryErrorState } from '@/components/shared/QueryErrorState'
+import { useQueryRetry } from '@/components/shared/use-query-retry'
 import {
   TABLE_FILL_BODY_CLASS,
   TABLE_FILL_PAGE_CLASS,
@@ -73,7 +81,6 @@ import { listPageLoading, searchDebouncePending } from '@/components/shared/use-
 import { focusFirstVisible } from '@/lib/focus'
 import { cn } from '@/lib/utils'
 import { useMediaQuery } from '@/lib/use-media-query'
-import { Button } from '@/components/ui/button'
 
 /** 与 Tailwind 的 lg 断点一致（64rem = 1024px）：以下只显示卡片，及以上显示所选视图。 */
 const DESKTOP_LAYOUT_QUERY = '(min-width: 64rem)'
@@ -90,18 +97,6 @@ interface FavoriteToggleVariables {
   site: SiteRow
   /** true 加入常用，false 取消常用。 */
   favorite: boolean
-}
-
-/** 列表加载失败的错误行：卡片与表格视图共用文案，仅重试的查询不同。 */
-function listErrorRow(message: string, onRetry: () => void) {
-  return (
-    <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-      <span>{message}</span>
-      <Button type="button" variant="link" onClick={onRetry}>
-        重试
-      </Button>
-    </div>
-  )
 }
 
 export default function SitesPage() {
@@ -123,9 +118,22 @@ export default function SitesPage() {
     clearFilters,
     query,
   } = useSiteList({ enabled: view === 'table' })
-  // 卡片筛选不含分页；React Query 按内容序列化缓存键，翻页/改每页条数不会触发整表重取。
-  const cardFilters = toSiteListFilters(state)
+  const { categories, categoriesFailed, categoriesRetrying, retryCategories } =
+    useSiteToolbarOptions()
+  // 卡片筛选不含分页；按筛选字段本身保持引用稳定，既作缓存键也作卡片列表的重试范围。
+  const { q, category, active } = state
+  const cardFilters = useMemo(
+    () => toSiteListFilters({ q, category, active }),
+    [q, category, active],
+  )
+  // 卡片视图整表加载使用内容筛选键：React Query 按内容序列化缓存键，翻页/改每页条数不会触发整表重取。
   const cardQuery = useSiteAllSites({ filters: cardFilters, enabled: view === 'card' })
+  // 两个列表各有独立重试范围：表格跟随完整查询条件（含分页），卡片跟随不含分页的筛选内容。
+  // 只有当前视图的主列表参与错误展示与重试，未启用视图的旧错误或在途状态不影响当前视图。
+  const tableRetry = useQueryRetry(query, state)
+  const cardRetry = useQueryRetry(cardQuery, cardFilters)
+  const activeListRetry = view === 'card' ? cardRetry : tableRetry
+  const listFailed = activeListRetry.showError
   const cardSites = cardQuery.data?.sites ?? []
   const cardTotal = cardQuery.data?.total ?? 0
 
@@ -138,7 +146,7 @@ export default function SitesPage() {
   // 桌面表格视图加载中或有数据时启用填满视口的布局（见 list-layout.ts）；
   // 卡片视图（含站点页的桌面卡片）保持整页滚动，不受影响。
   const fill = tableFillsViewport({
-    isError: query.isError,
+    isError: listFailed,
     loading,
     total: query.data?.total,
     tableView: view === 'table',
@@ -376,6 +384,7 @@ export default function SitesPage() {
   // 常用站点：页面级单实例查询，两个视图的星标共用同一份缓存；
   // 未知（加载中/失败）时星标不可操作，不把未知当作全未收藏。
   const favoritesQuery = useSiteFavorites()
+  const favoritesRetry = useQueryRetry(favoritesQuery)
   const favoriteSiteIds = favoritesQuery.data?.siteIds
   const favoriteIdsSet = useMemo(() => new Set(favoriteSiteIds ?? []), [favoriteSiteIds])
 
@@ -430,7 +439,7 @@ export default function SitesPage() {
   // - 写请求被拒绝（含 409）：onWriteRejected 在收到 PUT 错误时立即撤下预览并
   //   提示一次（不等校准），展示回落到缓存里最近可信的服务端顺序；校准 GET 由
   //   saveFavoriteOrder 继续等待，mutation 结算前 isPending 保持，锁不会提前释放。
-  // - 写成功但校准重取失败：查询保持真实错误态（页面错误行提供只读 GET 重试），
+  // - 写成功但校准重取失败：查询保持真实错误态（页面错误提示提供只读 GET 重试），
   //   refreshFailedOrder 按刚保存的顺序临时展示；重试或后台重取一旦成功，查询
   //   回到成功态，临时顺序随即撤下，期间不允许基于不确定顺序发起新写请求。
   const [pendingOrder, setPendingOrder] = useState<number[] | null>(null)
@@ -461,7 +470,7 @@ export default function SitesPage() {
       // saveFavoriteOrder 返回前已完成失效重取；撤下预览即回到服务端最新顺序。
       setPendingOrder(null)
       if (result.outcome === 'refresh-failed') {
-        // 已保存但刷新失败：查询保持错误态（错误行提供只读 GET 重试），界面暂按
+        // 已保存但刷新失败：查询保持错误态（错误提示提供只读 GET 重试），界面暂按
         // 刚保存的顺序展示，不把写请求快照写进缓存——那会把错误态翻回成功态、
         // 吞掉重试入口；查询回到成功态时由下方 effect 自动撤下临时顺序。
         setRefreshFailedOrder(result.savedOrder)
@@ -473,7 +482,7 @@ export default function SitesPage() {
   })
 
   // 刷新失败期间的临时顺序只保留到查询恢复成功为止：只读重试或后台重取一旦
-  // 成功，服务端数据就位，撤下临时顺序，错误行随 isError 翻转一起消失。
+  // 成功，服务端数据就位，撤下临时顺序，错误提示随查询恢复一起消失。
   const favoritesReady = favoritesQuery.isSuccess
   useEffect(() => {
     if (refreshFailedOrder !== null && favoritesReady) setRefreshFailedOrder(null)
@@ -511,6 +520,20 @@ export default function SitesPage() {
     reorderMutation.mutate({ expected: expectedIds, next: nextIds })
   }
 
+  const favoritesFailed = favoritesRetry.showError
+  const auxErrorTitle = describeSiteAuxErrorTitle({
+    categoriesFailed,
+    favoritesFailed,
+    favoritesRefreshFailed: refreshFailedOrder !== null,
+  })
+  // 当前错误区域负责当前视图主列表与辅助项（分类筛选、常用站点）：只触发失败且
+  // 未在重试中的项；未启用视图的列表不参与。重试只重新读取数据，不重复提交排序。
+  const retryGroup = createSiteRetryGroup([
+    { failed: listFailed, retrying: activeListRetry.retrying, retry: activeListRetry.retry },
+    { failed: categoriesFailed, retrying: categoriesRetrying, retry: retryCategories },
+    { failed: favoritesFailed, retrying: favoritesRetry.retrying, retry: favoritesRetry.retry },
+  ])
+
   return (
     <div
       className={cn('w-full', fill && TABLE_FILL_PAGE_CLASS)}
@@ -534,6 +557,7 @@ export default function SitesPage() {
         onCategoryChange={setCategory}
         active={state.active}
         onActiveChange={setActive}
+        categories={categories}
         onCreate={openCreate}
         createButtonRef={createButtonRef}
         view={view}
@@ -543,17 +567,27 @@ export default function SitesPage() {
       <p role="status" aria-live="polite" className="sr-only">
         {totalAnnouncement}
       </p>
-      {/* 收藏数据失败不阻塞列表，但星标进入不可操作的未知态；给出可重试的错误行。
-          刷新失败期（顺序已保存）与加载失败共用同一只读 GET 重试入口，文案区分。 */}
-      {favoritesQuery.isError &&
-        listErrorRow(
-          refreshFailedOrder !== null ? '常用站点顺序已保存，但刷新失败。' : '常用站点加载失败。',
-          () => void favoritesQuery.refetch(),
-        )}
-      {view === 'card' ? (
-        cardQuery.isError ? (
-          listErrorRow('站点列表加载失败。', () => void cardQuery.refetch())
-        ) : loading ? (
+      {/* 当前视图的主列表失败时只显示整块错误；辅助项（分类筛选、常用站点）失败时
+          在工具栏外、列表上方给一条紧凑提示并保留可用内容。两者同时失败只有一个块，
+          重试只发给失败且未在重试中的项；常用站点顺序已保存但刷新失败沿用只读重试。 */}
+      {listFailed ? (
+        <QueryErrorState
+          title="站点列表加载失败。"
+          description="请检查网络后重试。"
+          onRetry={retryGroup.retry}
+          retrying={retryGroup.retrying}
+        />
+      ) : auxErrorTitle ? (
+        <QueryErrorState
+          variant="compact"
+          title={auxErrorTitle}
+          onRetry={retryGroup.retry}
+          retrying={retryGroup.retrying}
+          className="mb-4 shrink-0"
+        />
+      ) : null}
+      {listFailed ? null : view === 'card' ? (
+        loading ? (
           // 卡片视图加载骨架：分类分组的样子，没有分页占位。
           <SiteGroupsSkeleton />
         ) : (
@@ -575,8 +609,6 @@ export default function SitesPage() {
             />
           </div>
         )
-      ) : query.isError ? (
-        listErrorRow('站点列表加载失败。', () => void query.refetch())
       ) : loading ? (
         // 表格视图加载骨架：只在桌面出现，没有窄屏卡片占位。
         <ListFillSkeleton columns={SITE_TABLE_SKELETON_COLUMNS} />
@@ -620,8 +652,10 @@ export default function SitesPage() {
         </div>
       )}
       {/* 批量操作栏：放在动画容器之外，transform 会让 fixed 失效；
-          勾选只在表格视图产生，操作栏随之只在有勾选时出现。 */}
-      {selectedItems.length > 0 && (
+          勾选只在表格视图产生，操作栏随之只在有勾选时出现。当前主列表失败（含错误块
+          重试期间）时表格已被整块错误替换，操作栏不渲染，避免对看不见的行执行批量
+          删除；勾选状态本身保留，列表恢复后按原选择规则重新显示。 */}
+      {!listFailed && selectedItems.length > 0 && (
         <SiteBatchBar
           count={selectedItems.length}
           onDelete={openBatchDelete}

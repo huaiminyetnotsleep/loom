@@ -78,7 +78,9 @@ export interface SiteListFilters {
 }
 
 /** 把查询条件转换为筛选部分；空筛选值不发送。 */
-export function toSiteListFilters(state: SiteListState): SiteListFilters {
+export function toSiteListFilters(
+  state: Pick<SiteListState, 'q' | 'category' | 'active'>,
+): SiteListFilters {
   return {
     q: state.q || undefined,
     category: state.category ?? undefined,
