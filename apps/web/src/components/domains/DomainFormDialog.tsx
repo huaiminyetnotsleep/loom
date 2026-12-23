@@ -1,17 +1,40 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createDomain, domainsQueryKey, listTags, tagsQueryKey, updateDomain } from '@/api'
 import { ApiError } from '@/api/client'
 import { confirmPendingTag } from '@/components/shared/tag-input'
-import { addTag, withLinkAccountId, withLinkSiteId } from './domain-form'
+import {
+  addTag,
+  canQuickCreateAccount,
+  getLinkSiteId,
+  initialFormValues,
+  toDomainInput,
+  withCreatedSiteLink,
+  withLinkAccountId,
+  withLinkSiteId,
+} from './domain-form'
 import type { DomainFormValues, DomainLinkGroup } from './domain-form'
 import { DomainLinkFields } from './DomainLinkFields'
 import { invalidateDomainSites } from './invalidate-domain-sites'
 import { DomainTagInput } from './DomainTagInput'
-import type { DomainRow } from '@/api'
+import type { AccountRow, DomainRow, SiteListRow, SiteRow } from '@/api'
 import { splitDomainSaveError, withoutGroupLinkErrors } from './domain-errors'
 import type { DomainLinkFieldPath } from './domain-errors'
 import { notifyDomainCreated, notifyDomainUpdated } from './domain-toast'
+import {
+  getUnfilteredAccountsUpdateCount,
+  useAccountAllAccounts,
+} from '@/components/accounts/use-account-all'
+import { getUnfilteredCardSitesUpdateCount, useSiteAllSites } from '@/components/sites/use-site-all'
+import { AccountFormDialogCore } from '@/components/accounts/AccountFormDialogCore'
+import { SiteFormDialog } from '@/components/sites/SiteFormDialog'
+import {
+  resolveAccountCandidates,
+  resolveFixedSite,
+  resolveLinkSummaries,
+  resolveSiteCandidates,
+} from './domain-link-candidates'
+import type { CreatedAccountCandidate, CreatedSiteCandidate } from './domain-link-candidates'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -23,7 +46,20 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { initialFormValues, toDomainInput } from './domain-form'
+
+const EMPTY_SITES: readonly SiteListRow[] = []
+const EMPTY_ACCOUNTS: readonly AccountRow[] = []
+
+type SubDialogKind = 'site' | 'account'
+
+interface SubDialogTarget {
+  kind: SubDialogKind
+  group: DomainLinkGroup
+}
+
+interface ActiveSubDialog extends SubDialogTarget {
+  session: number
+}
 
 export interface DomainFormDialogProps {
   open: boolean
@@ -56,12 +92,69 @@ export function DomainFormDialog({
   const [tagMessage, setTagMessage] = useState<string | null>(null)
   // 400 details 归位到关联下拉的文案；键是关联字段的请求体 path。
   const [linkErrors, setLinkErrors] = useState<Partial<Record<DomainLinkFieldPath, string>>>({})
+  const [subDialog, setSubDialog] = useState<SubDialogTarget | null>(null)
+  // 本次表单会话里快捷新建的站点与账号：创建响应行和当时的整表成功更新次数基线。
+  // 创建后的权威刷新尚未成功落地时用来补齐候选与显示概要，不写进整表缓存。
+  const [createdSites, setCreatedSites] = useState<CreatedSiteCandidate[]>([])
+  const [createdAccounts, setCreatedAccounts] = useState<CreatedAccountCandidate[]>([])
+
   const tagInputRef = useRef<HTMLInputElement>(null)
   const nameInputRef = useRef<HTMLInputElement>(null)
+  const registrarSiteButtonRef = useRef<HTMLButtonElement>(null)
+  const registrarAccountButtonRef = useRef<HTMLButtonElement>(null)
+  const dnsSiteButtonRef = useRef<HTMLButtonElement>(null)
+  const dnsAccountButtonRef = useRef<HTMLButtonElement>(null)
+  const newSiteButtonRefs = { registrar: registrarSiteButtonRef, dns: dnsSiteButtonRef }
+  const newAccountButtonRefs = {
+    registrar: registrarAccountButtonRef,
+    dns: dnsAccountButtonRef,
+  }
+
+  // 表单会话号：每次打开/关闭、切换域名或模板时递增，连同子弹窗引用一起隔离
+  // 上一会话迟到的快捷新建回调与临时名称。
+  const sessionRef = useRef(0)
+  const subDialogRef = useRef<ActiveSubDialog | null>(null)
+  // 关闭子弹窗后焦点归还的目标：由打开它的对应 + 决定；只在自动聚焦回调里消费。
+  const returnFocusRef = useRef<SubDialogTarget | null>(null)
+
+  // 两组下拉与子弹窗共用的整表候选：只在弹窗打开时请求，快捷新建行合并进解析结果。
+  const sitesQuery = useSiteAllSites({ filters: {}, enabled: open })
+  const accountsQuery = useAccountAllAccounts({ enabled: open })
+  const tableSites = sitesQuery.data?.sites ?? EMPTY_SITES
+  const tableAccounts = accountsQuery.data?.rows ?? EMPTY_ACCOUNTS
+  const sitesUpdateCount = sitesQuery.dataUpdateCount ?? 0
+  const accountsUpdateCount = accountsQuery.dataUpdateCount ?? 0
+  const sites = useMemo(
+    () => resolveSiteCandidates(tableSites, createdSites, sitesUpdateCount),
+    [tableSites, createdSites, sitesUpdateCount],
+  )
+  const accounts = useMemo(
+    () => resolveAccountCandidates(tableAccounts, createdAccounts, accountsUpdateCount),
+    [tableAccounts, createdAccounts, accountsUpdateCount],
+  )
+  const accountsRef = useRef(accounts)
+  useEffect(() => {
+    accountsRef.current = accounts
+  }, [accounts])
+  // 候选可用（数据已返回且没有失败）才按候选判定停用/删除；加载中或加载失败时
+  // 改用域名自带的概要显示已选项。
+  const sitesReady = sitesQuery.data !== undefined && !sitesQuery.isError
+  const accountsReady = accountsQuery.data !== undefined && !accountsQuery.isError
+  // 显示概要：优先域名自带概要，选中本次快捷新建的记录时用解析后的候选名称兜底，
+  // 普通后台刷新（sites/accounts 变化）不会重置表单草稿。
+  const linkSummaries = resolveLinkSummaries(values, source, sites, accounts)
+
   const tagsQuery = useQuery({ queryKey: tagsQueryKey, queryFn: listTags, enabled: open })
 
-  // 每次打开时按目标域名重置：编辑取当前值，新建可带模板（“以此新建”）或清空；同时清掉上次的错误提示。
+  // 每次打开/关闭、切换域名或模板时开启新会话：让上一会话迟到的快捷新建回调失效，
+  // 并清掉临时新建候选、错误提示与子弹窗状态；关闭状态下不写入表单值。
   useEffect(() => {
+    sessionRef.current += 1
+    subDialogRef.current = null
+    returnFocusRef.current = null
+    setSubDialog(null)
+    setCreatedSites([])
+    setCreatedAccounts([])
     if (!open) return
     setValues(initialFormValues(domain, template))
     setMessage(null)
@@ -113,9 +206,18 @@ export function DomainFormDialog({
       setMessage(message)
     },
   })
+  const saving = mutation.isPending
+
+  // 外层关闭统一入口：快捷新建子弹窗打开期间拦截，避免整体关闭把子层请求或草稿一起丢掉。
+  const handleOpenChange = (next: boolean) => {
+    if (!next && subDialogRef.current !== null) return
+    onOpenChange(next)
+  }
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
+    // 外层提交在子弹窗打开期间一律拦截，避免子层操作误提交域名表单。
+    if (subDialogRef.current !== null) return
     // 先并入输入框里未确认的标签；出错时聚焦标签输入框并保留输入。
     const pending = confirmPendingTag(values, addTag)
     if (pending.error) {
@@ -143,120 +245,238 @@ export function DomainFormDialog({
     clearGroupLinkErrors(group)
   }
 
+  const openSubDialog = (kind: SubDialogKind, group: DomainLinkGroup) => {
+    if (!open || saving || subDialogRef.current !== null) return
+    const target: SubDialogTarget = { kind, group }
+    subDialogRef.current = { ...target, session: sessionRef.current }
+    returnFocusRef.current = target
+    setSubDialog(target)
+  }
+
+  const openNewSiteDialog = (group: DomainLinkGroup) => {
+    openSubDialog('site', group)
+  }
+
+  const openNewAccountDialog = (group: DomainLinkGroup) => {
+    if (!canQuickCreateAccount(getLinkSiteId(values, group), sites, sitesReady)) return
+    openSubDialog('account', group)
+  }
+
+  const closeSubDialog = (kind: SubDialogKind) => {
+    if (subDialogRef.current?.kind !== kind) return
+    subDialogRef.current = null
+    setSubDialog(null)
+  }
+
+  const handleSiteDialogOpenChange = (next: boolean) => {
+    if (!next) closeSubDialog('site')
+  }
+
+  const handleAccountDialogOpenChange = (next: boolean) => {
+    if (!next) closeSubDialog('account')
+  }
+
+  // 新站点已由子弹窗独立保存：只回填触发组，按既有兼容规则保留/清空该组账号，
+  // 另存为本次会话的临时候选；不自动提交域名，取消域名也不会回滚已建记录。
+  // 子弹窗在交还回调前已取消并等待旧整表请求结束、随后才启动创建后的刷新，
+  // 所以此刻读到的成功更新次数就是创建基线，不依赖毫秒时间比较。
+  const handleSiteCreated = (site: SiteRow) => {
+    const active = subDialogRef.current
+    if (!active || active.kind !== 'site' || active.session !== sessionRef.current) return
+    const tableUpdateCountAtCreation = getUnfilteredCardSitesUpdateCount(queryClient)
+    setCreatedSites((prev) => [
+      ...prev.filter((entry) => entry.site.id !== site.id),
+      { site, tableUpdateCountAtCreation },
+    ])
+    setValues((prev) => withCreatedSiteLink(prev, active.group, site.id, accountsRef.current))
+    clearGroupLinkErrors(active.group)
+  }
+
+  // 新账号已独立保存：只把创建响应回填到触发组，其余草稿与另一组选择不动。
+  const handleAccountCreated = (account: AccountRow) => {
+    const active = subDialogRef.current
+    if (!active || active.kind !== 'account' || active.session !== sessionRef.current) return
+    const tableUpdateCountAtCreation = getUnfilteredAccountsUpdateCount(queryClient)
+    setCreatedAccounts((prev) => [
+      ...prev.filter((entry) => entry.account.id !== account.id),
+      { account, tableUpdateCountAtCreation },
+    ])
+    setValues((prev) => withLinkAccountId(prev, active.group, account.id))
+    clearGroupLinkErrors(active.group)
+  }
+
+  const handleSubDialogCloseAutoFocus = (kind: SubDialogKind, event: Event) => {
+    event.preventDefault()
+    // 外层已关闭或另一个子弹窗已经接管时不抢焦点；正常关闭把焦点还给打开它的 +。
+    if (!open || subDialogRef.current !== null) return
+    const target = returnFocusRef.current
+    if (!target || target.kind !== kind) return
+    returnFocusRef.current = null
+    const buttonRefs = target.kind === 'site' ? newSiteButtonRefs : newAccountButtonRefs
+    buttonRefs[target.group].current?.focus()
+  }
+
+  // 账号子弹窗固定当前组站点：编号取自表单值，名称优先用解析后的候选（含刚新建的站点），
+  // 其次用域名概要里匹配的名称。
+  const accountDialogGroup = subDialog?.kind === 'account' ? subDialog.group : null
+  const accountFixedSite =
+    accountDialogGroup === null
+      ? null
+      : resolveFixedSite(
+          getLinkSiteId(values, accountDialogGroup),
+          sites,
+          accountDialogGroup === 'registrar' ? linkSummaries.registrarSite : linkSummaries.dnsSite,
+        )
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        onCloseAutoFocus={onCloseAutoFocus}
-        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg md:max-w-xl"
-      >
-        <div className="shrink-0 border-b border-border/70 px-5 py-4">
-          <DialogHeader className="pr-8">
-            <DialogTitle>{editing ? '编辑域名' : '新建域名'}</DialogTitle>
-            <DialogDescription className="sr-only">
-              填写域名、注册日期、到期日期、注册商与 DNS 的站点和账号、标签与备注
-            </DialogDescription>
-          </DialogHeader>
-        </div>
-        <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="domain-form-name">域名</Label>
-              <Input
-                id="domain-form-name"
-                ref={nameInputRef}
-                value={values.name}
-                onChange={(event) => setValues((prev) => ({ ...prev, name: event.target.value }))}
-                placeholder="example.com"
-                className="h-10 sm:h-8"
-                required
-              />
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    <>
+      <Dialog open={open} onOpenChange={handleOpenChange}>
+        <DialogContent
+          onCloseAutoFocus={onCloseAutoFocus}
+          onEscapeKeyDown={(event) => {
+            if (subDialogRef.current !== null) event.preventDefault()
+          }}
+          onInteractOutside={(event) => {
+            if (subDialogRef.current !== null) event.preventDefault()
+          }}
+          className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg md:max-w-xl"
+        >
+          <div className="shrink-0 border-b border-border/70 px-5 py-4">
+            <DialogHeader className="pr-8">
+              <DialogTitle>{editing ? '编辑域名' : '新建域名'}</DialogTitle>
+              <DialogDescription className="sr-only">
+                填写域名、注册日期、到期日期、注册商与 DNS 的站点和账号、标签与备注
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+          <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
               <div className="space-y-1.5">
-                <Label htmlFor="domain-form-registered">注册日期（选填）</Label>
+                <Label htmlFor="domain-form-name">域名</Label>
                 <Input
-                  id="domain-form-registered"
-                  type="date"
-                  value={values.registeredOn}
-                  onChange={(event) =>
-                    setValues((prev) => ({ ...prev, registeredOn: event.target.value }))
-                  }
-                  className="h-10 sm:h-8"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="domain-form-expires">到期日期</Label>
-                <Input
-                  id="domain-form-expires"
-                  type="date"
-                  value={values.expiresOn}
-                  onChange={(event) =>
-                    setValues((prev) => ({ ...prev, expiresOn: event.target.value }))
-                  }
+                  id="domain-form-name"
+                  ref={nameInputRef}
+                  value={values.name}
+                  onChange={(event) => setValues((prev) => ({ ...prev, name: event.target.value }))}
+                  placeholder="example.com"
                   className="h-10 sm:h-8"
                   required
                 />
               </div>
-            </div>
-            <DomainLinkFields
-              open={open}
-              values={values}
-              summaries={{
-                registrarSite: source?.registrar_site ?? null,
-                registrarAccount: source?.registrar_account ?? null,
-                dnsSite: source?.dns_site ?? null,
-                dnsAccount: source?.dns_account ?? null,
-              }}
-              errors={linkErrors}
-              onSiteChange={handleLinkSiteChange}
-              onAccountChange={handleLinkAccountChange}
-            />
-            <DomainTagInput
-              tags={values.tags}
-              tagInput={values.tagInput}
-              error={tagMessage}
-              inputRef={tagInputRef}
-              suggestions={tagsQuery.data?.tags}
-              queryError={tagsQuery.isError}
-              onRetry={() => void tagsQuery.refetch()}
-              onChange={(tags, tagInput) => setValues((prev) => ({ ...prev, tags, tagInput }))}
-              onTagsChange={(tags) => setValues((prev) => ({ ...prev, tags }))}
-              onTagInputChange={(tagInput) => setValues((prev) => ({ ...prev, tagInput }))}
-              onErrorChange={setTagMessage}
-            />
-            <div className="space-y-1.5">
-              <Label htmlFor="domain-form-notes">备注</Label>
-              <Textarea
-                id="domain-form-notes"
-                value={values.notes}
-                onChange={(event) => setValues((prev) => ({ ...prev, notes: event.target.value }))}
-                maxLength={2000}
-                className="min-h-20 sm:min-h-16"
-                placeholder="可选，比如在哪注册、怎么续费"
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="domain-form-registered">注册日期（选填）</Label>
+                  <Input
+                    id="domain-form-registered"
+                    type="date"
+                    value={values.registeredOn}
+                    onChange={(event) =>
+                      setValues((prev) => ({ ...prev, registeredOn: event.target.value }))
+                    }
+                    className="h-10 sm:h-8"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="domain-form-expires">到期日期</Label>
+                  <Input
+                    id="domain-form-expires"
+                    type="date"
+                    value={values.expiresOn}
+                    onChange={(event) =>
+                      setValues((prev) => ({ ...prev, expiresOn: event.target.value }))
+                    }
+                    className="h-10 sm:h-8"
+                    required
+                  />
+                </div>
+              </div>
+              <DomainLinkFields
+                values={values}
+                summaries={linkSummaries}
+                errors={linkErrors}
+                onSiteChange={handleLinkSiteChange}
+                onAccountChange={handleLinkAccountChange}
+                sites={sites}
+                accounts={accounts}
+                sitesReady={sitesReady}
+                accountsReady={accountsReady}
+                sitesError={sitesQuery.isError}
+                accountsError={accountsQuery.isError}
+                onRetrySites={() => void sitesQuery.refetch()}
+                onRetryAccounts={() => void accountsQuery.refetch()}
+                saving={saving}
+                onNewSite={openNewSiteDialog}
+                onNewAccount={openNewAccountDialog}
+                newSiteButtonRefs={newSiteButtonRefs}
+                newAccountButtonRefs={newAccountButtonRefs}
               />
+              <DomainTagInput
+                tags={values.tags}
+                tagInput={values.tagInput}
+                error={tagMessage}
+                inputRef={tagInputRef}
+                suggestions={tagsQuery.data?.tags}
+                queryError={tagsQuery.isError}
+                onRetry={() => void tagsQuery.refetch()}
+                onChange={(tags, tagInput) => setValues((prev) => ({ ...prev, tags, tagInput }))}
+                onTagsChange={(tags) => setValues((prev) => ({ ...prev, tags }))}
+                onTagInputChange={(tagInput) => setValues((prev) => ({ ...prev, tagInput }))}
+                onErrorChange={setTagMessage}
+              />
+              <div className="space-y-1.5">
+                <Label htmlFor="domain-form-notes">备注</Label>
+                <Textarea
+                  id="domain-form-notes"
+                  value={values.notes}
+                  onChange={(event) =>
+                    setValues((prev) => ({ ...prev, notes: event.target.value }))
+                  }
+                  maxLength={2000}
+                  className="min-h-20 sm:min-h-16"
+                  placeholder="可选，比如在哪注册、怎么续费"
+                />
+              </div>
+              {message && <p className="text-sm text-destructive">{message}</p>}
             </div>
-            {message && <p className="text-sm text-destructive">{message}</p>}
-          </div>
-          <div className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-border/70 bg-muted/40 px-5 py-3 sm:flex sm:flex-row sm:justify-end sm:gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              className="h-10 w-full touch-manipulation sm:h-8 sm:w-auto"
-              disabled={mutation.isPending}
-              onClick={() => onOpenChange(false)}
-            >
-              取消
-            </Button>
-            <Button
-              type="submit"
-              className="h-10 w-full touch-manipulation sm:h-8 sm:w-auto"
-              disabled={mutation.isPending}
-            >
-              {mutation.isPending ? '保存中…' : editing ? '保存' : '新建'}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+            <div className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-border/70 bg-muted/40 px-5 py-3 sm:flex sm:flex-row sm:justify-end sm:gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-10 w-full touch-manipulation sm:h-8 sm:w-auto"
+                disabled={mutation.isPending}
+                onClick={() => handleOpenChange(false)}
+              >
+                取消
+              </Button>
+              <Button
+                type="submit"
+                className="h-10 w-full touch-manipulation sm:h-8 sm:w-auto"
+                disabled={mutation.isPending}
+              >
+                {mutation.isPending ? '保存中…' : editing ? '保存' : '新建'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+      {/* 快捷新建子弹窗挂在域名表单之外：提交事件不会冒泡到外层表单；嵌套模式下
+          一层约束使两者互斥且最多主 + 子两层，子弹窗内不再提供更下一层入口。 */}
+      <SiteFormDialog
+        quickCreate
+        open={open && subDialog?.kind === 'site'}
+        onOpenChange={handleSiteDialogOpenChange}
+        onCreated={handleSiteCreated}
+        onCloseAutoFocus={(event) => handleSubDialogCloseAutoFocus('site', event)}
+      />
+      <AccountFormDialogCore
+        nested
+        quickCreate
+        open={open && subDialog?.kind === 'account'}
+        onOpenChange={handleAccountDialogOpenChange}
+        fixedSite={accountFixedSite}
+        onCreated={handleAccountCreated}
+        onCloseAutoFocus={(event) => handleSubDialogCloseAutoFocus('account', event)}
+      />
+    </>
   )
 }

@@ -16,10 +16,12 @@ import type { ImpactSaveFlowOptions } from '@/components/domains/impact-save-flo
 import { AccountFormDialog } from '../AccountFormDialog'
 import { initialFormValues, planAccountEditSubmit } from '../account-form'
 import type { AccountFormValues, AccountSaveRequest } from '../account-form'
+import { allAccountsQueryKey } from '../use-account-all'
 import { makeAccount } from './account-fixture'
 
 const mocks = vi.hoisted(() => ({
   invalidate: vi.fn().mockResolvedValue(undefined),
+  cancelQueries: vi.fn().mockResolvedValue(undefined),
   create: vi.fn().mockResolvedValue({ id: 1 }),
   update: vi.fn().mockResolvedValue({ id: 1 }),
   mutate: vi.fn(),
@@ -57,6 +59,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({
     invalidateQueries: mocks.invalidate,
+    cancelQueries: mocks.cancelQueries,
     getQueryState: () => undefined,
     getQueryCache: () => ({ subscribe: () => () => {} }),
   }),
@@ -154,8 +157,10 @@ const account = makeAccount({
 
 beforeEach(() => {
   mocks.invalidate.mockClear()
+  mocks.cancelQueries.mockClear()
   mocks.create.mockClear()
   mocks.update.mockClear()
+  mocks.create.mockResolvedValue({ id: 1 })
   mocks.mutate.mockClear()
   mocks.toastSuccess.mockClear()
   mocks.toastError.mockClear()
@@ -970,5 +975,114 @@ describe('AccountFormDialog quick create site', () => {
     const newSite = buttonMarkup(markup, '新建站点')
     expect(newSite).toContain('aria-disabled="true"')
     expect(newSite).not.toContain('disabled=""')
+  })
+})
+
+describe('AccountFormDialog quick create account', () => {
+  it('awaits cancellation of the exact stale unfiltered accounts request before returning the created row', async () => {
+    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} quickCreate />)
+    const cancel = deferred<void>()
+    mocks.cancelQueries.mockReturnValueOnce(cancel.promise)
+    const created: AccountRow = makeAccount({ id: 31, name: '刚建账号' })
+    mocks.create.mockResolvedValueOnce(created)
+
+    let settled = false
+    const pending = Promise.resolve(
+      mocks.mutationFn?.({
+        mode: 'create',
+        input: { name: '刚建账号', identifier: 'new@example.com' },
+        round: currentRound,
+      }),
+    ).then((result) => {
+      settled = true
+      return result
+    })
+    await flush()
+
+    expect(mocks.create).toHaveBeenCalledTimes(1)
+    expect(mocks.cancelQueries).toHaveBeenCalledWith({
+      queryKey: allAccountsQueryKey,
+      exact: true,
+    })
+    // 取消的旧整表请求还没结算前不能交还创建结果，避免外层记录基线时旧刷新仍在途。
+    expect(settled).toBe(false)
+    cancel.resolve()
+    await expect(pending).resolves.toEqual(created)
+    expect(settled).toBe(true)
+  })
+
+  it('keeps the normal account create path free of stale-request cancellation', async () => {
+    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} />)
+    await mocks.mutationFn?.({
+      mode: 'create',
+      input: { name: '普通新建', identifier: 'normal@example.com' },
+      round: currentRound,
+    })
+    expect(mocks.cancelQueries).not.toHaveBeenCalled()
+  })
+
+  it('hands the created account to onCreated before starting cache refreshes and closing', () => {
+    const onOpenChange = vi.fn()
+    const onCreated = vi.fn()
+    const created: AccountRow = makeAccount({ id: 31, name: '刚建账号', site_ids: [7] })
+    renderToStaticMarkup(
+      <AccountFormDialog open onOpenChange={onOpenChange} quickCreate onCreated={onCreated} />,
+    )
+
+    mocks.onSuccess?.(created, {
+      mode: 'create',
+      input: { name: '刚建账号', identifier: 'new@example.com', site_ids: [7] },
+      round: currentRound,
+    })
+
+    expect(onCreated).toHaveBeenCalledWith(created)
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已新建账号「刚建账号」', { duration: 4000 })
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountsQueryKey })
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountTagsQueryKey })
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountSitesQueryKey })
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountEmailsQueryKey })
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    // 回调先于账号缓存失效（外层在回调里记录创建基线），刷新完成后才关窗。
+    expect(onCreated.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.invalidate.mock.invocationCallOrder[0]!,
+    )
+    expect(onOpenChange.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.invalidate.mock.invocationCallOrder[0]!,
+    )
+  })
+
+  it('drops late quick-create success callbacks from a stale round but still refreshes caches', () => {
+    const onOpenChange = vi.fn()
+    const onCreated = vi.fn()
+    const created: AccountRow = makeAccount({ id: 31, name: '迟到账号' })
+    renderToStaticMarkup(
+      <AccountFormDialog open onOpenChange={onOpenChange} quickCreate onCreated={onCreated} />,
+    )
+
+    mocks.onSuccess?.(created, {
+      mode: 'create',
+      input: { name: '迟到账号', identifier: 'late@example.com' },
+      round: staleRound,
+    })
+
+    expect(onCreated).not.toHaveBeenCalled()
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: accountsQueryKey })
+  })
+
+  it('does not cancel or hand back anything when the create request fails', async () => {
+    mocks.create.mockRejectedValueOnce(new Error('create failed'))
+    renderToStaticMarkup(<AccountFormDialog open onOpenChange={vi.fn()} quickCreate />)
+
+    await expect(
+      mocks.mutationFn?.({
+        mode: 'create',
+        input: { name: '失败账号', identifier: 'fail@example.com' },
+        round: currentRound,
+      }),
+    ).rejects.toThrow('create failed')
+    expect(mocks.cancelQueries).not.toHaveBeenCalled()
+    expect(mocks.invalidate).not.toHaveBeenCalled()
   })
 })

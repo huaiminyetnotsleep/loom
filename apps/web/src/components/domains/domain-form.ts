@@ -79,6 +79,47 @@ export function keepAccountAfterSiteChange(
   return account.site_ids.length === 0 || account.site_ids.includes(nextSiteId)
 }
 
+/**
+ * 当前选中的站点是否已确认被删除：站点候选已就绪（数据已返回且没有失败）时，传入的
+ * 站点候选（调用方已合并本次快捷新建待同步的临时行）里找不到该站点。加载中、刷新失败、
+ * 站点只是停用或临时行仍在候选里都不算删除。
+ */
+export function isSelectedSiteDeleted(
+  sites: readonly { id: number }[],
+  siteId: number | null,
+  candidatesReady: boolean,
+): boolean {
+  return candidatesReady && siteId !== null && !sites.some((site) => site.id === siteId)
+}
+
+/**
+ * 某一组是否具备快捷新建账号的前提：已选站点且该站点未被确认删除。未选站点或站点
+ * 已确认删除时账号 + 不可用、点击被拦截，子弹窗打开回调也据此拦截。
+ */
+export function canQuickCreateAccount(
+  siteId: number | null,
+  sites: readonly { id: number }[],
+  sitesReady: boolean,
+): boolean {
+  return siteId !== null && !isSelectedSiteDeleted(sites, siteId, sitesReady)
+}
+
+/** 取某一组当前选中的站点编号。 */
+export function getLinkSiteId(
+  values: Pick<DomainFormValues, 'registrarSiteId' | 'dnsSiteId'>,
+  group: DomainLinkGroup,
+): number | null {
+  return group === 'registrar' ? values.registrarSiteId : values.dnsSiteId
+}
+
+/** 取某一组当前选中的账号编号。 */
+export function getLinkAccountId(
+  values: Pick<DomainFormValues, 'registrarAccountId' | 'dnsAccountId'>,
+  group: DomainLinkGroup,
+): number | null {
+  return group === 'registrar' ? values.registrarAccountId : values.dnsAccountId
+}
+
 /** 返回把某一组站点改成给定值后的表单值（其余字段不动）。 */
 export function withLinkSiteId(
   values: DomainFormValues,
@@ -99,4 +140,22 @@ export function withLinkAccountId(
   return group === 'registrar'
     ? { ...values, registrarAccountId: accountId }
     : { ...values, dnsAccountId: accountId }
+}
+
+/**
+ * 快捷新建站点成功后回填某一组：只改该组的站点编号；该组原选账号按
+ * keepAccountAfterSiteChange 判断，与新站点不兼容（或候选里找不到）时一并清空，
+ * 通用账号与兼容账号保留。另一组、错误与其余草稿字段都不动。
+ */
+export function withCreatedSiteLink(
+  values: DomainFormValues,
+  group: DomainLinkGroup,
+  siteId: number,
+  accounts: readonly { id: number; site_ids: number[] }[],
+): DomainFormValues {
+  const currentAccountId = getLinkAccountId(values, group)
+  if (currentAccountId === null) return withLinkSiteId(values, group, siteId)
+  const account = accounts.find((item) => item.id === currentAccountId) ?? null
+  const next = withLinkSiteId(values, group, siteId)
+  return keepAccountAfterSiteChange(account, siteId) ? next : withLinkAccountId(next, group, null)
 }

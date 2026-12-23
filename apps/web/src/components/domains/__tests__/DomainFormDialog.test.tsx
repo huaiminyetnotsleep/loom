@@ -2,8 +2,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { domainsQueryKey, domainSitesQueryKey, tagsQueryKey } from '@/api'
-import type { DomainRow } from '@/api'
+import type { AccountRow, DomainRow, SiteRow } from '@/api'
 import { ApiError } from '@/api/client'
+import { makeAccount } from '@/components/accounts/__tests__/account-fixture'
+import { unfilteredCardSitesQueryKey } from '@/components/sites/use-site-all'
 import { DomainFormDialog } from '../DomainFormDialog'
 
 const mocks = vi.hoisted(() => ({
@@ -25,12 +27,50 @@ const mocks = vi.hoisted(() => ({
   accountsError: false,
   sitesRefetch: vi.fn().mockResolvedValue(undefined),
   accountsRefetch: vi.fn().mockResolvedValue(undefined),
+  sitesUpdateCount: 0,
+  accountsUpdateCount: 0,
+  getQueryState: vi.fn(),
+  dialogProps: undefined as Record<string, unknown> | undefined,
+  contentProps: undefined as Record<string, unknown> | undefined,
+  linkFieldsProps: undefined as Record<string, unknown> | undefined,
+  siteDialogProps: undefined as Record<string, unknown> | undefined,
+  accountDialogProps: undefined as Record<string, unknown> | undefined,
+  // 静态渲染没有客户端状态：按钩子调用顺序保存 useState 的值，让同一测试里的多次
+  // 静态渲染看到事件回调写入的表单草稿（每次渲染前把计数归零）。
+  hookIndex: 0,
+  states: new Map<number, unknown>(),
 }))
+
+// 只替换 useState；其他 React 钩子沿用真实实现（与当前 SSR 测试的静态渲染方式一致）。
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>()
+  return {
+    ...actual,
+    useState: (initial: unknown) => {
+      const index = mocks.hookIndex++
+      if (!mocks.states.has(index)) {
+        mocks.states.set(
+          index,
+          typeof initial === 'function' ? (initial as () => unknown)() : initial,
+        )
+      }
+      const value = mocks.states.get(index)
+      const setValue = (next: unknown) => {
+        const previous = mocks.states.get(index)
+        mocks.states.set(
+          index,
+          typeof next === 'function' ? (next as (prev: unknown) => unknown)(previous) : next,
+        )
+      }
+      return [value, setValue]
+    },
+  }
+})
 
 vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({
     invalidateQueries: mocks.invalidate,
-    getQueryState: () => undefined,
+    getQueryState: mocks.getQueryState,
     getQueryCache: () => ({ subscribe: () => () => {} }),
   }),
   useMutation: (options: {
@@ -50,12 +90,18 @@ vi.mock('@tanstack/react-query', () => ({
         data: mocks.accounts,
         isError: mocks.accountsError,
         refetch: mocks.accountsRefetch,
+        dataUpdateCount: mocks.accountsUpdateCount,
       }
     }
     if (options.queryKey?.includes('card-all')) {
-      return { data: mocks.sites, isError: mocks.sitesError, refetch: mocks.sitesRefetch }
+      return {
+        data: mocks.sites,
+        isError: mocks.sitesError,
+        refetch: mocks.sitesRefetch,
+        dataUpdateCount: mocks.sitesUpdateCount,
+      }
     }
-    return { data: mocks.tags, isError: false, refetch: vi.fn() }
+    return { data: mocks.tags, isError: false, refetch: vi.fn(), dataUpdateCount: 0 }
   },
 }))
 vi.mock('sonner', () => ({
@@ -67,15 +113,54 @@ vi.mock('@/api', async (importOriginal) => ({
   updateDomain: mocks.update,
 }))
 
-// Radix 的 Portal 在静态渲染下不渲染内容；用透传替身验证文案与结构。
+vi.mock('@/components/sites/SiteFormDialog', () => ({
+  SiteFormDialog: (props: Record<string, unknown>) => {
+    mocks.siteDialogProps = props
+    return <div data-stub="site-form-dialog" />
+  },
+}))
+
+vi.mock('@/components/accounts/AccountFormDialogCore', () => ({
+  AccountFormDialogCore: (props: Record<string, unknown>) => {
+    mocks.accountDialogProps = props
+    return <div data-stub="account-form-dialog" />
+  },
+}))
+
+// 保留真实关联下拉的标记，同时捕获外层传入的候选、保存态与新建回调用于交互断言。
+vi.mock('../DomainLinkFields', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../DomainLinkFields')>()
+  return {
+    ...actual,
+    DomainLinkFields: (props: Parameters<typeof actual.DomainLinkFields>[0]) => {
+      mocks.linkFieldsProps = props as unknown as Record<string, unknown>
+      return actual.DomainLinkFields(props)
+    },
+  }
+})
+
+// 透传 Tooltip：静态标记里同时包含按钮与悬停文案。
+vi.mock('@/components/ui/tooltip', () => {
+  const Pass = ({ children }: { children?: ReactNode }) => <>{children}</>
+  return {
+    TooltipProvider: Pass,
+    Tooltip: Pass,
+    TooltipTrigger: Pass,
+    TooltipContent: ({ children }: { children?: ReactNode }) => (
+      <span data-testid="tooltip-content">{children}</span>
+    ),
+  }
+})
+
+// Radix 的 Portal 在静态渲染下不渲染内容；用透传替身验证文案与结构并捕获根级/内容回调。
 vi.mock('@/components/ui/dialog', () => {
   const passthrough =
     (tag: string) =>
-    ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => (
-      <div data-stub={tag} {...props}>
-        {children}
-      </div>
-    )
+    ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
+      if (tag === 'dialog') mocks.dialogProps = props
+      if (tag === 'dialog-content') mocks.contentProps = props
+      return <div data-stub={tag}>{children}</div>
+    }
   return {
     Dialog: passthrough('dialog'),
     DialogContent: passthrough('dialog-content'),
@@ -104,10 +189,14 @@ const domain: DomainRow = {
 }
 
 /** 静态渲染不跑打开 effect：表单值停在 initialFormValues() 的新建空值。 */
-const renderDialog = (props: Partial<Parameters<typeof DomainFormDialog>[0]> = {}) =>
-  renderToStaticMarkup(<DomainFormDialog open onOpenChange={vi.fn()} {...props} />)
+const renderDialog = (props: Partial<Parameters<typeof DomainFormDialog>[0]> = {}) => {
+  mocks.hookIndex = 0
+  return renderToStaticMarkup(<DomainFormDialog open onOpenChange={vi.fn()} {...props} />)
+}
 
 beforeEach(() => {
+  mocks.hookIndex = 0
+  mocks.states.clear()
   mocks.invalidate.mockClear()
   mocks.create.mockClear()
   mocks.update.mockClear()
@@ -115,6 +204,14 @@ beforeEach(() => {
   mocks.toastSuccess.mockClear()
   mocks.sitesRefetch.mockClear()
   mocks.accountsRefetch.mockClear()
+  mocks.sitesUpdateCount = 0
+  mocks.accountsUpdateCount = 0
+  mocks.getQueryState.mockReset()
+  mocks.dialogProps = undefined
+  mocks.contentProps = undefined
+  mocks.linkFieldsProps = undefined
+  mocks.siteDialogProps = undefined
+  mocks.accountDialogProps = undefined
   mocks.isPending = false
   mocks.mutationFn = undefined
   mocks.onSuccess = undefined
@@ -161,12 +258,14 @@ describe('DomainFormDialog rendering', () => {
     expect(mocks.sitesRefetch).not.toHaveBeenCalled()
   })
 
-  it('keeps the link dropdowns operable while the save request is pending', () => {
-    // 表单既有的按钮继续用 disabled（既有写法，本次不动）；新加的关联下拉不用 disabled。
+  it('keeps the link dropdowns operable and new-create buttons aria-disabled while saving', () => {
+    // 表单既有的保存/取消按钮继续用 disabled（既有写法，本次不动），关联下拉保持原行为；
+    // 新加的四个 + 用 aria-disabled 并在回调里拦截点击。
     mocks.isPending = true
     const markup = renderDialog()
 
-    expect(markup.match(/aria-disabled="true"/g)).toBeNull()
+    expect(mocks.linkFieldsProps?.saving).toBe(true)
+    expect(markup.match(/aria-disabled="true"/g)).toHaveLength(4)
     expect(markup).toContain('保存中…')
     // 新建空表单没选站点，账号下拉按联动规则禁用（与请求进行中无关）。
     expect(markup).toContain('disabled=""')
@@ -280,5 +379,297 @@ describe('DomainFormDialog saving', () => {
     expect(onOpenChange).not.toHaveBeenCalled()
     expect(mocks.invalidate).not.toHaveBeenCalled()
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
+  })
+})
+
+describe('DomainFormDialog quick-create subdialogs', () => {
+  const newSiteRow: SiteRow = {
+    id: 21,
+    name: '刚建站点',
+    url: 'https://new.example',
+    category: null,
+    icon_url: null,
+    notes: null,
+    is_active: true,
+  }
+  const newAccountRow: AccountRow = makeAccount({ id: 31, name: '刚建账号', site_ids: [7] })
+
+  const linkFieldsProps = () =>
+    mocks.linkFieldsProps as {
+      saving: boolean
+      sitesError: boolean
+      accountsError: boolean
+      onRetrySites: () => void
+      onRetryAccounts: () => void
+      onNewSite: (group: 'registrar' | 'dns') => void
+      onNewAccount: (group: 'registrar' | 'dns') => void
+      onSiteChange: (group: 'registrar' | 'dns', siteId: number | null) => void
+    }
+  const dialogProps = () => mocks.dialogProps as { onOpenChange: (next: boolean) => void }
+  const contentProps = () =>
+    mocks.contentProps as {
+      onEscapeKeyDown: (event: { preventDefault: () => void }) => void
+      onInteractOutside: (event: { preventDefault: () => void }) => void
+    }
+  const siteDialogProps = () =>
+    mocks.siteDialogProps as {
+      open: boolean
+      quickCreate: boolean
+      onOpenChange: (next: boolean) => void
+      onCreated: (site: SiteRow) => void
+      onCloseAutoFocus: (event: { preventDefault: () => void }) => void
+    }
+  const accountDialogProps = () =>
+    mocks.accountDialogProps as {
+      open: boolean
+      nested: boolean
+      quickCreate: boolean
+      fixedSite: unknown
+      onOpenChange: (next: boolean) => void
+      onCreated: (account: AccountRow) => void
+      onCloseAutoFocus: (event: { preventDefault: () => void }) => void
+    }
+
+  it('adds four group-specific + buttons to both create and edit forms', () => {
+    const createMarkup = renderDialog()
+
+    expect(createMarkup).toContain('aria-label="新建注册商站点"')
+    expect(createMarkup).toContain('aria-label="新建 DNS 站点"')
+    expect(createMarkup).toContain('aria-label="新建注册商账号，先选站点"')
+    expect(createMarkup).toContain('aria-label="新建 DNS 账号，先选站点"')
+    expect(createMarkup.match(/tooltip-content">新建注册商站点</g)).toHaveLength(1)
+    expect(createMarkup.match(/tooltip-content">新建 DNS 站点</g)).toHaveLength(1)
+    expect(createMarkup.match(/tooltip-content">先选站点再新建账号</g)).toHaveLength(2)
+
+    const editMarkup = renderDialog({ domain })
+    expect(editMarkup).toContain('编辑域名')
+    expect(editMarkup).toContain('aria-label="新建注册商站点"')
+    expect(editMarkup).toContain('aria-label="新建 DNS 站点"')
+    expect(editMarkup).toContain('aria-label="新建注册商账号')
+    expect(editMarkup).toContain('aria-label="新建 DNS 账号')
+  })
+
+  it('merges each + into the dropdown tail as a sibling button, never nested in the trigger', () => {
+    const markup = renderDialog()
+    const buttons = Array.from(markup.matchAll(/<button\b[^>]*>/g), (match) => match[0])
+
+    // 真实 FilterableSelect 触发器本身是 button：+ 必须是兄弟 button，任何按钮都不嵌套。
+    const closeTags = markup.match(/<\/?button\b[^>]*>/g) ?? []
+    let depth = 0
+    for (const tag of closeTags) {
+      if (tag.startsWith('</')) {
+        depth -= 1
+      } else {
+        expect(depth).toBe(0)
+        depth += 1
+      }
+    }
+    expect(depth).toBe(0)
+
+    expect(markup.match(/<div class="relative min-w-0">/g)).toHaveLength(4)
+    const siteTrigger = buttons.find((tag) => tag.includes('aria-label="注册商站点"'))
+    expect(siteTrigger).toContain('pr-9')
+    expect(siteTrigger).toContain('w-full')
+    // 触发器关闭后紧跟自己的 +（兄弟节点，不是子节点）。
+    const siblingPlus = markup.match(
+      /<\/button>(<button(?=[^>]*aria-label="新建注册商站点")[^>]*>)/,
+    )
+    expect(siblingPlus).not.toBeNull()
+    expect(siblingPlus?.[1]).toContain('absolute inset-y-0.5 right-0.5')
+    const accountPlus = buttons.find((tag) => tag.includes('aria-label="新建注册商账号，先选站点"'))
+    expect(accountPlus).toContain('type="button"')
+    expect(accountPlus).toContain('aria-disabled="true"')
+    expect(accountPlus).not.toContain('disabled=""')
+    expect(accountPlus).toContain('cursor-not-allowed')
+    expect(accountPlus).toContain('text-muted-foreground/50')
+    expect(accountPlus).toContain('before:opacity-50')
+    expect(accountPlus).toContain('hover:bg-transparent')
+  })
+
+  it('keeps focus ring classes on the disabled + without dimming the whole button', () => {
+    const markup = renderDialog()
+    const buttons = Array.from(markup.matchAll(/<button\b[^>]*>/g), (match) => match[0])
+    const accountPlus = buttons.find((tag) => tag.includes('aria-label="新建注册商账号，先选站点"'))
+
+    expect(accountPlus).toBeDefined()
+    const classAttribute = /class="([^"]*)"/.exec(accountPlus ?? '')?.[1] ?? ''
+    const classes = classAttribute.split(/\s+/)
+
+    // 禁用态不再给整按钮加 opacity（不带冒号前缀的 opacity-50），只淡化图标和分隔线；
+    // 按钮自身的 focus-visible 焦点环类保持完整。
+    expect(classes).not.toContain('opacity-50')
+    expect(classes).toContain('before:opacity-50')
+    expect(accountPlus).toContain('text-muted-foreground/50')
+    expect(classes).toContain('focus-visible:border-ring')
+    expect(classes).toContain('focus-visible:ring-3')
+    expect(classes).toContain('focus-visible:ring-ring/50')
+  })
+
+  it('mounts both quick-create subdialogs outside the outer form with nested/fixed-site contract', () => {
+    const markup = renderDialog()
+
+    // 两个子弹窗挂在主表单之外，回车提交不会冒泡到域名表单。
+    const formEnd = markup.lastIndexOf('</form>')
+    expect(markup.indexOf('data-stub="site-form-dialog"')).toBeGreaterThan(formEnd)
+    expect(markup.indexOf('data-stub="account-form-dialog"')).toBeGreaterThan(formEnd)
+
+    expect(siteDialogProps()).toMatchObject({
+      open: false,
+      quickCreate: true,
+      onOpenChange: expect.any(Function),
+      onCreated: expect.any(Function),
+      onCloseAutoFocus: expect.any(Function),
+    })
+    expect(accountDialogProps()).toMatchObject({
+      open: false,
+      nested: true,
+      quickCreate: true,
+      fixedSite: null,
+      onOpenChange: expect.any(Function),
+      onCreated: expect.any(Function),
+      onCloseAutoFocus: expect.any(Function),
+    })
+  })
+
+  it('passes candidate error state and retry callbacks through to the link fields', () => {
+    mocks.sitesError = true
+    mocks.accountsError = true
+    renderDialog()
+
+    expect(linkFieldsProps().sitesError).toBe(true)
+    expect(linkFieldsProps().accountsError).toBe(true)
+    linkFieldsProps().onRetrySites()
+    linkFieldsProps().onRetryAccounts()
+    expect(mocks.sitesRefetch).toHaveBeenCalledTimes(1)
+    expect(mocks.accountsRefetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('intercepts outer close, Esc, outside clicks and focus return while a site subdialog is open', () => {
+    const onOpenChange = vi.fn()
+    renderDialog({ onOpenChange })
+
+    linkFieldsProps().onNewSite('registrar')
+
+    // 子层打开时：根级关闭、Esc、遮罩点击都不能作用到外层。
+    dialogProps().onOpenChange(false)
+    expect(onOpenChange).not.toHaveBeenCalled()
+    const escape = vi.fn()
+    contentProps().onEscapeKeyDown({ preventDefault: escape })
+    expect(escape).toHaveBeenCalledTimes(1)
+    const outside = vi.fn()
+    contentProps().onInteractOutside({ preventDefault: outside })
+    expect(outside).toHaveBeenCalledTimes(1)
+
+    // 子弹窗自己的关闭回调只关子层；外层仍保持打开并可归还焦点。
+    siteDialogProps().onOpenChange(false)
+    expect(onOpenChange).not.toHaveBeenCalled()
+    const focus = vi.fn()
+    siteDialogProps().onCloseAutoFocus({ preventDefault: focus })
+    expect(focus).toHaveBeenCalledTimes(1)
+
+    // 子层关闭后，Esc 不再拦截，外层关闭恢复工作。
+    const escapeAfter = vi.fn()
+    contentProps().onEscapeKeyDown({ preventDefault: escapeAfter })
+    expect(escapeAfter).not.toHaveBeenCalled()
+    dialogProps().onOpenChange(false)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('keeps the account + unavailable until its group has a selected site', () => {
+    const onOpenChange = vi.fn()
+    renderDialog({ onOpenChange })
+
+    // 新建空表单没有站点：即使回调被直接触发也不会打开账号子弹窗。
+    linkFieldsProps().onNewAccount('registrar')
+    const outside = vi.fn()
+    contentProps().onInteractOutside({ preventDefault: outside })
+    expect(outside).not.toHaveBeenCalled()
+    dialogProps().onOpenChange(false)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(mocks.accountDialogProps?.open).toBe(false)
+  })
+
+  it('blocks opening the account subdialog when the selected site is confirmed deleted in either group', () => {
+    mocks.sites = { sites: [{ id: 1, name: 'Home NAS' }], total: 1 }
+    const onOpenChange = vi.fn()
+    renderDialog({ domain, onOpenChange })
+    // 模拟旧草稿里注册商指向已不在整表的站点 5，DNS 仍指向存在的站点 1。
+    linkFieldsProps().onSiteChange('registrar', 5)
+    linkFieldsProps().onSiteChange('dns', 1)
+    renderDialog({ domain, onOpenChange })
+
+    linkFieldsProps().onNewAccount('registrar')
+    // 注册商被拦截：没有真正打开子弹窗，外层关闭不被守卫拦下，重渲染后子弹窗仍未打开。
+    dialogProps().onOpenChange(false)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    renderDialog({ domain, onOpenChange })
+    expect(mocks.accountDialogProps?.open).toBe(false)
+
+    // DNS 的站点 1 仍有效：同一校验放行，账号子弹窗正常打开。
+    linkFieldsProps().onNewAccount('dns')
+    renderDialog({ domain, onOpenChange })
+    expect(mocks.accountDialogProps?.open).toBe(true)
+  })
+
+  it('keeps the account subdialog reachable while site candidates are unready', () => {
+    const onOpenChange = vi.fn()
+    renderDialog({ domain, onOpenChange })
+    linkFieldsProps().onSiteChange('dns', 5)
+    renderDialog({ domain, onOpenChange })
+
+    // 站点候选加载中（sites 尚未返回）不算已删除，仍允许打开快捷新建账号。
+    linkFieldsProps().onNewAccount('dns')
+    renderDialog({ domain, onOpenChange })
+    expect(mocks.accountDialogProps?.open).toBe(true)
+  })
+
+  it('blocks opening either subdialog while the domain save is pending', () => {
+    const onOpenChange = vi.fn()
+    mocks.isPending = true
+    renderDialog({ onOpenChange })
+    expect(linkFieldsProps().saving).toBe(true)
+
+    linkFieldsProps().onNewSite('registrar')
+    // 保存中没有真正打开子层：外层关闭不被子层守卫拦截。
+    const outside = vi.fn()
+    contentProps().onInteractOutside({ preventDefault: outside })
+    expect(outside).not.toHaveBeenCalled()
+    dialogProps().onOpenChange(false)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('isolates late site/account callbacks by subdialog kind and open session without auto-submitting', () => {
+    const onOpenChange = vi.fn()
+    renderDialog({ onOpenChange })
+    // Hook 订阅本身会读取查询状态，先清掉后再验证创建回调是否读取基线。
+    mocks.getQueryState.mockClear()
+    mocks.getQueryState.mockReturnValue({ dataUpdateCount: 4 })
+
+    // 未打开任何子弹窗：取消/失败后的迟到回调一律忽略。
+    accountDialogProps().onCreated(newAccountRow)
+    siteDialogProps().onCreated(newSiteRow)
+    expect(mocks.getQueryState).not.toHaveBeenCalled()
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(mocks.mutate).not.toHaveBeenCalled()
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    // 打开站点子弹窗后，账号子弹窗的迟到回调仍被忽略；站点回调记录基线与候选、但不保存域名。
+    linkFieldsProps().onNewSite('dns')
+    accountDialogProps().onCreated(newAccountRow)
+    expect(mocks.getQueryState).not.toHaveBeenCalled()
+    siteDialogProps().onCreated(newSiteRow)
+    expect(mocks.getQueryState).toHaveBeenCalledTimes(1)
+    expect(mocks.getQueryState).toHaveBeenCalledWith(unfilteredCardSitesQueryKey)
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(mocks.mutate).not.toHaveBeenCalled()
+    expect(mocks.invalidate).not.toHaveBeenCalled()
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    // 子弹窗关闭后同一会话的迟到回调不再生效。
+    siteDialogProps().onOpenChange(false)
+    siteDialogProps().onCreated(newSiteRow)
+    expect(mocks.getQueryState).toHaveBeenCalledTimes(1)
   })
 })

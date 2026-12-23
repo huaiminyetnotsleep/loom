@@ -16,6 +16,10 @@ vi.mock('@tanstack/react-query', () => ({
     mocks.options = options
     return { data: undefined }
   },
+  useQueryClient: () => ({
+    getQueryCache: () => ({ subscribe: () => () => {} }),
+    getQueryState: () => undefined,
+  }),
 }))
 // listAccounts 用替身拦截：页参数与结果在这里断言；accountsQueryKey 保持真实值。
 vi.mock('@/api', () => ({

@@ -42,6 +42,10 @@ import { describeAccountError } from './account-errors'
 import { invalidateSiteCounts } from './invalidate-site-counts'
 import { notifyAccountCreated, notifyAccountUpdated } from './account-toast'
 import {
+  cancelStaleUnfilteredAccountsRequest,
+  refreshAccountsAfterQuickCreate,
+} from './account-quick-create-refresh'
+import {
   addCreatedSite,
   addTag,
   initialFormValues,
@@ -83,6 +87,12 @@ export interface AccountFormDialogProps {
   fixedSite?: AccountFixedSite | null
   /** 标明当前弹窗由外层表单作为子弹窗打开；一层约束下子弹窗内不再提供新建入口。 */
   nested?: boolean
+  /**
+   * 快捷新建模式（仅新建生效）：写成功后先取消未筛选账号整表可能在途的旧请求并等取消
+   * 结算，再经 onCreated 交还创建结果，让调用方记录同步基线并回填草稿，随后才启动
+   * 创建后的账号缓存刷新；其余表单字段与保存行为不变。
+   */
+  quickCreate?: boolean
   /** 新建成功后的回调（编辑成功不触发）；站点表单借此把新账号加入已选名单。 */
   onCreated?: (account: AccountRow) => void
   /** 对话框关闭动画结束后的回调；用于把焦点还给打开前的元素。 */
@@ -111,6 +121,7 @@ export function AccountFormDialogCore({
   createSiteId,
   fixedSite,
   nested = false,
+  quickCreate = false,
   onCreated,
   onCloseAutoFocus,
   renderNewSiteDialog,
@@ -118,6 +129,7 @@ export function AccountFormDialogCore({
   const queryClient = useQueryClient()
   const editing = account != null
   const fixedSiteId = editing ? null : (fixedSite?.id ?? null)
+  const quickCreateMode = quickCreate && !editing
 
   const [values, setValues] = useState<AccountFormValues>(initialFormValues)
   const [errors, setErrors] = useState<AccountFormErrors>({})
@@ -217,24 +229,43 @@ export function AccountFormDialogCore({
   const mutation = useMutation({
     // 断网时立即以请求失败收场，在表单内报错；不挂起等待重连后静默提交。
     networkMode: 'always',
-    mutationFn: async (variables: AccountFormSubmit) =>
-      variables.mode === 'edit'
-        ? updateAccount(variables.accountId, variables.input)
-        : createAccount(variables.input),
+    mutationFn: async (variables: AccountFormSubmit) => {
+      if (variables.mode === 'edit') return updateAccount(variables.accountId, variables.input)
+      const row = await createAccount(variables.input)
+      // 快捷新建：先精确取消未筛选整表在途旧请求并等取消结算，再交还创建结果记录基线，
+      // 避免旧快照迟到后被当成创建后的权威刷新。其他调用方保持原行为。
+      if (quickCreateMode) await cancelStaleUnfilteredAccountsRequest(queryClient)
+      return row
+    },
     onSuccess: (row, variables) => {
-      // 写成功即并行刷新列表、标签候选与站点候选（账号挂的站点决定「全部站点」下拉内容）；
-      // 不等刷新完成再关窗，刷新断网也不会把弹窗锁在提交态。
-      void queryClient.invalidateQueries({ queryKey: accountsQueryKey })
-      void queryClient.invalidateQueries({ queryKey: accountTagsQueryKey })
-      void queryClient.invalidateQueries({ queryKey: accountSitesQueryKey })
-      void queryClient.invalidateQueries({ queryKey: accountEmailsQueryKey })
-      // 站点关联变化会让站点列表的账号数过期：标记 sites 前缀，回到站点页即重取；
-      // refetchType 'none' 不触发立即取数，不给正打开的表单（订阅整表站点候选）添请求。
-      if (changesSiteCounts(variables)) void invalidateSiteCounts(queryClient)
-      // 账号站点集合变化可能触发 0020 清空域名上的账号关联（含首次挂站点）；写成功后失效域名缓存。
-      if (variables.mode === 'edit' && variables.input.site_ids !== undefined) {
-        void queryClient.invalidateQueries({ queryKey: domainsQueryKey })
+      const refreshCaches = () => {
+        // 写成功即并行刷新列表、标签候选与站点候选（账号挂的站点决定「全部站点」下拉内容）；
+        // 不等刷新完成再关窗，刷新断网也不会把弹窗锁在提交态。
+        void refreshAccountsAfterQuickCreate(queryClient)
+        void queryClient.invalidateQueries({ queryKey: accountTagsQueryKey })
+        void queryClient.invalidateQueries({ queryKey: accountSitesQueryKey })
+        void queryClient.invalidateQueries({ queryKey: accountEmailsQueryKey })
+        // 站点关联变化会让站点列表的账号数过期：标记 sites 前缀，回到站点页即重取；
+        // refetchType 'none' 不触发立即取数，不给正打开的表单（订阅整表站点候选）添请求。
+        if (changesSiteCounts(variables)) void invalidateSiteCounts(queryClient)
+        // 账号站点集合变化可能触发 0020 清空域名上的账号关联（含首次挂站点）；写成功后失效域名缓存。
+        if (variables.mode === 'edit' && variables.input.site_ids !== undefined) {
+          void queryClient.invalidateQueries({ queryKey: domainsQueryKey })
+        }
       }
+      if (quickCreateMode && variables.mode === 'create') {
+        // 先交还创建响应让外层记录整表同步基线并回填草稿，再在后台启动刷新；
+        // 上一轮会话或已关闭会话的迟到响应只刷新缓存，不通知、不关闭新会话。
+        if (variables.round === roundRef.current) {
+          impactFlow.clearConfirm()
+          notifyAccountCreated(row)
+          onCreated?.(row)
+        }
+        refreshCaches()
+        if (variables.round === roundRef.current) closeRound()
+        return
+      }
+      refreshCaches()
       if (variables.round !== roundRef.current) return
       impactFlow.clearConfirm()
       if (variables.mode === 'edit') {
