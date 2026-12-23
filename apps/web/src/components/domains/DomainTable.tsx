@@ -19,6 +19,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { CopyButton } from '@/components/shared/CopyButton'
 import { pageSelectionState } from './domain-selection'
 import { DomainEmptyState } from './DomainEmptyState'
+import { DomainFeeCell } from './DomainFee'
 import { StatusBadge } from './StatusBadge'
 import { NotesDialog } from '@/components/shared/NotesDialog'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
@@ -124,6 +125,7 @@ export const DOMAIN_TABLE_SKELETON_COLUMNS = [
   'flex-1', // 域名
   'w-20', // 状态
   'w-44', // 注册日期 - 到期日期
+  'w-36', // 费用
   'w-28', // 注册商
   'w-28', // DNS
   'w-32', // 标签
@@ -213,6 +215,9 @@ export function DomainTable({
                 <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
                   注册日期 - 到期日期
                 </TableHead>
+                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-36 whitespace-nowrap')}>
+                  费用
+                </TableHead>
                 <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
                   注册商
                 </TableHead>
@@ -234,7 +239,7 @@ export function DomainTable({
             <TableBody>
               {domains.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={9} className="whitespace-normal">
+                  <TableCell colSpan={10} className="whitespace-normal">
                     <DomainEmptyState
                       filtered={filtered}
                       onClearFilters={onClearFilters}
@@ -306,6 +311,9 @@ export function DomainTable({
                             <span>{formatExpiryCountdown(domain.expires_on)}</span>
                           </TooltipContent>
                         </Tooltip>
+                      </TableCell>
+                      <TableCell className="min-w-36 whitespace-nowrap py-1.5">
+                        <DomainFeeCell domain={domain} />
                       </TableCell>
                       <TableCell className="max-w-32 whitespace-nowrap py-1.5">
                         <DomainLinkCell

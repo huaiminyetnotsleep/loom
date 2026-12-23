@@ -27,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { DomainEmptyState } from './DomainEmptyState'
+import { DomainFeeLine } from './DomainFee'
 import { StatusBadge } from './StatusBadge'
 
 export interface DomainCardListProps {
@@ -328,6 +329,7 @@ function DomainCard({
         )}
 
         <DomainLifecycleBlock domain={domain} />
+        <DomainFeeLine domain={domain} />
         <DomainLinkLine
           label="注册商"
           site={domain.registrar_site}

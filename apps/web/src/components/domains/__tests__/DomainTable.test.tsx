@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { DomainRow } from '@/api'
 import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
-import { DomainTable, isTextTruncated } from '../DomainTable'
+import { DOMAIN_TABLE_SKELETON_COLUMNS, DomainTable, isTextTruncated } from '../DomainTable'
 
 const domain: DomainRow = {
   id: 1,
@@ -25,6 +25,24 @@ const domain: DomainRow = {
   dns_site: null,
   dns_account: null,
   status: 'active',
+}
+
+/** 渲染只有一条记录的表格并取出「费用」单元格的 HTML。 */
+function renderFeeCell(overrides: Partial<DomainRow> = {}): string {
+  const markup = renderToStaticMarkup(
+    <DomainTable
+      domains={[{ ...domain, ...overrides }]}
+      selectedIds={new Set()}
+      onToggleDomain={vi.fn()}
+      onTogglePage={vi.fn()}
+      onEdit={vi.fn()}
+      onDelete={vi.fn()}
+      onCreateFrom={vi.fn()}
+    />,
+  )
+  const cells = markup.match(/<td[\s>][\s\S]*?<\/td>/g) ?? []
+  // 数据行的单元格顺序：勾选、域名、状态、日期、费用、注册商、DNS、标签、备注、操作。
+  return cells[4] ?? ''
 }
 
 describe('DomainTable', () => {
@@ -62,12 +80,14 @@ describe('DomainTable', () => {
       '域名',
       '状态',
       '注册日期 - 到期日期',
+      '费用',
       '注册商',
       'DNS',
       '标签',
       '备注',
       '操作',
     ].map((label) => markup.indexOf(`${label}</th>`))
+    expect(markup.match(/<th[\s>]/g) ?? []).toHaveLength(10)
     expect(headerOrder.every((idx) => idx >= 0)).toBe(true)
     expect([...headerOrder].sort((a, b) => a - b)).toEqual(headerOrder)
   })
@@ -139,6 +159,59 @@ describe('DomainTable', () => {
     expect(tagged).toContain('personal')
     expect(tagged).toContain('break-all')
     expect(untagged).toContain('—')
+  })
+
+  it('renders the four fee display states in the fee cell', () => {
+    const free = renderFeeCell({
+      is_free: true,
+      purchase_amount: 1044,
+      purchase_currency: 'USD',
+      renewal_amount: 1500,
+      renewal_currency: 'JPY',
+    })
+    expect(free).toContain('免费')
+    expect(free).toContain('border-emerald-500/40')
+    expect(free).toContain('text-emerald-700')
+    expect(free).not.toContain('$10.44')
+    expect(free).not.toContain('购买')
+    expect(free).not.toContain('续费')
+
+    const both = renderFeeCell({
+      purchase_amount: 1044,
+      purchase_currency: 'USD',
+      renewal_amount: 1500,
+      renewal_currency: 'JPY',
+    })
+    expect(both).toContain('购买')
+    expect(both).toContain('$10.44')
+    expect(both).toContain('续费')
+    expect(both).toContain('JP¥1,500')
+    expect(both).toContain('text-blue-600')
+    expect(both).toContain('text-muted-foreground')
+    expect(both).toContain('tabular-nums')
+    expect(both).toContain('flex-col')
+    expect(both.indexOf('购买')).toBeLessThan(both.indexOf('$10.44'))
+    expect(both.indexOf('$10.44')).toBeLessThan(both.indexOf('续费'))
+    expect(both).not.toContain('免费')
+
+    const renewalOnly = renderFeeCell({
+      renewal_amount: 1288,
+      renewal_currency: 'USD',
+    })
+    expect(renewalOnly).toContain('续费')
+    expect(renewalOnly).toContain('$12.88')
+    expect(renewalOnly).not.toContain('购买')
+
+    const zero = renderFeeCell({ purchase_amount: 0, purchase_currency: 'USD' })
+    expect(zero).toContain('购买')
+    expect(zero).toContain('$0.00')
+
+    const unset = renderFeeCell()
+    expect(unset).toContain('—')
+    expect(unset).toContain('text-muted-foreground')
+    expect(unset).not.toContain('购买')
+    expect(unset).not.toContain('续费')
+    expect(unset).not.toContain('免费')
   })
 
   it('shows a placeholder when a domain has no notes', () => {
@@ -289,7 +362,7 @@ describe('DomainTable', () => {
     expect(unlinked).toContain('—')
   })
 
-  it('renders the empty state across all nine columns without a header checkbox', () => {
+  it('renders the empty state across all ten columns without a header checkbox', () => {
     const markup = renderToStaticMarkup(
       <DomainTable
         domains={[]}
@@ -303,7 +376,7 @@ describe('DomainTable', () => {
     )
 
     expect(markup).not.toContain('全选本页')
-    expect(markup).toContain('colSpan="9"')
+    expect(markup).toContain('colSpan="10"')
   })
 
   it('keeps the empty-state placeholder row free of sticky action column styles', () => {
@@ -322,7 +395,7 @@ describe('DomainTable', () => {
     const rowTag = body.match(/<tr[^>]*>/)?.[0] ?? ''
     const cellTag = body.match(/<td[^>]*>/)?.[0] ?? ''
 
-    expect(cellTag).toContain('colSpan="9"')
+    expect(cellTag).toContain('colSpan="10"')
     expect(rowTag).not.toContain('group/row')
     expect(cellTag).not.toMatch(/\blg:(?:sticky|right-0|z-|bg-|w-\[|before:|after:|group-)/)
   })
@@ -344,7 +417,7 @@ describe('DomainTable', () => {
     // 边框模式把单元格边框画在表格网格线上，不跟着吸顶走，单元格不带 border-b。
     // `<th` 后必须跟空白或 `>`，避免把 `<thead>` 也算进表头单元格。
     const heads = markup.match(/<th[\s>][^>]*>/g) ?? []
-    expect(heads).toHaveLength(9)
+    expect(heads).toHaveLength(10)
     for (const head of heads) {
       expect(head).toContain('sticky top-0 z-10 bg-background')
       expect(head).toContain(
@@ -411,7 +484,7 @@ describe('DomainTable', () => {
     expect(copy).toBeLessThan(text)
   })
 
-  it('keeps nine columns and the tags column untouched when the domain cell changes', () => {
+  it('keeps ten columns and the tags column untouched when the domain cell changes', () => {
     const tagged = renderToStaticMarkup(
       <DomainTable
         domains={[{ ...domain, tags: ['personal'] }]}
@@ -424,9 +497,15 @@ describe('DomainTable', () => {
       />,
     )
 
-    expect((tagged.match(/<th[\s>]/g) ?? []).length).toBe(9)
+    expect((tagged.match(/<th[\s>]/g) ?? []).length).toBe(10)
     expect(tagged).toContain('aria-label="example.com 的标签"')
     expect(tagged).toContain('break-all')
+  })
+
+  it('keeps the skeleton column placeholders aligned with the ten table columns', () => {
+    expect(DOMAIN_TABLE_SKELETON_COLUMNS).toHaveLength(10)
+    // 费用列在日期列之后、注册商列之前，占位宽度与真实列的最小宽度一致。
+    expect(DOMAIN_TABLE_SKELETON_COLUMNS[4]).toBe('w-36')
   })
 
   it('fixes the actions header and cells to the right with the same opaque width on desktop', () => {

@@ -108,6 +108,101 @@ describe('DomainCardList', () => {
     expect(markup).not.toContain('line-clamp-2')
   })
 
+  it('renders the four fee display states in a card line', () => {
+    const renderCard = (overrides: Partial<DomainRow>) =>
+      renderToStaticMarkup(
+        <DomainCardList
+          domains={[{ ...domain, ...overrides }]}
+          onEdit={vi.fn()}
+          onDelete={vi.fn()}
+          onCreateFrom={vi.fn()}
+        />,
+      )
+
+    // 免费：只显示绿色描边的「免费」标签，记录里带的金额不展示。
+    const free = renderCard({
+      is_free: true,
+      purchase_amount: 1044,
+      purchase_currency: 'USD',
+      renewal_amount: 1500,
+      renewal_currency: 'JPY',
+    })
+    expect(free).toContain('免费')
+    expect(free).toContain('border-emerald-500/40')
+    expect(free).toContain('text-emerald-700')
+    expect(free).not.toContain('$10.44')
+    expect(free).not.toContain('购买')
+    expect(free).not.toContain('续费')
+
+    // 两种币种同时填写：一行内用间隔点分开，带全文 title 且允许截断。
+    const both = renderCard({
+      purchase_amount: 1044,
+      purchase_currency: 'USD',
+      renewal_amount: 1500,
+      renewal_currency: 'JPY',
+    })
+    expect(both).toContain('购买')
+    expect(both).toContain('$10.44')
+    expect(both).toContain('续费')
+    expect(both).toContain('JP¥1,500')
+    expect(both).toContain('>·</span>')
+    expect(both).toContain('title="购买 $10.44 · 续费 JP¥1,500"')
+    expect(both).toContain('truncate')
+    expect(both).toContain('text-blue-600')
+    expect(both).toContain('tabular-nums')
+    expect(both.indexOf('$10.44')).toBeLessThan(both.indexOf('续费'))
+
+    // 只填一个：只显示填了的那项，title 也只有这一项。
+    const purchaseOnly = renderCard({ purchase_amount: 1044, purchase_currency: 'USD' })
+    expect(purchaseOnly).toContain('购买')
+    expect(purchaseOnly).toContain('$10.44')
+    expect(purchaseOnly).not.toContain('续费')
+    expect(purchaseOnly).toContain('title="购买 $10.44"')
+
+    const renewalOnly = renderCard({ renewal_amount: 1288, renewal_currency: 'USD' })
+    expect(renewalOnly).toContain('续费')
+    expect(renewalOnly).toContain('$12.88')
+    expect(renewalOnly).not.toContain('购买')
+    expect(renewalOnly).toContain('title="续费 $12.88"')
+
+    // 金额为 0 照常显示。
+    const zero = renderCard({ purchase_amount: 0, purchase_currency: 'USD' })
+    expect(zero).toContain('购买')
+    expect(zero).toContain('$0.00')
+
+    // 不免费且没有金额：整行不渲染。
+    const unset = renderCard({})
+    expect(unset).not.toContain('购买')
+    expect(unset).not.toContain('续费')
+    expect(unset).not.toContain('免费')
+  })
+
+  it('places the fee line after the date block and before the link lines', () => {
+    const markup = renderToStaticMarkup(
+      <DomainCardList
+        domains={[
+          {
+            ...domain,
+            registered_on: '2020-02-01',
+            purchase_amount: 1044,
+            purchase_currency: 'USD',
+            registrar_site: { id: 3, name: 'Namecheap' },
+          },
+        ]}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+
+    const dateBlock = markup.indexOf('到期日期')
+    const feeLine = markup.indexOf('购买')
+    const registrarLine = markup.indexOf('注册商')
+    expect(dateBlock).toBeGreaterThan(-1)
+    expect(feeLine).toBeGreaterThan(dateBlock)
+    expect(registrarLine).toBeGreaterThan(feeLine)
+  })
+
   it('renders registrar and dns link lines with the site name and the account identifier', () => {
     const markup = renderToStaticMarkup(
       <DomainCardList

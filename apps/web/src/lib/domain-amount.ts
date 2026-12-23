@@ -19,6 +19,20 @@ export const DOMAIN_CURRENCY_NAMES: Record<DomainCurrency, string> = {
   JPY: '日元',
 }
 
+/** 各币种的展示符号（固定映射，不依赖运行环境的区域设置）。 */
+export const DOMAIN_CURRENCY_SYMBOLS: Record<DomainCurrency, string> = {
+  CNY: '¥',
+  USD: '$',
+  HKD: 'HK$',
+  EUR: '€',
+  GBP: '£',
+  SGD: 'S$',
+  AUD: 'A$',
+  CAD: 'CA$',
+  TWD: 'NT$',
+  JPY: 'JP¥',
+}
+
 /** 判断任意字符串是否是受支持的域名费用币种代码。 */
 export function isDomainCurrency(value: string): value is DomainCurrency {
   return DOMAIN_CURRENCIES.some((currency) => currency === value)
@@ -70,4 +84,55 @@ export function formatDomainAmountInput(amount: number, currency: DomainCurrency
   const whole = Math.floor(amount / divisor)
   const fraction = String(amount % divisor).padStart(decimals, '0')
   return `${whole}.${fraction}`
+}
+
+/**
+ * 把最小货币单位整数转成给人看的金额：币种符号加千分位分隔的数字，小数位按币种
+ * 补齐（1044 USD → $10.44，6800 CNY → ¥68.00，1500 JPY → JP¥1,500）。全程按
+ * 整数的字符串切片换算，不经过浮点除法，金额精确且不依赖运行环境的区域设置。
+ */
+export function formatDomainAmount(amount: number, currency: DomainCurrency): string {
+  const decimals = DOMAIN_CURRENCY_DECIMALS[currency]
+  const padded = String(amount).padStart(decimals + 1, '0')
+  const whole = padded.slice(0, padded.length - decimals)
+  const fraction = decimals === 0 ? '' : `.${padded.slice(-decimals)}`
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return `${DOMAIN_CURRENCY_SYMBOLS[currency]}${grouped}${fraction}`
+}
+
+/**
+ * 域名记录里与费用展示有关的字段子集。刻意不叫 DomainFeeFields：表单组件
+ * `components/domains/DomainFeeFields` 用了那个名字，避免同名混淆。
+ */
+export interface DomainFeeRecord {
+  is_free: boolean
+  purchase_amount: number | null
+  purchase_currency: DomainCurrency | null
+  renewal_amount: number | null
+  renewal_currency: DomainCurrency | null
+}
+
+/** 费用展示结果：免费、未填写（两个金额都为空）或已填写的金额文案。 */
+export type DomainFeeDisplay =
+  | { kind: 'free' }
+  | { kind: 'unset' }
+  | { kind: 'paid'; purchase: string | null; renewal: string | null }
+
+/**
+ * 按展示规则把域名费用字段转成要显示的内容：免费一律只显示「免费」（即使记录里
+ * 带了金额也不展示）；非免费时只格式化有金额且选了币种的项，各自按自己币种的
+ * 符号与小数位输出；两个都没填时为未填写；金额为 0 照常输出（$0.00）。
+ */
+export function resolveDomainFee(fields: DomainFeeRecord): DomainFeeDisplay {
+  if (fields.is_free) return { kind: 'free' }
+  const purchase =
+    fields.purchase_amount !== null && fields.purchase_currency !== null
+      ? formatDomainAmount(fields.purchase_amount, fields.purchase_currency)
+      : null
+  const renewal =
+    fields.renewal_amount !== null && fields.renewal_currency !== null
+      ? formatDomainAmount(fields.renewal_amount, fields.renewal_currency)
+      : null
+  if (purchase === null && renewal === null) return { kind: 'unset' }
+  return { kind: 'paid', purchase, renewal }
 }
