@@ -24,9 +24,13 @@ import {
   type DomainSelection,
   type SelectionConditions,
 } from '@/components/domains/domain-selection'
+import { createDomainRetryGroup } from '@/components/domains/domain-retry-group'
 import { useDomainList } from '@/components/domains/use-domain-list'
+import { useDomainToolbarOptions } from '@/components/domains/use-domain-toolbar-options'
 import { Pagination } from '@/components/shared/Pagination'
 import { ListFillSkeleton } from '@/components/shared/ListFillSkeleton'
+import { QueryErrorState } from '@/components/shared/QueryErrorState'
+import { useQueryRetry } from '@/components/shared/use-query-retry'
 import {
   TABLE_FILL_BODY_CLASS,
   TABLE_FILL_PAGE_CLASS,
@@ -35,7 +39,6 @@ import {
 } from '@/components/shared/list-layout'
 import { listPageLoading, searchDebouncePending } from '@/components/shared/use-list-query'
 import { focusFirstVisible } from '@/lib/focus'
-import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 export default function DomainsPage() {
@@ -52,6 +55,35 @@ export default function DomainsPage() {
     clearFilters,
     query,
   } = useDomainList()
+  const {
+    tags,
+    sites,
+    tagsFailed,
+    sitesFailed,
+    tagsRetrying,
+    sitesRetrying,
+    retryTags,
+    retrySites,
+  } = useDomainToolbarOptions()
+  // 查询范围即当前条件对象，随筛选、分页、排序与搜索变化：旧范围的重试收尾不会影响新范围的状态。
+  const listRetry = useQueryRetry(query, state)
+  const listFailed = listRetry.showError
+
+  const candidateErrorTitle =
+    tagsFailed && sitesFailed
+      ? '标签与站点筛选加载失败。'
+      : tagsFailed
+        ? '标签筛选加载失败。'
+        : sitesFailed
+          ? '站点筛选加载失败。'
+          : null
+  // 当前错误区域负责列表与失败的候选：只要还有失败且未重试中的项就允许点击，
+  // 点击只发给这些项；所有未恢复项都在重试中才显示整组忙碌并拦截。
+  const retryGroup = createDomainRetryGroup([
+    { failed: listFailed, retrying: listRetry.retrying, retry: listRetry.retry },
+    { failed: tagsFailed, retrying: tagsRetrying, retry: retryTags },
+    { failed: sitesFailed, retrying: sitesRetrying, retry: retrySites },
+  ])
 
   const domains = query.data?.domains ?? []
   const total = query.data?.total ?? 0
@@ -61,7 +93,7 @@ export default function DomainsPage() {
   const loading = listPageLoading(query, domains, total)
   // 桌面表格视图加载中或有数据时启用填满视口的布局（见 list-layout.ts）。
   const fill = tableFillsViewport({
-    isError: query.isError,
+    isError: listFailed,
     loading,
     total: query.data?.total,
     tableView: true,
@@ -199,20 +231,31 @@ export default function DomainsPage() {
         sort={state.sort}
         order={state.order}
         onSortChange={setSort}
+        tags={tags}
+        sites={sites}
         onCreate={openCreate}
         createButtonRef={createButtonRef}
       />
       <p role="status" aria-live="polite" className="sr-only">
         {query.data ? `共 ${total} 条域名` : ''}
       </p>
-      {query.isError ? (
-        <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-          <span>域名列表加载失败。</span>
-          <Button type="button" variant="link" onClick={() => void query.refetch()}>
-            重试
-          </Button>
-        </div>
-      ) : loading ? (
+      {listFailed ? (
+        <QueryErrorState
+          title="域名列表加载失败。"
+          description="请检查网络后重试。"
+          onRetry={retryGroup.retry}
+          retrying={retryGroup.retrying}
+        />
+      ) : candidateErrorTitle ? (
+        <QueryErrorState
+          variant="compact"
+          title={candidateErrorTitle}
+          onRetry={retryGroup.retry}
+          retrying={retryGroup.retrying}
+          className="mb-4 shrink-0"
+        />
+      ) : null}
+      {listFailed ? null : loading ? (
         // 列表加载骨架屏：镜像真实内容的结构（窄屏卡片、桌面表格、分页各就各位）。
         <ListFillSkeleton columns={DOMAIN_TABLE_SKELETON_COLUMNS} cardList />
       ) : (

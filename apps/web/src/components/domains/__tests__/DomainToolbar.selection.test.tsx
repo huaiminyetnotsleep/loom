@@ -1,8 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { tagsQueryKey } from '@/api'
 import { DomainToolbar } from '../DomainToolbar'
 
 const mocks = vi.hoisted(() => ({
@@ -28,29 +26,31 @@ vi.mock('@/components/ui/select', () => ({
   SelectValue: () => null,
 }))
 
+beforeEach(() => {
+  mocks.facets = []
+})
+
 /** 标签筛选的接线（候选、取值前缀与回调映射）在这里断言。 */
 describe('tag filter selection', () => {
   it('keeps a tag named all distinct from the all-tags option', () => {
-    const client = new QueryClient()
-    client.setQueryData(tagsQueryKey, { tags: [{ name: 'all', count: 1 }] })
     const onTagChange = vi.fn()
     renderToStaticMarkup(
-      <QueryClientProvider client={client}>
-        <DomainToolbar
-          searchInput=""
-          onSearchChange={vi.fn()}
-          status="all"
-          onStatusChange={vi.fn()}
-          tag="all"
-          onTagChange={onTagChange}
-          site={null}
-          onSiteChange={vi.fn()}
-          sort="id"
-          order="asc"
-          onSortChange={vi.fn()}
-          onCreate={vi.fn()}
-        />
-      </QueryClientProvider>,
+      <DomainToolbar
+        searchInput=""
+        onSearchChange={vi.fn()}
+        status="all"
+        onStatusChange={vi.fn()}
+        tag="all"
+        onTagChange={onTagChange}
+        site={null}
+        onSiteChange={vi.fn()}
+        sort="id"
+        order="asc"
+        onSortChange={vi.fn()}
+        tags={[{ name: 'all', count: 1 }]}
+        sites={[]}
+        onCreate={vi.fn()}
+      />,
     )
 
     // 标签名恰好叫 all：作为带前缀的选项进入候选，与「全部标签」项取值不同。

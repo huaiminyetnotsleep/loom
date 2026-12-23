@@ -4,31 +4,10 @@ import type { ReactNode } from 'react'
 import { DomainToolbar } from '../DomainToolbar'
 
 const mocks = vi.hoisted(() => ({
-  tags: { tags: [{ name: 'work', count: 2 }] } as
-    | {
-        tags: { name: string; count: number }[]
-      }
-    | undefined,
-  domainSites: undefined as { sites: { id: number; name: string; count: number }[] } | undefined,
-  tagsError: false,
-  domainSitesError: false,
-  tagsRefetch: vi.fn().mockResolvedValue(undefined),
-  domainSitesRefetch: vi.fn().mockResolvedValue(undefined),
   /** ListFacetSelect 替身记录到的最新 props。 */
   facetProps: undefined as (Record<string, unknown> & { children?: ReactNode }) | undefined,
-}))
-
-vi.mock('@tanstack/react-query', () => ({
-  useQuery: (options: { queryKey?: readonly unknown[] }) => {
-    if (options.queryKey?.includes('domain-sites')) {
-      return {
-        data: mocks.domainSites,
-        isError: mocks.domainSitesError,
-        refetch: mocks.domainSitesRefetch,
-      }
-    }
-    return { data: mocks.tags, isError: mocks.tagsError, refetch: mocks.tagsRefetch }
-  },
+  /** 渲染顺序里收到的两个分面下拉 props：标签在前、站点在后。 */
+  facets: [] as (Record<string, unknown> & { children?: ReactNode })[],
 }))
 
 // 分面下拉用记录 props 的替身：候选、取值与回调的接线在这里断言，
@@ -37,6 +16,7 @@ vi.mock('@tanstack/react-query', () => ({
 vi.mock('@/components/shared/ListFacetSelect', () => ({
   ListFacetSelect: (props: Record<string, unknown> & { children?: ReactNode }) => {
     mocks.facetProps = props
+    mocks.facets.push(props)
     return <div data-stub="list-facet-select" aria-label={String(props['ariaLabel'])} />
   },
 }))
@@ -53,6 +33,8 @@ const handlers = {
   sort: 'id' as const,
   order: 'asc' as const,
   onSortChange: vi.fn(),
+  tags: [{ name: 'work', count: 2 }] as { name: string; count: number }[],
+  sites: [] as { id: number; name: string; count: number }[],
   onCreate: vi.fn(),
 }
 
@@ -61,13 +43,10 @@ function renderToolbar(overrides: Partial<typeof handlers> = {}) {
 }
 
 beforeEach(() => {
-  mocks.tags = { tags: [{ name: 'work', count: 2 }] }
-  mocks.domainSites = undefined
-  mocks.tagsError = false
-  mocks.domainSitesError = false
-  mocks.tagsRefetch.mockClear()
-  mocks.domainSitesRefetch.mockClear()
   mocks.facetProps = undefined
+  mocks.facets = []
+  handlers.tags = [{ name: 'work', count: 2 }]
+  handlers.sites = []
   for (const handler of Object.values(handlers)) {
     if (typeof handler === 'function') handler.mockClear()
   }
@@ -91,9 +70,23 @@ describe('DomainToolbar', () => {
     expect(markup).not.toContain(' · ')
   })
 
-  it('wires the site facet to the domain-sites candidates with per-site values', () => {
-    mocks.domainSites = { sites: [{ id: 3, name: 'Namecheap', count: 2 }] }
-    renderToolbar({ site: 3 })
+  it('wires the tag facet to the tags prop', () => {
+    renderToolbar({ tags: [{ name: 'all', count: 1 }] })
+
+    const tagFacet = mocks.facets.find((facet) => facet.prefix === 'tag:')
+    expect(tagFacet).toMatchObject({
+      prefix: 'tag:',
+      allLabel: '全部标签',
+      ariaLabel: '标签筛选',
+      options: [{ name: 'all', count: 1 }],
+    })
+  })
+
+  it('wires the site facet to the sites prop with per-site values', () => {
+    renderToolbar({
+      site: 3,
+      sites: [{ id: 3, name: 'Namecheap', count: 2 }],
+    })
 
     expect(mocks.facetProps).toMatchObject({
       prefix: 'site:',
@@ -116,15 +109,14 @@ describe('DomainToolbar', () => {
     expect(mocks.facetProps).toMatchObject({ value: null, options: [] })
   })
 
-  it('keeps the facet out of the markup while its candidates fail, showing a retry row', () => {
-    mocks.domainSitesError = true
-    const markup = renderToolbar()
+  it('does not render candidate error rows or alerts inside the toolbar', () => {
+    const markup = renderToolbar({ tags: [], sites: [] })
 
-    // 候选失败时下拉仍渲染（options 为空），错误行提示重试；refetch 接线经
-    // ListQueryErrorRow 的 onRetry prop，静态标记只能断言文案存在。
-    expect(markup).toContain('data-stub="list-facet-select"')
-    expect(markup).toContain('站点筛选加载失败。')
-    expect(mocks.domainSites).toBeUndefined()
+    // 候选缺失只影响选项列表；错误提示由页面在工具栏外统一展示。
+    expect(markup).toContain('aria-label="标签筛选"')
+    expect(markup).toContain('aria-label="站点筛选"')
+    expect(markup).not.toContain('role="alert"')
+    expect(markup).not.toContain('加载失败')
   })
 
   it('shows the clear-search action only when there is input', () => {

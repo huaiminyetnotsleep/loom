@@ -1,8 +1,11 @@
 import { Plus } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
-import { domainSitesQueryKey, listDomainSites, listTags, tagsQueryKey } from '@/api'
 import type { Ref } from 'react'
-import type { DomainListOrder, DomainListSort } from '@loom/contracts/domains'
+import type {
+  DomainListOrder,
+  DomainListSort,
+  DomainSitesDto,
+  DomainTagsDto,
+} from '@loom/contracts/domains'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -13,7 +16,6 @@ import {
 } from '@/components/ui/select'
 import { ListSearchInput } from '@/components/shared/ListSearchInput'
 import { ListStatusSelect } from '@/components/shared/ListStatusSelect'
-import { ListQueryErrorRow } from '@/components/shared/ListQueryErrorRow'
 import { ListFacetSelect } from '@/components/shared/ListFacetSelect'
 import type { DomainStatusFilter } from './domain-list-query'
 
@@ -53,6 +55,10 @@ export interface DomainToolbarProps {
   sort: DomainListSort
   order: DomainListOrder
   onSortChange: (sort: DomainListSort, order: DomainListOrder) => void
+  /** 页面统一查询的标签筛选候选；工具栏不自行请求。 */
+  tags: DomainTagsDto['tags']
+  /** 页面统一查询的有域名站点候选；工具栏不自行请求。 */
+  sites: DomainSitesDto['sites']
   onCreate: () => void
   /** 新建按钮的 ref；对话框关闭后恢复焦点的兜底目标。 */
   createButtonRef?: Ref<HTMLButtonElement>
@@ -71,16 +77,13 @@ export function DomainToolbar({
   sort,
   order,
   onSortChange,
+  tags,
+  sites,
   onCreate,
   createButtonRef,
 }: DomainToolbarProps) {
   const sortValue = sortOptionValue({ sort, order })
-  const tagsQuery = useQuery({ queryKey: tagsQueryKey, queryFn: listTags })
-  const domainSitesQuery = useQuery({
-    queryKey: domainSitesQueryKey,
-    queryFn: listDomainSites,
-  })
-  const siteOptions = (domainSitesQuery.data?.sites ?? []).map((item) => ({
+  const siteOptions = sites.map((item) => ({
     name: item.name,
     count: item.count,
     value: String(item.id),
@@ -102,7 +105,7 @@ export function DomainToolbar({
           取值前缀与清除筛选的行为不变，候选自带数量照常显示在下拉列表里。 */}
       <ListFacetSelect
         prefix="tag:"
-        options={(tagsQuery.data?.tags ?? []).map((tag) => ({ name: tag.name, count: tag.count }))}
+        options={tags.map((tag) => ({ name: tag.name, count: tag.count }))}
         value={tag}
         onChange={onTagChange}
         allLabel="全部标签"
@@ -119,15 +122,6 @@ export function DomainToolbar({
         missingLabel="站点（已无域名）"
         className="sm:w-40"
       />
-      {tagsQuery.isError && (
-        <ListQueryErrorRow message="标签列表加载失败。" onRetry={() => void tagsQuery.refetch()} />
-      )}
-      {domainSitesQuery.isError && (
-        <ListQueryErrorRow
-          message="站点筛选加载失败。"
-          onRetry={() => void domainSitesQuery.refetch()}
-        />
-      )}
 
       <div className="flex w-full items-center gap-2 sm:contents">
         <Select
