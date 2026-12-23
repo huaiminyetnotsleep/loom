@@ -1,5 +1,6 @@
 import type {
   DomainAccountRef,
+  DomainCurrency,
   DomainListOrder,
   DomainListSort,
   DomainRecordWithRefs,
@@ -22,7 +23,7 @@ export interface Database {
 }
 
 /**
- * 域名表行结构，对应迁移 0001/0002/0008/0009/0015-0018 中的 `domains` 表。
+ * 域名表行结构，对应迁移 0001/0002/0008/0009/0015-0018/0021-0025 中的 `domains` 表。
  * 四个关联列都是可空外键（注册商、DNS 各一对站点与账号），删除被引用的行时
  * 由 `ON DELETE SET NULL` 自动置空。
  */
@@ -42,6 +43,16 @@ export interface Domain {
   registrar_account_id: number | null
   dns_site_id: number | null
   dns_account_id: number | null
+  /** 是否免费；入库为 0/1，在仓储边界转布尔。 */
+  is_free: boolean
+  /** 购买金额（最小货币单位整数），可为空。 */
+  purchase_amount: number | null
+  /** 购买币种，可为空。 */
+  purchase_currency: DomainCurrency | null
+  /** 续费金额（最小货币单位整数），可为空。 */
+  renewal_amount: number | null
+  /** 续费币种，可为空。 */
+  renewal_currency: DomainCurrency | null
 }
 
 /** 域名列表查询条件；日期边界由服务层按 UTC 计算后传入。 */
@@ -76,11 +87,13 @@ const SORT_DIRECTIONS: Record<DomainListOrder, 'ASC' | 'DESC'> = {
 }
 
 /**
- * 数据库中的原始行：`tags` 列是 JSON 字符串，在仓储边界解析为数组；四个引用
- * 概要是行集合 LEFT JOIN 带出的平铺列（id 列来自 domains，名称列来自 sites/accounts）。
+ * 数据库中的原始行：`tags` 列是 JSON 字符串，在仓储边界解析为数组；`is_free`
+ * 列是 0/1，在仓储边界转为布尔；四个引用概要是行集合 LEFT JOIN 带出的平铺列
+ * （id 列来自 domains，名称列来自 sites/accounts）。
  */
-type DomainRaw = Omit<Domain, 'tags'> & {
+type DomainRaw = Omit<Domain, 'tags' | 'is_free'> & {
   tags: string
+  is_free: number
   registrar_site_name: string | null
   registrar_account_name: string | null
   registrar_account_identifier: string | null
@@ -107,7 +120,7 @@ const toAccountRef = (
   throw new Error(`Corrupted domain account reference: id=${id}, identifier=${identifier}`)
 }
 
-/** 原始行转为领域对象：解析 tags JSON、校验引用概要。逐字段映射，避免分页列（total）混入 DTO。 */
+/** 原始行转为领域对象：解析 tags JSON、0/1 转布尔、校验引用概要。逐字段映射，避免分页列（total）混入 DTO。 */
 const toDomain = (row: DomainRaw): DomainRecordWithRefs => ({
   id: row.id,
   name: row.name,
@@ -119,6 +132,11 @@ const toDomain = (row: DomainRaw): DomainRecordWithRefs => ({
   registrar_account_id: row.registrar_account_id,
   dns_site_id: row.dns_site_id,
   dns_account_id: row.dns_account_id,
+  is_free: row.is_free === 1,
+  purchase_amount: row.purchase_amount,
+  purchase_currency: row.purchase_currency,
+  renewal_amount: row.renewal_amount,
+  renewal_currency: row.renewal_currency,
   registrar_site: toSiteRef(row.registrar_site_id, row.registrar_site_name),
   registrar_account: toAccountRef(
     row.registrar_account_id,
@@ -139,7 +157,7 @@ const withRefs =
 
 /** 域名表仓储。名称唯一性由数据库约束兜底，服务端还会先查后插返回 409。 */
 export function domains(db: Database) {
-  /** 写入时的九个字段；关联编号由服务层校验搭配规则后传入，外键兜底拒绝悬空编号。 */
+  /** 写入时的十四个字段；关联编号与费用字段由服务层校验搭配/归一规则后传入，外键兜底拒绝悬空编号。 */
   interface DomainWrite {
     name: string
     expires_on: string
@@ -150,15 +168,21 @@ export function domains(db: Database) {
     registrar_account_id: number | null
     dns_site_id: number | null
     dns_account_id: number | null
+    is_free: boolean
+    purchase_amount: number | null
+    purchase_currency: DomainCurrency | null
+    renewal_amount: number | null
+    renewal_currency: DomainCurrency | null
   }
   return {
     /**
-     * 插入域名（主键自增，tags 序列化为 JSON，四个关联编号直写可空外键列），
-     * 并回读完整行（带引用概要）返回。引用编号悬空时由数据库外键拒绝写入并抛错。
+     * 插入域名（主键自增，tags 序列化为 JSON，is_free 存 0/1，四个关联编号直写
+     * 可空外键列），并回读完整行（带引用概要）返回。引用编号悬空时由数据库外键
+     * 拒绝写入并抛错。
      */
     async create(input: DomainWrite) {
       const { lastRowId } = await db.run(
-        'INSERT INTO domains (name, expires_on, notes, tags, registered_on, registrar_site_id, registrar_account_id, dns_site_id, dns_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO domains (name, expires_on, notes, tags, registered_on, registrar_site_id, registrar_account_id, dns_site_id, dns_account_id, is_free, purchase_amount, purchase_currency, renewal_amount, renewal_currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           input.name,
           input.expires_on,
@@ -169,6 +193,11 @@ export function domains(db: Database) {
           input.registrar_account_id,
           input.dns_site_id,
           input.dns_account_id,
+          input.is_free ? 1 : 0,
+          input.purchase_amount,
+          input.purchase_currency,
+          input.renewal_amount,
+          input.renewal_currency,
         ],
       )
       const created = await this.get(Number(lastRowId))
@@ -268,12 +297,12 @@ export function domains(db: Database) {
       return rows.length > 0
     },
     /**
-     * 整行更新（九个字段都写入）；调用方负责先合并补全，并回读带引用概要的
+     * 整行更新（十四个字段都写入）；调用方负责先合并补全，并回读带引用概要的
      * 完整行返回。行在写入与回读之间被并发删除时返回 null。
      */
     async update(id: number, values: DomainWrite) {
       await db.run(
-        'UPDATE domains SET name = ?, expires_on = ?, notes = ?, tags = ?, registered_on = ?, registrar_site_id = ?, registrar_account_id = ?, dns_site_id = ?, dns_account_id = ? WHERE id = ?',
+        'UPDATE domains SET name = ?, expires_on = ?, notes = ?, tags = ?, registered_on = ?, registrar_site_id = ?, registrar_account_id = ?, dns_site_id = ?, dns_account_id = ?, is_free = ?, purchase_amount = ?, purchase_currency = ?, renewal_amount = ?, renewal_currency = ? WHERE id = ?',
         [
           values.name,
           values.expires_on,
@@ -284,6 +313,11 @@ export function domains(db: Database) {
           values.registrar_account_id,
           values.dns_site_id,
           values.dns_account_id,
+          values.is_free ? 1 : 0,
+          values.purchase_amount,
+          values.purchase_currency,
+          values.renewal_amount,
+          values.renewal_currency,
           id,
         ],
       )

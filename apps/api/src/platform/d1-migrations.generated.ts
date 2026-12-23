@@ -20,6 +20,11 @@ import m0017 from '../../../../packages/database/migrations/0017_domain_dns_site
 import m0018 from '../../../../packages/database/migrations/0018_domain_dns_account.sql'
 import m0019 from '../../../../packages/database/migrations/0019_domains_clear_accounts_of_deleted_site.sql'
 import m0020 from '../../../../packages/database/migrations/0020_domains_clear_accounts_on_account_sites_change.sql'
+import m0021 from '../../../../packages/database/migrations/0021_domain_is_free.sql'
+import m0022 from '../../../../packages/database/migrations/0022_domain_purchase_amount.sql'
+import m0023 from '../../../../packages/database/migrations/0023_domain_purchase_currency.sql'
+import m0024 from '../../../../packages/database/migrations/0024_domain_renewal_amount.sql'
+import m0025 from '../../../../packages/database/migrations/0025_domain_renewal_currency.sql'
 
 export const D1_MIGRATIONS: Migration[] = [
   { name: '0001_domains.sql', sql: m0001 },
@@ -42,4 +47,9 @@ export const D1_MIGRATIONS: Migration[] = [
   { name: '0018_domain_dns_account.sql', sql: m0018 },
   { name: '0019_domains_clear_accounts_of_deleted_site.sql', sql: m0019 },
   { name: '0020_domains_clear_accounts_on_account_sites_change.sql', sql: m0020 },
+  { name: '0021_domain_is_free.sql', sql: m0021 },
+  { name: '0022_domain_purchase_amount.sql', sql: m0022 },
+  { name: '0023_domain_purchase_currency.sql', sql: m0023 },
+  { name: '0024_domain_renewal_amount.sql', sql: m0024 },
+  { name: '0025_domain_renewal_currency.sql', sql: m0025 },
 ]

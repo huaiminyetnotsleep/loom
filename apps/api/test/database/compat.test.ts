@@ -39,6 +39,11 @@ for (const [name, createFixture] of [
           registrar_account_id: null,
           dns_site_id: null,
           dns_account_id: null,
+          is_free: false,
+          purchase_amount: null,
+          purchase_currency: null,
+          renewal_amount: null,
+          renewal_currency: null,
         })
       }
       const all = vi.spyOn(current.db, 'all')
@@ -84,6 +89,11 @@ for (const [name, createFixture] of [
         registrar_account_id: null,
         dns_site_id: null,
         dns_account_id: null,
+        is_free: false,
+        purchase_amount: null,
+        purchase_currency: null,
+        renewal_amount: null,
+        renewal_currency: null,
       })
       expect(await repo.findByName('example.com')).toEqual(created)
       expect(await repo.count()).toBe(1)
@@ -98,6 +108,11 @@ for (const [name, createFixture] of [
           registrar_account_id: null,
           dns_site_id: null,
           dns_account_id: null,
+          is_free: false,
+          purchase_amount: null,
+          purchase_currency: null,
+          renewal_amount: null,
+          renewal_currency: null,
         }),
       ).rejects.toThrow()
       await expect(

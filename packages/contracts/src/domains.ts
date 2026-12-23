@@ -60,10 +60,65 @@ const linkIdSchema = (label: string) =>
     .refine(Number.isSafeInteger, `${label}超出范围`)
     .nullish()
 
+/**
+ * 支持的费用币种（固定十种，不开放自定义）。代码与小数位放在共享契约里，
+ * 供服务端校验与前端金额换算/展示共用；中文名与货币符号属于展示层，不在此处。
+ */
+export const DOMAIN_CURRENCIES = [
+  'CNY',
+  'USD',
+  'HKD',
+  'EUR',
+  'GBP',
+  'SGD',
+  'AUD',
+  'CAD',
+  'TWD',
+  'JPY',
+] as const
+
+/** 费用币种代码。 */
+export type DomainCurrency = (typeof DOMAIN_CURRENCIES)[number]
+
+/** 各币种的小数位；金额按最小货币单位整数存储，展示时按此换算（如 JPY 无小数）。 */
+export const DOMAIN_CURRENCY_DECIMALS: Record<DomainCurrency, number> = {
+  CNY: 2,
+  USD: 2,
+  HKD: 2,
+  EUR: 2,
+  GBP: 2,
+  SGD: 2,
+  AUD: 2,
+  CAD: 2,
+  TWD: 2,
+  JPY: 0,
+}
+
+/** 费用金额上限（最小货币单位整数）；下限为 0。 */
+export const DOMAIN_AMOUNT_MAX = 10_000_000_000
+
+/**
+ * 购买/续费金额：最小货币单位整数（68.00 存 6800），0 到上限；null 表示未填写。
+ * 不用浮点数存储或传输；跨字段的免费与币种搭配规则在服务层按合并后的最终状态判断。
+ */
+const amountSchema = (label: string) =>
+  z
+    .number()
+    .int(`${label}必须是整数`)
+    .min(0, `${label}不能小于 0`)
+    .max(DOMAIN_AMOUNT_MAX, `${label}超出范围`)
+    .nullable()
+
+/** 费用币种必须是支持的十种之一；null 表示未选择。 */
+const currencySchema = z.enum(DOMAIN_CURRENCIES, '不支持的币种').nullable()
+
 export const normalizeDomainTags = (items: unknown[]) => normalizeTags(items, '域名')
 const tagsSchema = makeTagsSchema('域名')
 
-/** 创建域名的请求体；tags 缺省按空列表保存，registered_on 与四个关联缺省存 null。 */
+/**
+ * 创建域名的请求体；tags 缺省按空列表保存，registered_on、四个关联编号与
+ * 四个金额/币种字段缺省或 null 都存 null，is_free 缺省存 false。
+ */
 export const domainCreateSchema = z.object({
   name: nameSchema,
   expires_on: expiresOnSchema,
@@ -74,9 +129,18 @@ export const domainCreateSchema = z.object({
   registrar_account_id: linkIdSchema('注册商账号'),
   dns_site_id: linkIdSchema('DNS 站点'),
   dns_account_id: linkIdSchema('DNS 账号'),
+  is_free: z.boolean().optional(),
+  purchase_amount: amountSchema('购买金额').nullish(),
+  purchase_currency: currencySchema.nullish(),
+  renewal_amount: amountSchema('续费金额').nullish(),
+  renewal_currency: currencySchema.nullish(),
 })
 
-/** 域名部分更新请求体，至少需要提供一个受支持的字段。 */
+/**
+ * 域名部分更新请求体，至少需要提供一个受支持的字段。金额与币种以 undefined
+ * 区分「未提供」（沿用原值）与显式 null（清空）；is_free 只接受布尔值，
+ * 缺省表示不改，传 null 按 400 处理（与站点 is_active 同一约定）。
+ */
 export const domainPatchSchema = z
   .object({
     name: nameSchema.optional(),
@@ -88,6 +152,11 @@ export const domainPatchSchema = z
     registrar_account_id: linkIdSchema('注册商账号'),
     dns_site_id: linkIdSchema('DNS 站点'),
     dns_account_id: linkIdSchema('DNS 账号'),
+    is_free: z.boolean().optional(),
+    purchase_amount: amountSchema('购买金额').optional(),
+    purchase_currency: currencySchema.optional(),
+    renewal_amount: amountSchema('续费金额').optional(),
+    renewal_currency: currencySchema.optional(),
   })
   .refine((value) => Object.keys(value).length > 0, '至少提供一个字段')
 
@@ -97,6 +166,8 @@ export type DomainInput = z.infer<typeof domainCreateSchema>
 /**
  * 数据库中的域名记录；到期状态不存入该记录。四个关联列都是可空外键：
  * 注册商与 DNS 各一对（站点、账号），删除被引用的行时自动置空。
+ * 费用字段：免费域名金额与币种一律为 null；付费域名金额按最小货币单位整数存，
+ * 金额为 null 时对应币种也为 null。
  */
 export interface DomainRecord {
   id: number
@@ -111,6 +182,16 @@ export interface DomainRecord {
   registrar_account_id: number | null
   dns_site_id: number | null
   dns_account_id: number | null
+  /** 是否免费；免费时四个金额/币种字段一律为 null。 */
+  is_free: boolean
+  /** 购买金额（最小货币单位整数），可为空。 */
+  purchase_amount: number | null
+  /** 购买币种，可为空；有购买金额时必有值。 */
+  purchase_currency: DomainCurrency | null
+  /** 续费金额（最小货币单位整数），可为空。 */
+  renewal_amount: number | null
+  /** 续费币种，可为空；有续费金额时必有值。 */
+  renewal_currency: DomainCurrency | null
 }
 
 /** 域名上引用的站点概要（id 与名称），未关联时为 null。 */

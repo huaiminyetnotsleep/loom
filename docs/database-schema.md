@@ -16,6 +16,11 @@
 | registrar_account_id | INTEGER | 可空，REFERENCES accounts(id) ON DELETE SET NULL  | 注册商账号（迁移 0016 追加）；删除被引用的账号时自动置空；配对站点被删除时一并清空（见下） |
 | dns_site_id          | INTEGER | 可空，REFERENCES sites(id) ON DELETE SET NULL     | DNS 站点（迁移 0017 追加）；删除行为同注册商站点                                           |
 | dns_account_id       | INTEGER | 可空，REFERENCES accounts(id) ON DELETE SET NULL  | DNS 账号（迁移 0018 追加）；删除行为同注册商账号                                           |
+| is_free              | INTEGER | NOT NULL DEFAULT 0，CHECK `is_free IN (0, 1)`     | 是否免费（迁移 0021 追加）；仓储边界与布尔值互转，升级后旧记录为 0                         |
+| purchase_amount      | INTEGER | 可空，CHECK 为空或 0–10,000,000,000               | 购买金额（迁移 0022 追加），最小货币单位整数（68.00 存 6800）                              |
+| purchase_currency    | TEXT    | 可空，长度必须为 3                                | 购买币种（迁移 0023 追加）；必须是支持的十种代码之一（见下）                               |
+| renewal_amount       | INTEGER | 可空，CHECK 为空或 0–10,000,000,000               | 续费金额（迁移 0024 追加），最小货币单位整数                                               |
+| renewal_currency     | TEXT    | 可空，长度必须为 3                                | 续费币种（迁移 0025 追加）；必须是支持的十种代码之一（见下）                               |
 
 设计要点：
 
@@ -24,6 +29,7 @@
 - 标签不建独立表：项目约定所有写入都是单条语句、不依赖事务，JSON 数组列避免了写入标签时的多表联动。入库与筛选前都由服务端契约规范化（去首尾空格、英文转小写、去重保序，单个 ≤ 20 字符、每个域名 ≤ 10 个），因此按标签筛选用 `json_each` 等值比较即可精确且大小写不敏感；`CHECK (json_valid(tags))` 保证列内容始终是合法 JSON，仓储读到非数组时直接报错而非静默降级。
 - `registered_on` 与 `notes` 同一约定：创建时缺省或 null 保存为 NULL，编辑时不带表示不改、null 表示清空；真实日期校验由服务端 Zod 契约完成，数据库只约束长度。
 - 四个关联列（迁移 0015–0018）：注册商与 DNS 各一对站点、账号，全部选填。服务端搭配规则按组判断：填了站点必须存在、填了账号必须存在且必须先填站点、两组都填时账号须挂了该站点（或账号一个站点都没挂，视为通用账号），不满足返回 400 且不写入。真实外键兜底：往关联列写不存在的编号会被数据库拒绝；预检查与写入之间引用被并发删除时（外键拒绝写入抛错），服务层重新核对四个引用，确实有引用已不在就返回同一明细的 400，否则原样抛出。删除被引用的账号（单条或批量）时 `ON DELETE SET NULL` 只置空对应账号列，站点列保留——「有站点、没账号」是合法状态。删除被引用的站点（单条或批量）时，外键置空站点列，触发器 `domains_clear_deleted_site_accounts`（迁移 0019，`BEFORE DELETE ON sites`）把同一组的账号列一并置空：站点与账号必须成对，只清站点会留下「有账号、没站点」的非法组合，之后这条域名的任何编辑都会被搭配规则以 400 拒绝。两种删除都不影响域名本身；删除域名不影响站点与账号。反过来，账号编辑自己的站点名单时也有同样的守护：触发器 `domains_clear_accounts_on_account_sites_change`（迁移 0020，`AFTER UPDATE OF site_ids ON accounts`）把不再合规的组的账号列一并置空——账号把某站点从名单里去掉后，注册商或 DNS 仍指向该站点的组不再满足搭配规则，之后这条域名的任何编辑都会被 400 拒绝；触发器在账号名单非空且不包含该组站点时清空该组账号列，站点列保留，名单为空视为通用账号、不清，名单值未变化（只改其它字段）不触发。
+- 费用字段（迁移 0021–0025）：`is_free` 为是否免费（0/1 存 INTEGER，仓储边界转布尔），四个金额/币种字段为可空的购买与续费价格。金额一律按**最小货币单位整数**存储（如 68.00 存 6800，不用浮点数/REAL）；支持币种固定十种（不开放自定义）：CNY、USD、HKD、EUR、GBP、SGD、AUD、CAD、TWD 各 2 位小数，JPY 为 0 位。币种代码与小数位（供契约校验与前端换算/展示共用）定义在共享契约 `DOMAIN_CURRENCIES` / `DOMAIN_CURRENCY_DECIMALS`（[packages/contracts/src/domains.ts](../packages/contracts/src/domains.ts)），中文名与货币符号属于展示层、不在此处。单字段校验由 Zod 契约完成：金额为 0 到 10,000,000,000 的整数，币种在十种之内，`is_free` 只接受布尔值（编辑时不带表示不改、`null` 按 400 处理）；数据库只做简单约束（`is_free IN (0, 1)`、金额范围、币种长度 3）。跨字段规则在服务层按合并后的**最终状态**判断（新建与更新同一套）：最终免费时，四个金额/币种一律归一为 NULL 再入库与返回（改成免费会清掉原有金额，不管请求带没带金额）；最终付费时，购买与续费各自独立，金额为 NULL 时对应币种归一为 NULL（只给币种会被丢弃），金额有值时币种必须有值且为支持的代码，否则返回 400 且 `details[].path` 指向 `purchase_currency` 或 `renewal_currency`。旧客户端不带这五个字段时：新建按默认值入库（`is_free` 为 0、其余 NULL），更新保持记录原有值不变。
 - 列表接口（`GET /api/domains`）支持 `site` 查询参数筛选「注册商或 DNS 是该站点」的域名，可与状态、搜索、标签、排序、分页叠加；每条返回项除四个关联编号外，还带按外键实时 JOIN 出的概要：`registrar_site`/`dns_site`（id 与名称）与 `registrar_account`/`dns_account`（id、identifier 与可空名称），未关联时为 null。`GET /api/domain-sites` 返回至少被一个域名当作注册商或 DNS 的站点及域名数（同一域名把同一站点同时用在两组时只算一条），按站点名称排序（NOCASE，英文不区分大小写）。
 
 ## sites — 站点

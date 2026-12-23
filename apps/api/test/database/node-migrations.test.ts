@@ -41,6 +41,11 @@ it('preserves migrations and domain data after reopening a SQLite file', async (
       registrar_account_id: null,
       dns_site_id: null,
       dns_account_id: null,
+      is_free: false,
+      purchase_amount: null,
+      purchase_currency: null,
+      renewal_amount: null,
+      renewal_currency: null,
     })
     await repo.update(1, {
       name: 'updated.example',
@@ -52,6 +57,11 @@ it('preserves migrations and domain data after reopening a SQLite file', async (
       registrar_account_id: null,
       dns_site_id: null,
       dns_account_id: null,
+      is_free: false,
+      purchase_amount: null,
+      purchase_currency: null,
+      renewal_amount: null,
+      renewal_currency: null,
     })
     await fixture.close()
     fixture = undefined
@@ -67,6 +77,11 @@ it('preserves migrations and domain data after reopening a SQLite file', async (
       registrar_account_id: null,
       dns_site_id: null,
       dns_account_id: null,
+      is_free: false,
+      purchase_amount: null,
+      purchase_currency: null,
+      renewal_amount: null,
+      renewal_currency: null,
       registrar_site: null,
       registrar_account: null,
       dns_site: null,

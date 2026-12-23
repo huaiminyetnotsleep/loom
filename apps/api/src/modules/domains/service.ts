@@ -10,6 +10,7 @@ import {
   toDomainDto,
   todayUtc,
   type DomainBatchDeleteResultDto,
+  type DomainCurrency,
   type DomainDto,
   type DomainListDto,
   type DomainSitesDto,
@@ -52,8 +53,67 @@ interface DomainLinks {
   dns_account_id: number | null
 }
 
-/** 关联编号合并：undefined 表示请求未带该字段、沿用原值；null 与具体编号都按新值写入。 */
-const mergeLink = (current: number | null, incoming: number | null | undefined): number | null =>
+/** 费用字段的最终状态（创建默认值或编辑合并后的结果），用于跨字段归一与校验。 */
+interface DomainPricing {
+  is_free: boolean
+  purchase_amount: number | null
+  purchase_currency: DomainCurrency | null
+  renewal_amount: number | null
+  renewal_currency: DomainCurrency | null
+}
+
+/** 费用跨字段规则不满足时的结果。 */
+type PricingResult = { ok: true; value: DomainPricing } | { ok: false; issues: ServiceIssues[] }
+
+/** 跨字段规则的固定校验文案；details[].message 与之逐字一致。 */
+const PRICING_MESSAGES = {
+  purchaseCurrencyRequired: '填写购买金额后必须选择币种',
+  renewalCurrencyRequired: '填写续费金额后必须选择币种',
+} as const
+
+/**
+ * 费用跨字段规则，按合并后的最终状态判断（新建与更新同一套）：
+ * - 最终为免费：四个金额/币种一律归一成 null（无论请求与原有记录是否带金额）；
+ * - 最终为付费：购买、续费各自独立，金额为 null 时币种归一成 null（只给币种
+ *   会被丢弃），金额有值时必须同时给出币种，否则返回指向币种字段的明细。
+ */
+const normalizePricing = (pricing: DomainPricing): PricingResult => {
+  if (pricing.is_free) {
+    return {
+      ok: true,
+      value: {
+        is_free: true,
+        purchase_amount: null,
+        purchase_currency: null,
+        renewal_amount: null,
+        renewal_currency: null,
+      },
+    }
+  }
+  const issues: ServiceIssues[] = []
+  if (pricing.purchase_amount !== null && pricing.purchase_currency === null)
+    issues.push({ path: 'purchase_currency', message: PRICING_MESSAGES.purchaseCurrencyRequired })
+  if (pricing.renewal_amount !== null && pricing.renewal_currency === null)
+    issues.push({ path: 'renewal_currency', message: PRICING_MESSAGES.renewalCurrencyRequired })
+  if (issues.length > 0) return { ok: false, issues }
+  return {
+    ok: true,
+    value: {
+      is_free: false,
+      purchase_amount: pricing.purchase_amount,
+      // 金额为 null 时币种已丢弃；金额有值时币种必有（上面已校验）。
+      purchase_currency: pricing.purchase_amount === null ? null : pricing.purchase_currency,
+      renewal_amount: pricing.renewal_amount,
+      renewal_currency: pricing.renewal_amount === null ? null : pricing.renewal_currency,
+    },
+  }
+}
+
+/**
+ * 部分更新的字段合并：undefined 表示请求未带该字段、沿用原值；其余值（含显式
+ * null）按新值写入。四个关联编号、金额与币种都适用（is_free 在契约层拒绝 null）。
+ */
+const mergeOptional = <T>(current: T, incoming: T | undefined): T =>
   incoming === undefined ? current : incoming
 
 /**
@@ -166,13 +226,22 @@ export function createDomainService(db: Database) {
     },
 
     /**
-     * 新建域名：先整体校验，再查重、核对两组关联的搭配规则，最后写入；
-     * 未提供 tags 时按空列表保存，未提供或为 null 的关联都存 null。
+     * 新建域名：先整体校验，再按默认值合并费用字段并核对跨字段规则，接着查重、
+     * 核对两组关联的搭配规则，最后写入；未提供 tags 时按空列表保存，未提供或为
+     * null 的关联都存 null，is_free 缺省为 false。
      */
     async create(body: unknown): Promise<DomainServiceResult<DomainDto>> {
       const parsed = domainCreateSchema.safeParse(body)
       if (!parsed.success)
         return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
+      const pricing = normalizePricing({
+        is_free: parsed.data.is_free ?? false,
+        purchase_amount: parsed.data.purchase_amount ?? null,
+        purchase_currency: parsed.data.purchase_currency ?? null,
+        renewal_amount: parsed.data.renewal_amount ?? null,
+        renewal_currency: parsed.data.renewal_currency ?? null,
+      })
+      if (!pricing.ok) return { ok: false, error: 'invalid_input', issues: pricing.issues }
       if (await repo.findByName(parsed.data.name)) return { ok: false, error: 'duplicate_name' }
       const values = {
         ...parsed.data,
@@ -182,6 +251,7 @@ export function createDomainService(db: Database) {
         registrar_account_id: parsed.data.registrar_account_id ?? null,
         dns_site_id: parsed.data.dns_site_id ?? null,
         dns_account_id: parsed.data.dns_account_id ?? null,
+        ...pricing.value,
       }
       const result = await checkLinksAndWrite(values, () => repo.create(values))
       return result.ok ? { ok: true, value: toDomainDto(result.value) } : result
@@ -189,8 +259,9 @@ export function createDomainService(db: Database) {
 
     /**
      * 部分更新：先校验 ID，再校验请求体，最后读取现有记录；未提供字段沿用原值，
-     * 关联编号以 undefined 区分「未提供」（沿用原值）与显式 null（清空）。合并后
-     * 按合并结果核对唯一性与两组关联的搭配规则，再整行写入。
+     * 关联编号与金额/币种以 undefined 区分「未提供」（沿用原值）与显式 null（清空）。
+     * 合并后先按最终状态归一/校验费用跨字段规则，再核对唯一性与两组关联的搭配
+     * 规则，最后整行写入。
      */
     async patch(rawId: string, body: unknown): Promise<DomainServiceResult<DomainDto>> {
       const id = parseId(rawId)
@@ -200,26 +271,33 @@ export function createDomainService(db: Database) {
         return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
       const existing = await repo.get(id)
       if (!existing) return { ok: false, error: 'not_found' }
+      const pricing = normalizePricing({
+        is_free: mergeOptional(existing.is_free, parsed.data.is_free),
+        purchase_amount: mergeOptional(existing.purchase_amount, parsed.data.purchase_amount),
+        purchase_currency: mergeOptional(existing.purchase_currency, parsed.data.purchase_currency),
+        renewal_amount: mergeOptional(existing.renewal_amount, parsed.data.renewal_amount),
+        renewal_currency: mergeOptional(existing.renewal_currency, parsed.data.renewal_currency),
+      })
+      if (!pricing.ok) return { ok: false, error: 'invalid_input', issues: pricing.issues }
       const merged = {
         name: parsed.data.name ?? existing.name,
         expires_on: parsed.data.expires_on ?? existing.expires_on,
         // null 表示清空备注，undefined 表示请求未带该字段而沿用原值，两者不可混淆。
-        notes: parsed.data.notes === undefined ? existing.notes : parsed.data.notes,
-        // 同样以 undefined 区分「未提供」与「显式清空」（tags: []）。
-        tags: parsed.data.tags === undefined ? existing.tags : parsed.data.tags,
+        notes: mergeOptional(existing.notes, parsed.data.notes),
+        // 以 undefined 区分「未提供」与「显式清空」（tags: []）。
+        tags: mergeOptional(existing.tags, parsed.data.tags),
         // registered_on 与备注同一约定：undefined 不改，null 清空。
-        registered_on:
-          parsed.data.registered_on === undefined
-            ? existing.registered_on
-            : parsed.data.registered_on,
+        registered_on: mergeOptional(existing.registered_on, parsed.data.registered_on),
         // 四个关联编号与备注同一约定：undefined 不改，null 清空（外键列可空）。
-        registrar_site_id: mergeLink(existing.registrar_site_id, parsed.data.registrar_site_id),
-        registrar_account_id: mergeLink(
+        registrar_site_id: mergeOptional(existing.registrar_site_id, parsed.data.registrar_site_id),
+        registrar_account_id: mergeOptional(
           existing.registrar_account_id,
           parsed.data.registrar_account_id,
         ),
-        dns_site_id: mergeLink(existing.dns_site_id, parsed.data.dns_site_id),
-        dns_account_id: mergeLink(existing.dns_account_id, parsed.data.dns_account_id),
+        dns_site_id: mergeOptional(existing.dns_site_id, parsed.data.dns_site_id),
+        dns_account_id: mergeOptional(existing.dns_account_id, parsed.data.dns_account_id),
+        // 费用五个字段按合并后的最终状态归一与校验（上面已算好）。
+        ...pricing.value,
       }
       if (merged.name !== existing.name) {
         const conflict = await repo.findByName(merged.name)
