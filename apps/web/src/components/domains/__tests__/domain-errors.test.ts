@@ -8,12 +8,12 @@ import {
 } from '../domain-errors'
 
 describe('describeDomainError', () => {
-  it('uses domain-specific wording for duplicate_name and invalid_input', () => {
+  it('uses domain-specific wording for duplicate_name and generic invalid_input', () => {
     expect(describeDomainError(new ApiError(409, 'duplicate_name'), '保存失败')).toBe(
       '该域名已存在',
     )
     expect(describeDomainError(new ApiError(400, 'invalid_input'), '保存失败')).toBe(
-      '输入无效，请检查域名与日期格式',
+      '输入无效，请检查填写内容',
     )
   })
 
@@ -31,6 +31,7 @@ describe('splitDomainSaveError', () => {
     ])
     expect(splitDomainSaveError(error, '保存失败')).toEqual({
       link: { dns_site_id: '所选站点不存在' },
+      fee: {},
       message: null,
     })
   })
@@ -50,32 +51,61 @@ describe('splitDomainSaveError', () => {
         dns_site_id: '所选站点不存在',
         dns_account_id: '请先选择站点',
       },
+      fee: {},
       message: null,
     })
   })
 
+  it('routes amount and currency details to their purchase or renewal group', () => {
+    const error = new ApiError(400, 'invalid_input', [
+      { path: 'purchase_amount', message: '购买金额超出范围' },
+      { path: 'purchase_currency', message: '第二条购买不计' },
+      { path: 'renewal_currency', message: '不支持的币种' },
+      { path: 'renewal_amount', message: '第二条续费不计' },
+      { path: 'registrar_site_id', message: '所选站点不存在' },
+    ])
+    expect(splitDomainSaveError(error, '保存失败')).toEqual({
+      link: { registrar_site_id: '所选站点不存在' },
+      fee: { purchase: '购买金额超出范围', renewal: '不支持的币种' },
+      message: null,
+    })
+  })
+
+  it('keeps is_free and other unmapped paths on the form-level message', () => {
+    expect(
+      splitDomainSaveError(
+        new ApiError(400, 'invalid_input', [{ path: 'is_free', message: '免费状态无效' }]),
+        '保存失败',
+      ),
+    ).toEqual({ link: {}, fee: {}, message: '输入无效，请检查填写内容' })
+  })
+
   it('falls back to the existing message rules when details point nowhere', () => {
-    // 无 details、details 指向其他字段、非 ApiError：link 为空，文案走整体规则。
+    // 无 details、details 指向其他字段、非 ApiError：link/fee 为空，文案走整体规则。
     expect(splitDomainSaveError(new ApiError(400, 'invalid_input'), '保存失败')).toEqual({
       link: {},
-      message: '输入无效，请检查域名与日期格式',
+      fee: {},
+      message: '输入无效，请检查填写内容',
     })
     expect(
       splitDomainSaveError(
         new ApiError(400, 'invalid_input', [{ path: 'name', message: '域名格式无效' }]),
         '保存失败',
       ),
-    ).toEqual({ link: {}, message: '输入无效，请检查域名与日期格式' })
+    ).toEqual({ link: {}, fee: {}, message: '输入无效，请检查填写内容' })
     expect(splitDomainSaveError(new ApiError(409, 'duplicate_name'), '保存失败')).toEqual({
       link: {},
+      fee: {},
       message: '该域名已存在',
     })
     expect(splitDomainSaveError(new TypeError('fetch failed'), '保存失败')).toEqual({
       link: {},
+      fee: {},
       message: '网络错误，请重试',
     })
     expect(splitDomainSaveError(null, '保存失败')).toEqual({
       link: {},
+      fee: {},
       message: '网络错误，请重试',
     })
   })

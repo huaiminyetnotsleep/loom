@@ -1,11 +1,11 @@
 import { ApiError } from '@/api/client'
 import { API_ERROR_TEXT, describeApiError } from '@/lib/api-errors'
-import type { DomainLinkGroup } from './domain-form'
+import type { DomainFeeErrors, DomainFeeGroup, DomainLinkGroup } from './domain-form'
 
 /** 域名专属的错误码文案；其余错误码沿用全局文案表。 */
 export const DOMAIN_ERROR_TEXT: Record<string, string> = {
   duplicate_name: '该域名已存在',
-  invalid_input: '输入无效，请检查域名与日期格式',
+  invalid_input: '输入无效，请检查填写内容',
 }
 
 /** 域名表单四个关联字段的请求体 path；400 `details` 的 `path` 按此识别。 */
@@ -23,23 +23,52 @@ function isLinkFieldPath(path: string): path is DomainLinkFieldPath {
   return DOMAIN_LINK_FIELD_PATHS.some((candidate) => candidate === path)
 }
 
+/** 域名表单费用字段的请求体 path；400 `details` 的 `path` 按此归到购买或续费控件。 */
+type DomainFeeFieldPath =
+  'purchase_amount' | 'purchase_currency' | 'renewal_amount' | 'renewal_currency'
+
+const DOMAIN_FEE_FIELD_GROUPS: readonly { path: DomainFeeFieldPath; group: DomainFeeGroup }[] = [
+  { path: 'purchase_amount', group: 'purchase' },
+  { path: 'purchase_currency', group: 'purchase' },
+  { path: 'renewal_amount', group: 'renewal' },
+  { path: 'renewal_currency', group: 'renewal' },
+]
+
+function feeGroupForPath(path: string): DomainFeeGroup | null {
+  return DOMAIN_FEE_FIELD_GROUPS.find((candidate) => candidate.path === path)?.group ?? null
+}
+
+/** 保存失败的分流结果：关联字段与费用字段的就近文案，以及需要落在表单底部的整体提示。 */
+interface DomainSaveErrorSplit {
+  link: Partial<Record<DomainLinkFieldPath, string>>
+  fee: DomainFeeErrors
+  message: string | null
+}
+
 /**
  * 保存失败的分流结果：`details` 里 `path` 是四个关联字段之一的条目按字段归位
- * （每组最多一条，先到先得）交给 `link`，整体 `message` 清空；一个下拉都指不到时
- * `link` 为空，`message` 沿用现有的整体文案规则。
+ * （每组最多一条，先到先得）交给 `link`；`path` 是金额或币种字段的条目归到购买/
+ * 续费控件（每组最多一条，先到先得）交给 `fee`；任一如实归位时整体 `message`
+ * 清空；都指不到时 `link`/`fee` 为空，`message` 沿用现有的整体文案规则
+ * （`is_free` 等其余字段走这里）。
  */
-export function splitDomainSaveError(
-  error: unknown,
-  fallbackPrefix: string,
-): { link: Partial<Record<DomainLinkFieldPath, string>>; message: string | null } {
+export function splitDomainSaveError(error: unknown, fallbackPrefix: string): DomainSaveErrorSplit {
   const link: Partial<Record<DomainLinkFieldPath, string>> = {}
+  const fee: DomainFeeErrors = {}
   if (error instanceof ApiError && error.details) {
     for (const { path, message } of error.details) {
-      if (isLinkFieldPath(path) && link[path] === undefined) link[path] = message
+      if (isLinkFieldPath(path)) {
+        if (link[path] === undefined) link[path] = message
+        continue
+      }
+      const group = feeGroupForPath(path)
+      if (group !== null && fee[group] === undefined) fee[group] = message
     }
   }
-  if (Object.keys(link).length > 0) return { link, message: null }
-  return { link: {}, message: describeDomainError(error, fallbackPrefix) }
+  if (Object.keys(link).length > 0 || Object.keys(fee).length > 0) {
+    return { link, fee, message: null }
+  }
+  return { link: {}, fee: {}, message: describeDomainError(error, fallbackPrefix) }
 }
 
 /**

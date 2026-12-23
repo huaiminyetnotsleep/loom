@@ -8,13 +8,37 @@ import {
   isSelectedSiteDeleted,
   keepAccountAfterSiteChange,
   normalizeDomainTags,
-  toDomainInput,
+  planDomainSubmit,
   withCreatedSiteLink,
+  withFeeAmount,
+  withFeeCurrency,
   withLinkAccountId,
   withLinkSiteId,
 } from '../domain-form'
-import type { DomainFormValues } from '../domain-form'
+import type { DomainFormValues, DomainSubmitPlan } from '../domain-form'
 import { resolveSiteCandidates } from '../domain-link-candidates'
+
+const defaultFeeValues = {
+  isFree: false,
+  purchaseAmount: '',
+  purchaseCurrency: 'USD',
+  renewalAmount: '',
+  renewalCurrency: 'USD',
+  renewalCurrencyTouched: false,
+} as const
+
+const emptyFeeInput = {
+  is_free: false,
+  purchase_amount: null,
+  purchase_currency: null,
+  renewal_amount: null,
+  renewal_currency: null,
+}
+
+function validInput(plan: DomainSubmitPlan) {
+  if (plan.kind !== 'valid') throw new Error(`expected valid plan, got ${plan.kind}`)
+  return plan.input
+}
 
 describe('tag input helpers', () => {
   it('normalizes ASCII case, trims, deduplicates, and preserves CJK', () => {
@@ -37,21 +61,24 @@ describe('tag input helpers', () => {
   })
 })
 
-describe('toDomainInput', () => {
-  it('trims notes', () => {
+describe('planDomainSubmit', () => {
+  it('trims notes and carries the empty fee fields on a plain submit', () => {
     expect(
-      toDomainInput({
-        name: 'Example.com',
-        expiresOn: '2026-01-31',
-        registeredOn: '2020-02-01',
-        registrarSiteId: null,
-        registrarAccountId: null,
-        dnsSiteId: null,
-        dnsAccountId: null,
-        tags: ['personal'],
-        tagInput: '',
-        notes: '  在 Namecheap 续费  ',
-      }),
+      validInput(
+        planDomainSubmit({
+          ...defaultFeeValues,
+          name: 'Example.com',
+          expiresOn: '2026-01-31',
+          registeredOn: '2020-02-01',
+          registrarSiteId: null,
+          registrarAccountId: null,
+          dnsSiteId: null,
+          dnsAccountId: null,
+          tags: ['personal'],
+          tagInput: '',
+          notes: '  在 Namecheap 续费  ',
+        }),
+      ),
     ).toEqual({
       name: 'Example.com',
       expires_on: '2026-01-31',
@@ -62,24 +89,25 @@ describe('toDomainInput', () => {
       dns_account_id: null,
       tags: ['personal'],
       notes: '在 Namecheap 续费',
+      ...emptyFeeInput,
     })
   })
 
   it('converts empty or whitespace-only notes to null', () => {
-    expect(
-      toDomainInput({
-        name: 'Example.com',
-        expiresOn: '2026-01-31',
-        registeredOn: '',
-        registrarSiteId: null,
-        registrarAccountId: null,
-        dnsSiteId: null,
-        dnsAccountId: null,
-        tags: [],
-        tagInput: '',
-        notes: '',
-      }),
-    ).toEqual({
+    const values: DomainFormValues = {
+      ...defaultFeeValues,
+      name: 'Example.com',
+      expiresOn: '2026-01-31',
+      registeredOn: '',
+      registrarSiteId: null,
+      registrarAccountId: null,
+      dnsSiteId: null,
+      dnsAccountId: null,
+      tags: [],
+      tagInput: '',
+      notes: '',
+    }
+    expect(validInput(planDomainSubmit(values))).toEqual({
       name: 'Example.com',
       expires_on: '2026-01-31',
       registered_on: null,
@@ -89,21 +117,9 @@ describe('toDomainInput', () => {
       dns_account_id: null,
       tags: [],
       notes: null,
+      ...emptyFeeInput,
     })
-    expect(
-      toDomainInput({
-        name: 'Example.com',
-        expiresOn: '2026-01-31',
-        registeredOn: '',
-        registrarSiteId: null,
-        registrarAccountId: null,
-        dnsSiteId: null,
-        dnsAccountId: null,
-        tags: [],
-        tagInput: '',
-        notes: '   ',
-      }),
-    ).toEqual({
+    expect(validInput(planDomainSubmit({ ...values, notes: '   ' }))).toEqual({
       name: 'Example.com',
       expires_on: '2026-01-31',
       registered_on: null,
@@ -113,23 +129,27 @@ describe('toDomainInput', () => {
       dns_account_id: null,
       tags: [],
       notes: null,
+      ...emptyFeeInput,
     })
   })
 
   it('passes name and date through unchanged', () => {
     expect(
-      toDomainInput({
-        name: ' Example.com ',
-        expiresOn: '2026-01-31',
-        registeredOn: '',
-        registrarSiteId: null,
-        registrarAccountId: null,
-        dnsSiteId: null,
-        dnsAccountId: null,
-        tags: [],
-        tagInput: '',
-        notes: 'n',
-      }),
+      validInput(
+        planDomainSubmit({
+          ...defaultFeeValues,
+          name: ' Example.com ',
+          expiresOn: '2026-01-31',
+          registeredOn: '',
+          registrarSiteId: null,
+          registrarAccountId: null,
+          dnsSiteId: null,
+          dnsAccountId: null,
+          tags: [],
+          tagInput: '',
+          notes: 'n',
+        }),
+      ),
     ).toEqual({
       name: ' Example.com ',
       expires_on: '2026-01-31',
@@ -140,12 +160,14 @@ describe('toDomainInput', () => {
       dns_account_id: null,
       tags: [],
       notes: 'n',
+      ...emptyFeeInput,
     })
   })
 
   it('carries the selected link ids into the request body', () => {
     expect(
-      toDomainInput({
+      planDomainSubmit({
+        ...defaultFeeValues,
         name: 'Example.com',
         expiresOn: '2026-01-31',
         registeredOn: '',
@@ -158,11 +180,157 @@ describe('toDomainInput', () => {
         notes: '',
       }),
     ).toMatchObject({
-      registrar_site_id: 3,
-      registrar_account_id: 7,
-      dns_site_id: null,
-      dns_account_id: null,
+      kind: 'valid',
+      input: {
+        registrar_site_id: 3,
+        registrar_account_id: 7,
+        dns_site_id: null,
+        dns_account_id: null,
+      },
     })
+  })
+
+  const baseValues: DomainFormValues = {
+    ...defaultFeeValues,
+    name: 'Example.com',
+    expiresOn: '2026-01-31',
+    registeredOn: '',
+    registrarSiteId: null,
+    registrarAccountId: null,
+    dnsSiteId: null,
+    dnsAccountId: null,
+    tags: [],
+    tagInput: '',
+    notes: '',
+  }
+
+  it('sends all four fee fields as null when free, even with drafts in the form', () => {
+    const input = validInput(
+      planDomainSubmit({
+        ...baseValues,
+        isFree: true,
+        purchaseAmount: '12.34',
+        purchaseCurrency: 'EUR',
+        renewalAmount: '1500',
+        renewalCurrency: 'JPY',
+      }),
+    )
+
+    expect(input).toMatchObject({
+      is_free: true,
+      purchase_amount: null,
+      purchase_currency: null,
+      renewal_amount: null,
+      renewal_currency: null,
+    })
+  })
+
+  it('keeps is_free false explicitly and drops currencies without amounts', () => {
+    expect(
+      validInput(
+        planDomainSubmit({
+          ...baseValues,
+          purchaseCurrency: 'EUR',
+          renewalCurrency: 'JPY',
+        }),
+      ),
+    ).toMatchObject(emptyFeeInput)
+  })
+
+  it('converts only the filled fee group and leaves the other pair null', () => {
+    expect(
+      validInput(
+        planDomainSubmit({
+          ...baseValues,
+          purchaseAmount: ' 10.44 ',
+          purchaseCurrency: 'EUR',
+          renewalCurrency: 'JPY',
+        }),
+      ),
+    ).toMatchObject({
+      is_free: false,
+      purchase_amount: 1044,
+      purchase_currency: 'EUR',
+      renewal_amount: null,
+      renewal_currency: null,
+    })
+
+    expect(
+      validInput(
+        planDomainSubmit({
+          ...baseValues,
+          purchaseCurrency: 'EUR',
+          renewalAmount: '1500',
+          renewalCurrency: 'JPY',
+        }),
+      ),
+    ).toMatchObject({
+      is_free: false,
+      purchase_amount: null,
+      purchase_currency: null,
+      renewal_amount: 1500,
+      renewal_currency: 'JPY',
+    })
+  })
+
+  it('converts both filled groups using their own currencies', () => {
+    expect(
+      validInput(
+        planDomainSubmit({
+          ...baseValues,
+          purchaseAmount: '68',
+          purchaseCurrency: 'USD',
+          renewalAmount: '1500',
+          renewalCurrency: 'JPY',
+        }),
+      ),
+    ).toMatchObject({
+      is_free: false,
+      purchase_amount: 6800,
+      purchase_currency: 'USD',
+      renewal_amount: 1500,
+      renewal_currency: 'JPY',
+    })
+  })
+
+  it('returns field errors instead of a request body when an amount is invalid', () => {
+    expect(
+      planDomainSubmit({
+        ...baseValues,
+        purchaseAmount: '10.444',
+        purchaseCurrency: 'USD',
+        renewalAmount: 'abc',
+        renewalCurrency: 'EUR',
+      }),
+    ).toEqual({
+      kind: 'invalid',
+      errors: {
+        purchase: '最多保留 2 位小数',
+        renewal: '请输入有效的金额，例如 10.44',
+      },
+    })
+
+    expect(
+      planDomainSubmit({
+        ...baseValues,
+        renewalAmount: '12.5',
+        renewalCurrency: 'JPY',
+      }),
+    ).toEqual({
+      kind: 'invalid',
+      errors: { renewal: '日元金额不能有小数' },
+    })
+  })
+
+  it('does not validate hidden fee drafts while free', () => {
+    expect(
+      planDomainSubmit({
+        ...baseValues,
+        isFree: true,
+        purchaseAmount: 'not a number',
+        renewalAmount: '12.345',
+      }),
+    ).toMatchObject({ kind: 'valid', input: { is_free: true } })
   })
 })
 
@@ -202,6 +370,7 @@ describe('initialFormValues', () => {
       tags: [],
       tagInput: '',
       notes: '',
+      ...defaultFeeValues,
     })
   })
 
@@ -217,10 +386,11 @@ describe('initialFormValues', () => {
       tags: ['personal'],
       tagInput: '',
       notes: '在 Namecheap 续费',
+      ...defaultFeeValues,
     })
   })
 
-  it('copies name, dates and link ids from the template and leaves tags and notes empty', () => {
+  it('copies name, dates, free flag and link ids from the template and leaves tags, notes and amounts empty', () => {
     expect(initialFormValues(null, template)).toEqual({
       name: 'example.com',
       expiresOn: '2027-01-31',
@@ -232,6 +402,96 @@ describe('initialFormValues', () => {
       tags: [],
       tagInput: '',
       notes: '',
+      ...defaultFeeValues,
+    })
+    expect(initialFormValues(null, { ...template, is_free: true })).toEqual({
+      name: 'example.com',
+      expiresOn: '2027-01-31',
+      registeredOn: '2020-02-01',
+      registrarSiteId: 3,
+      registrarAccountId: 7,
+      dnsSiteId: null,
+      dnsAccountId: null,
+      tags: [],
+      tagInput: '',
+      notes: '',
+      ...defaultFeeValues,
+      isFree: true,
+    })
+  })
+
+  it('loads saved purchase and renewal amounts formatted with their currencies when editing', () => {
+    expect(
+      initialFormValues({
+        ...template,
+        purchase_amount: 6800,
+        purchase_currency: 'USD',
+        renewal_amount: 1500,
+        renewal_currency: 'JPY',
+      }),
+    ).toMatchObject({
+      isFree: false,
+      purchaseAmount: '68.00',
+      purchaseCurrency: 'USD',
+      renewalAmount: '1500',
+      renewalCurrency: 'JPY',
+      renewalCurrencyTouched: false,
+    })
+  })
+
+  it('formats an amount whose currency is missing with the default currency', () => {
+    expect(
+      initialFormValues({
+        ...template,
+        purchase_amount: 1044,
+        purchase_currency: null,
+        renewal_amount: 1500,
+        renewal_currency: null,
+      }),
+    ).toMatchObject({
+      purchaseAmount: '10.44',
+      purchaseCurrency: 'USD',
+      renewalAmount: '15.00',
+      renewalCurrency: 'USD',
+    })
+  })
+
+  it('does not load amounts for a free record even if the record carries them', () => {
+    expect(
+      initialFormValues({
+        ...template,
+        is_free: true,
+        purchase_amount: 6800,
+        purchase_currency: 'EUR',
+        renewal_amount: 1500,
+        renewal_currency: 'JPY',
+      }),
+    ).toMatchObject({
+      isFree: true,
+      purchaseAmount: '',
+      purchaseCurrency: 'USD',
+      renewalAmount: '',
+      renewalCurrency: 'USD',
+      renewalCurrencyTouched: false,
+    })
+  })
+
+  it('leaves template amounts empty and resets currencies to the default when creating from a template', () => {
+    expect(
+      initialFormValues(null, {
+        ...template,
+        is_free: false,
+        purchase_amount: 6800,
+        purchase_currency: 'EUR',
+        renewal_amount: 1500,
+        renewal_currency: 'JPY',
+      }),
+    ).toMatchObject({
+      isFree: false,
+      purchaseAmount: '',
+      purchaseCurrency: 'USD',
+      renewalAmount: '',
+      renewalCurrency: 'USD',
     })
   })
 
@@ -247,6 +507,7 @@ describe('initialFormValues', () => {
       tags: [],
       tagInput: '',
       notes: '',
+      ...defaultFeeValues,
     })
   })
 
@@ -263,6 +524,66 @@ describe('initialFormValues', () => {
       tags: ['personal'],
       tagInput: '',
       notes: '在 Namecheap 续费',
+      ...defaultFeeValues,
+    })
+  })
+})
+
+describe('withFeeAmount and withFeeCurrency', () => {
+  const values: DomainFormValues = {
+    ...defaultFeeValues,
+    name: 'example.com',
+    expiresOn: '2027-01-31',
+    registeredOn: '',
+    registrarSiteId: null,
+    registrarAccountId: null,
+    dnsSiteId: null,
+    dnsAccountId: null,
+    tags: [],
+    tagInput: '',
+    notes: '',
+  }
+
+  it('updates only the targeted amount draft', () => {
+    expect(withFeeAmount(values, 'purchase', '10.4')).toMatchObject({
+      purchaseAmount: '10.4',
+      renewalAmount: '',
+    })
+    expect(withFeeAmount(values, 'renewal', '1500')).toMatchObject({
+      purchaseAmount: '',
+      renewalAmount: '1500',
+    })
+  })
+
+  it('makes renewal currency follow purchase currency when renewal is empty and untouched', () => {
+    expect(withFeeCurrency(values, 'purchase', 'EUR')).toMatchObject({
+      purchaseCurrency: 'EUR',
+      renewalCurrency: 'EUR',
+      renewalCurrencyTouched: false,
+    })
+    // 续费金额只有空白也视为未填。
+    expect(withFeeCurrency({ ...values, renewalAmount: '  ' }, 'purchase', 'JPY')).toMatchObject({
+      renewalCurrency: 'JPY',
+    })
+  })
+
+  it('stops following once renewal has an amount or was manually selected', () => {
+    expect(withFeeCurrency({ ...values, renewalAmount: '5' }, 'purchase', 'EUR')).toMatchObject({
+      purchaseCurrency: 'EUR',
+      renewalCurrency: 'USD',
+      renewalCurrencyTouched: false,
+    })
+
+    const manuallyChosen = withFeeCurrency(values, 'renewal', 'GBP')
+    expect(manuallyChosen).toMatchObject({
+      purchaseCurrency: 'USD',
+      renewalCurrency: 'GBP',
+      renewalCurrencyTouched: true,
+    })
+    expect(withFeeCurrency(manuallyChosen, 'purchase', 'EUR')).toMatchObject({
+      purchaseCurrency: 'EUR',
+      renewalCurrency: 'GBP',
+      renewalCurrencyTouched: true,
     })
   })
 })
@@ -340,6 +661,7 @@ describe('isSelectedSiteDeleted and canQuickCreateAccount', () => {
 
 describe('withLinkSiteId and withLinkAccountId', () => {
   const values: DomainFormValues = {
+    ...defaultFeeValues,
     name: 'example.com',
     expiresOn: '2027-01-31',
     registeredOn: '',
@@ -379,6 +701,7 @@ describe('withLinkSiteId and withLinkAccountId', () => {
 
 describe('withCreatedSiteLink', () => {
   const draft: DomainFormValues = {
+    ...defaultFeeValues,
     name: 'example.com',
     expiresOn: '2027-01-31',
     registeredOn: '2020-02-01',
@@ -430,9 +753,9 @@ describe('withCreatedSiteLink', () => {
     expect(next).toEqual({ ...draft, registrarSiteId: 21, registrarAccountId: null })
   })
 
-  it('submits the filled group through toDomainInput together with the untouched draft', () => {
+  it('submits the filled group together with the untouched draft through planDomainSubmit', () => {
     const next = withCreatedSiteLink({ ...draft, registrarAccountId: null }, 'registrar', 21, [])
-    expect(toDomainInput(next)).toEqual({
+    expect(validInput(planDomainSubmit(next))).toEqual({
       name: 'example.com',
       expires_on: '2027-01-31',
       registered_on: '2020-02-01',
@@ -442,6 +765,7 @@ describe('withCreatedSiteLink', () => {
       dns_account_id: 8,
       tags: ['work'],
       notes: '保留的备注',
+      ...emptyFeeInput,
     })
   })
 

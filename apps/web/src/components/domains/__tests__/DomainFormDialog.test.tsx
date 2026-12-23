@@ -7,6 +7,8 @@ import { ApiError } from '@/api/client'
 import { makeAccount } from '@/components/accounts/__tests__/account-fixture'
 import { unfilteredCardSitesQueryKey } from '@/components/sites/use-site-all'
 import { DomainFormDialog } from '../DomainFormDialog'
+import type { DomainFeeErrors, DomainFeeGroup, DomainFormValues } from '../domain-form'
+import type { DomainCurrency } from '@loom/contracts/domains'
 
 const mocks = vi.hoisted(() => ({
   invalidate: vi.fn().mockResolvedValue(undefined),
@@ -33,6 +35,9 @@ const mocks = vi.hoisted(() => ({
   dialogProps: undefined as Record<string, unknown> | undefined,
   contentProps: undefined as Record<string, unknown> | undefined,
   linkFieldsProps: undefined as Record<string, unknown> | undefined,
+  feeFieldsProps: undefined as Record<string, unknown> | undefined,
+  formProps: undefined as Record<string, unknown> | undefined,
+  selects: [] as { value?: string; onValueChange?: (value: string) => void }[],
   retryOverride: undefined as
     | ((query: { refetch: unknown }) => {
         retrying: boolean
@@ -142,6 +147,18 @@ vi.mock('@/components/accounts/AccountFormDialogCore', () => ({
   },
 }))
 
+// 保留真实费用区域，同时捕获外层传入的 props 与回调用于交互断言。
+vi.mock('../DomainFeeFields', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../DomainFeeFields')>()
+  return {
+    ...actual,
+    DomainFeeFields: (props: Parameters<typeof actual.DomainFeeFields>[0]) => {
+      mocks.feeFieldsProps = props as unknown as Record<string, unknown>
+      return actual.DomainFeeFields(props)
+    },
+  }
+})
+
 // 保留真实关联下拉的标记，同时捕获外层传入的候选、保存态与新建回调用于交互断言。
 vi.mock('../DomainLinkFields', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../DomainLinkFields')>()
@@ -150,6 +167,81 @@ vi.mock('../DomainLinkFields', async (importOriginal) => {
     DomainLinkFields: (props: Parameters<typeof actual.DomainLinkFields>[0]) => {
       mocks.linkFieldsProps = props as unknown as Record<string, unknown>
       return actual.DomainLinkFields(props)
+    },
+  }
+})
+
+// 币种下拉的浮层在静态渲染下不展示：替身展开选项结构并记录根级 props。
+vi.mock('@/components/ui/select', () => ({
+  Select: (props: {
+    value: string
+    onValueChange: (value: string) => void
+    children?: ReactNode
+  }) => {
+    mocks.selects.push({ value: props.value, onValueChange: props.onValueChange })
+    return <div data-stub="select">{props.children}</div>
+  },
+  SelectTrigger: (props: {
+    id?: string
+    children?: ReactNode
+    className?: string
+    'aria-label'?: string
+    'aria-invalid'?: boolean
+    'aria-describedby'?: string
+  }) => (
+    <button
+      type="button"
+      id={props.id}
+      aria-label={props['aria-label']}
+      aria-invalid={props['aria-invalid']}
+      aria-describedby={props['aria-describedby']}
+      className={props.className}
+    >
+      {props.children}
+    </button>
+  ),
+  SelectValue: ({ children }: { children?: ReactNode }) => (
+    <span data-stub="select-value">{children}</span>
+  ),
+  SelectContent: ({ children }: { children?: ReactNode }) => (
+    <div data-stub="select-content">{children}</div>
+  ),
+  SelectItem: ({ value, children }: { value: string; children?: ReactNode }) => (
+    <div data-stub="select-item" data-value={value}>
+      {children}
+    </div>
+  ),
+}))
+
+// 静态渲染拿不到表单事件：从 JSX 运行时捕获 <form> 的 onSubmit 以驱动真实提交逻辑。
+vi.mock('react/jsx-runtime', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react/jsx-runtime')>()
+  const capture = (type: unknown, props: unknown) => {
+    if (type === 'form' && typeof props === 'object' && props !== null) {
+      mocks.formProps = props as Record<string, unknown>
+    }
+  }
+  return {
+    ...actual,
+    jsx: (...args: Parameters<typeof actual.jsx>) => {
+      capture(args[0], args[1])
+      return actual.jsx(...args)
+    },
+    jsxs: (...args: Parameters<typeof actual.jsxs>) => {
+      capture(args[0], args[1])
+      return actual.jsxs(...args)
+    },
+  }
+})
+vi.mock('react/jsx-dev-runtime', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react/jsx-dev-runtime')>()
+  return {
+    ...actual,
+    jsxDEV: (...args: Parameters<typeof actual.jsxDEV>) => {
+      if (args[0] === 'form' && typeof args[1] === 'object' && args[1] !== null) {
+        mocks.formProps = args[1] as Record<string, unknown>
+      }
+      return actual.jsxDEV(...args)
     },
   }
 })
@@ -211,6 +303,7 @@ const domain: DomainRow = {
 /** 静态渲染不跑打开 effect：表单值停在 initialFormValues() 的新建空值。 */
 const renderDialog = (props: Partial<Parameters<typeof DomainFormDialog>[0]> = {}) => {
   mocks.hookIndex = 0
+  mocks.selects = []
   return renderToStaticMarkup(<DomainFormDialog open onOpenChange={vi.fn()} {...props} />)
 }
 
@@ -243,6 +336,9 @@ beforeEach(() => {
   mocks.dialogProps = undefined
   mocks.contentProps = undefined
   mocks.linkFieldsProps = undefined
+  mocks.feeFieldsProps = undefined
+  mocks.formProps = undefined
+  mocks.selects = []
   mocks.retryOverride = undefined
   mocks.siteDialogProps = undefined
   mocks.accountDialogProps = undefined
@@ -308,33 +404,46 @@ describe('DomainFormDialog rendering', () => {
 })
 
 describe('DomainFormDialog saving', () => {
-  it('sends the create body carrying the four link ids through toDomainInput', async () => {
+  const createBody = {
+    name: 'new.example',
+    expires_on: '2030-01-01',
+    registered_on: null,
+    registrar_site_id: 3,
+    registrar_account_id: 7,
+    dns_site_id: null,
+    dns_account_id: null,
+    tags: [],
+    notes: null,
+    is_free: false,
+    purchase_amount: 1044,
+    purchase_currency: 'USD',
+    renewal_amount: null,
+    renewal_currency: null,
+  } as const
+
+  const editBody = {
+    name: 'alpha.example.com',
+    expires_on: '2030-01-01',
+    registered_on: null,
+    registrar_site_id: null,
+    registrar_account_id: null,
+    dns_site_id: null,
+    dns_account_id: null,
+    tags: [],
+    notes: null,
+    is_free: false,
+    purchase_amount: null,
+    purchase_currency: null,
+    renewal_amount: 1500,
+    renewal_currency: 'JPY',
+  } as const
+
+  it('sends the create body and refreshes caches through the create mutation', async () => {
     renderDialog()
     expect(mocks.mutationFn).toBeDefined()
-    await mocks.mutationFn?.({
-      name: 'new.example',
-      expiresOn: '2030-01-01',
-      registeredOn: '',
-      registrarSiteId: 3,
-      registrarAccountId: 7,
-      dnsSiteId: null,
-      dnsAccountId: null,
-      tags: [],
-      tagInput: '',
-      notes: '',
-    })
+    await mocks.mutationFn?.(createBody)
 
-    expect(mocks.create).toHaveBeenCalledWith({
-      name: 'new.example',
-      expires_on: '2030-01-01',
-      registered_on: null,
-      registrar_site_id: 3,
-      registrar_account_id: 7,
-      dns_site_id: null,
-      dns_account_id: null,
-      tags: [],
-      notes: null,
-    })
+    expect(mocks.create).toHaveBeenCalledWith(createBody)
     expect(mocks.update).not.toHaveBeenCalled()
     // 列表刷新在 mutationFn 内等待完成，这里断言写请求先于缓存失效返回。
     // 「有域名的站点」下拉不区分这次保存带没带关联，一律失效。
@@ -345,30 +454,9 @@ describe('DomainFormDialog saving', () => {
 
   it('sends the edit body through updateDomain with the record id', async () => {
     renderDialog({ domain })
-    await mocks.mutationFn?.({
-      name: 'alpha.example.com',
-      expiresOn: '2030-01-01',
-      registeredOn: '',
-      registrarSiteId: null,
-      registrarAccountId: null,
-      dnsSiteId: null,
-      dnsAccountId: null,
-      tags: [],
-      tagInput: '',
-      notes: '',
-    })
+    await mocks.mutationFn?.(editBody)
 
-    expect(mocks.update).toHaveBeenCalledWith(5, {
-      name: 'alpha.example.com',
-      expires_on: '2030-01-01',
-      registered_on: null,
-      registrar_site_id: null,
-      registrar_account_id: null,
-      dns_site_id: null,
-      dns_account_id: null,
-      tags: [],
-      notes: null,
-    })
+    expect(mocks.update).toHaveBeenCalledWith(5, editBody)
     expect(mocks.create).not.toHaveBeenCalled()
   })
 
@@ -413,6 +501,391 @@ describe('DomainFormDialog saving', () => {
     expect(onOpenChange).not.toHaveBeenCalled()
     expect(mocks.invalidate).not.toHaveBeenCalled()
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
+  })
+})
+
+describe('DomainFormDialog fees', () => {
+  const HINT = '保存后将清除已填写的购买及续费金额。'
+
+  const feeValues = () =>
+    mocks.feeFieldsProps as {
+      values: Pick<
+        DomainFormValues,
+        | 'isFree'
+        | 'purchaseAmount'
+        | 'purchaseCurrency'
+        | 'renewalAmount'
+        | 'renewalCurrency'
+        | 'renewalCurrencyTouched'
+      >
+      errors: DomainFeeErrors
+      showFreeHint: boolean
+      onFreeChange: (isFree: boolean) => void
+      onAmountChange: (group: DomainFeeGroup, amount: string) => void
+      onCurrencyChange: (group: DomainFeeGroup, currency: DomainCurrency) => void
+    }
+
+  const submitForm = () => {
+    const event = { preventDefault: vi.fn() }
+    const form = mocks.formProps as
+      { onSubmit: (submitEvent: { preventDefault: () => void }) => void } | undefined
+    expect(form).toBeDefined()
+    form?.onSubmit(event)
+    expect(event.preventDefault).toHaveBeenCalledTimes(1)
+  }
+
+  it('defaults to not free with USD currencies and renders the fee section between dates and links', () => {
+    const markup = renderDialog()
+
+    expect(markup).toContain('费用信息（选填）')
+    expect(markup).toContain('免费域名')
+    expect(markup).toContain('aria-label="免费域名"')
+    expect(markup).toContain('role="switch"')
+    expect(feeValues().values).toMatchObject({
+      isFree: false,
+      purchaseAmount: '',
+      purchaseCurrency: 'USD',
+      renewalAmount: '',
+      renewalCurrency: 'USD',
+    })
+    expect(mocks.selects.map((select) => select.value)).toEqual(['USD', 'USD'])
+
+    // DOM 顺序：购买在续费之前，且两格在窄屏上下、宽屏左右排列。
+    const purchaseAt = markup.indexOf('>购买金额</label>')
+    const renewalAt = markup.indexOf('>续费金额</label>')
+    expect(purchaseAt).toBeGreaterThan(-1)
+    expect(renewalAt).toBeGreaterThan(purchaseAt)
+    expect(markup).toContain('grid grid-cols-1 gap-4 sm:grid-cols-2')
+    expect(markup.indexOf('id="domain-form-expires"')).toBeLessThan(purchaseAt)
+    expect(purchaseAt).toBeLessThan(markup.indexOf('aria-label="注册商站点"'))
+  })
+
+  it('unmounts both amount controls while free and restores the drafts when turned off', () => {
+    renderDialog()
+    feeValues().onAmountChange('purchase', '10.44')
+    feeValues().onCurrencyChange('purchase', 'EUR')
+    feeValues().onAmountChange('renewal', '1500')
+    feeValues().onCurrencyChange('renewal', 'JPY')
+    renderDialog()
+    feeValues().onFreeChange(true)
+    let markup = renderDialog()
+
+    expect(feeValues().values).toMatchObject({
+      isFree: true,
+      purchaseAmount: '10.44',
+      purchaseCurrency: 'EUR',
+      renewalAmount: '1500',
+      renewalCurrency: 'JPY',
+    })
+    expect(markup).toContain('费用信息（选填）')
+    expect(markup).not.toContain('购买金额')
+    expect(markup).not.toContain('续费金额')
+    expect(markup).not.toContain('domain-form-purchase')
+    expect(markup).not.toContain('domain-form-renewal')
+    expect(mocks.selects).toHaveLength(0)
+
+    feeValues().onFreeChange(false)
+    markup = renderDialog()
+    expect(feeValues().values).toMatchObject({
+      isFree: false,
+      purchaseAmount: '10.44',
+      purchaseCurrency: 'EUR',
+      renewalAmount: '1500',
+      renewalCurrency: 'JPY',
+    })
+    expect(markup).toContain('value="10.44"')
+    expect(markup).toContain('value="1500"')
+    expect(mocks.selects.map((select) => select.value)).toEqual(['EUR', 'JPY'])
+  })
+
+  it('shows the clear-amounts hint only when editing a record with saved amounts and free is on', () => {
+    const saved = { ...domain, purchase_amount: 6800, purchase_currency: 'USD' as const }
+    let markup = renderDialog({ domain: saved })
+    expect(markup).not.toContain(HINT)
+    expect(markup).not.toContain('id="domain-form-free-hint"')
+
+    feeValues().onFreeChange(true)
+    markup = renderDialog({ domain: saved })
+    expect(markup).toContain(HINT)
+    expect(markup).toContain('id="domain-form-free-hint"')
+    expect(markup).toContain('aria-describedby="domain-form-free-hint"')
+
+    feeValues().onFreeChange(false)
+    markup = renderDialog({ domain: saved })
+    expect(markup).not.toContain(HINT)
+    expect(markup).not.toContain('aria-describedby="domain-form-free-hint"')
+  })
+
+  it('omits the hint when the edited record was already free even if it carries amounts', () => {
+    const saved = {
+      ...domain,
+      is_free: true,
+      purchase_amount: 6800,
+      purchase_currency: 'USD' as const,
+    }
+    const markup = renderDialog({ domain: saved })
+    expect(markup).not.toContain(HINT)
+    expect(markup).not.toContain('id="domain-form-free-hint"')
+    expect(markup).not.toContain('aria-describedby="domain-form-free-hint"')
+  })
+
+  it('omits the hint when the edited record never saved amounts', () => {
+    renderDialog({ domain })
+    feeValues().onFreeChange(true)
+    const markup = renderDialog({ domain })
+    expect(markup).not.toContain(HINT)
+  })
+
+  it('omits the hint when creating even with free on', () => {
+    renderDialog()
+    feeValues().onFreeChange(true)
+    expect(renderDialog()).not.toContain(HINT)
+  })
+
+  it('omits the hint when creating from a template with saved amounts', () => {
+    const saved = { ...domain, purchase_amount: 6800, purchase_currency: 'USD' as const }
+    renderDialog({ template: saved })
+    feeValues().onFreeChange(true)
+    expect(renderDialog({ template: saved })).not.toContain(HINT)
+  })
+
+  it('makes renewal currency follow purchase currency while renewal is empty and untouched', () => {
+    renderDialog()
+    feeValues().onCurrencyChange('purchase', 'EUR')
+    renderDialog()
+
+    expect(feeValues().values).toMatchObject({
+      purchaseCurrency: 'EUR',
+      renewalCurrency: 'EUR',
+      renewalCurrencyTouched: false,
+    })
+    expect(mocks.selects.map((select) => select.value)).toEqual(['EUR', 'EUR'])
+  })
+
+  it('does not follow when renewal already has an amount', () => {
+    renderDialog()
+    feeValues().onAmountChange('renewal', '5')
+    feeValues().onCurrencyChange('purchase', 'EUR')
+    renderDialog()
+
+    expect(feeValues().values).toMatchObject({
+      purchaseCurrency: 'EUR',
+      renewalCurrency: 'USD',
+    })
+  })
+
+  it('stops following for the rest of the session once renewal currency is chosen manually', () => {
+    renderDialog()
+    feeValues().onCurrencyChange('renewal', 'GBP')
+    renderDialog()
+    expect(feeValues().values).toMatchObject({
+      renewalCurrency: 'GBP',
+      renewalCurrencyTouched: true,
+    })
+
+    // 期间开关免费不清掉已手动选择的状态。
+    feeValues().onFreeChange(true)
+    renderDialog()
+    feeValues().onFreeChange(false)
+    renderDialog()
+    feeValues().onCurrencyChange('purchase', 'EUR')
+    renderDialog()
+
+    expect(feeValues().values).toMatchObject({
+      purchaseCurrency: 'EUR',
+      renewalCurrency: 'GBP',
+      renewalCurrencyTouched: true,
+    })
+  })
+
+  it('clears the renewal error too when purchase currency change makes renewal currency follow', () => {
+    renderDialog()
+    mocks.onError?.(
+      new ApiError(400, 'invalid_input', [{ path: 'renewal_currency', message: '续费币种无效' }]),
+    )
+    let markup = renderDialog()
+    expect(markup).toContain('续费币种无效')
+    expect(markup).toContain('id="domain-form-renewal-error"')
+
+    feeValues().onCurrencyChange('purchase', 'EUR')
+    markup = renderDialog()
+    expect(markup).not.toContain('续费币种无效')
+    expect(markup).not.toContain('domain-form-renewal-error')
+    expect(feeValues().values).toMatchObject({
+      purchaseCurrency: 'EUR',
+      renewalCurrency: 'EUR',
+    })
+  })
+
+  it('keeps the renewal error when purchase currency change does not make renewal currency follow', () => {
+    renderDialog()
+    feeValues().onAmountChange('renewal', '5')
+    mocks.onError?.(
+      new ApiError(400, 'invalid_input', [{ path: 'renewal_currency', message: '续费币种无效' }]),
+    )
+    let markup = renderDialog()
+    expect(markup).toContain('续费币种无效')
+
+    feeValues().onCurrencyChange('purchase', 'EUR')
+    markup = renderDialog()
+    expect(markup).toContain('续费币种无效')
+    expect(feeValues().values).toMatchObject({
+      purchaseCurrency: 'EUR',
+      renewalCurrency: 'USD',
+    })
+  })
+
+  it('shows client validation errors under the matching control without submitting and clears them on edit', () => {
+    renderDialog()
+    feeValues().onAmountChange('purchase', '10.444')
+    renderDialog()
+    submitForm()
+
+    expect(mocks.mutate).not.toHaveBeenCalled()
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.update).not.toHaveBeenCalled()
+
+    let markup = renderDialog()
+    expect(markup).toContain('最多保留 2 位小数')
+    const errorAt = markup.indexOf('id="domain-form-purchase-error"')
+    expect(errorAt).toBeGreaterThan(markup.indexOf('id="domain-form-purchase-amount"'))
+    expect(errorAt).toBeLessThan(markup.indexOf('id="domain-form-renewal-amount"'))
+    expect(markup.match(/aria-invalid="true"/g)).toHaveLength(2)
+    expect(markup.match(/aria-describedby="domain-form-purchase-error"/g)).toHaveLength(2)
+
+    feeValues().onAmountChange('purchase', '10.44')
+    markup = renderDialog()
+    expect(markup).not.toContain('最多保留 2 位小数')
+    expect(markup).not.toContain('aria-invalid="true"')
+  })
+
+  it('reports both fee groups at once and clears only the edited group', () => {
+    renderDialog()
+    feeValues().onAmountChange('purchase', 'abc')
+    feeValues().onAmountChange('renewal', '12.5')
+    feeValues().onCurrencyChange('renewal', 'JPY')
+    renderDialog()
+    submitForm()
+
+    expect(mocks.mutate).not.toHaveBeenCalled()
+    let markup = renderDialog()
+    expect(markup).toContain('请输入有效的金额，例如 10.44')
+    expect(markup).toContain('日元金额不能有小数')
+    expect(markup.match(/aria-invalid="true"/g)).toHaveLength(4)
+
+    feeValues().onCurrencyChange('renewal', 'USD')
+    markup = renderDialog()
+    expect(markup).not.toContain('日元金额不能有小数')
+    expect(markup).toContain('请输入有效的金额，例如 10.44')
+  })
+
+  it('submits the converted body with is_free and only the filled fee group', () => {
+    renderDialog()
+    feeValues().onAmountChange('purchase', '10.44')
+    feeValues().onCurrencyChange('purchase', 'EUR')
+    renderDialog()
+    submitForm()
+
+    expect(mocks.mutate).toHaveBeenCalledTimes(1)
+    expect(mocks.mutate).toHaveBeenCalledWith({
+      name: '',
+      expires_on: '',
+      registered_on: null,
+      registrar_site_id: null,
+      registrar_account_id: null,
+      dns_site_id: null,
+      dns_account_id: null,
+      tags: [],
+      notes: null,
+      is_free: false,
+      purchase_amount: 1044,
+      purchase_currency: 'EUR',
+      renewal_amount: null,
+      renewal_currency: null,
+    })
+  })
+
+  it('submits free with all four fee fields null even when drafts are filled', () => {
+    renderDialog()
+    feeValues().onAmountChange('purchase', '10.44')
+    feeValues().onCurrencyChange('purchase', 'EUR')
+    feeValues().onAmountChange('renewal', '1500')
+    feeValues().onCurrencyChange('renewal', 'JPY')
+    feeValues().onFreeChange(true)
+    renderDialog()
+    submitForm()
+
+    expect(mocks.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        is_free: true,
+        purchase_amount: null,
+        purchase_currency: null,
+        renewal_amount: null,
+        renewal_currency: null,
+      }),
+    )
+  })
+
+  it('routes server fee details to the matching controls instead of the form-level alert', () => {
+    renderDialog()
+    mocks.onError?.(
+      new ApiError(400, 'invalid_input', [
+        { path: 'purchase_currency', message: '不支持的币种' },
+        { path: 'renewal_amount', message: '续费金额超出范围' },
+      ]),
+    )
+    const markup = renderDialog()
+
+    expect(markup).not.toContain('role="alert"')
+    expect(markup).toContain('不支持的币种')
+    expect(markup).toContain('续费金额超出范围')
+    const purchaseErrorAt = markup.indexOf('id="domain-form-purchase-error"')
+    const renewalErrorAt = markup.indexOf('id="domain-form-renewal-error"')
+    expect(purchaseErrorAt).toBeGreaterThan(markup.indexOf('id="domain-form-purchase-amount"'))
+    expect(purchaseErrorAt).toBeLessThan(markup.indexOf('id="domain-form-renewal-amount"'))
+    expect(renewalErrorAt).toBeGreaterThan(markup.indexOf('id="domain-form-renewal-amount"'))
+    expect(markup.match(/aria-invalid="true"/g)).toHaveLength(4)
+    expect(markup.match(/aria-describedby="domain-form-purchase-error"/g)).toHaveLength(2)
+    expect(markup.match(/aria-describedby="domain-form-renewal-error"/g)).toHaveLength(2)
+
+    feeValues().onCurrencyChange('renewal', 'JPY')
+    const cleared = renderDialog()
+    expect(cleared).not.toContain('续费金额超出范围')
+    expect(cleared).toContain('不支持的币种')
+  })
+
+  it('maps each of the four fee detail paths to its own group control', () => {
+    renderDialog()
+    const cases: readonly [string, DomainFeeGroup, string][] = [
+      ['purchase_amount', 'purchase', '购买金额无效'],
+      ['purchase_currency', 'purchase', '购买币种无效'],
+      ['renewal_amount', 'renewal', '续费金额无效'],
+      ['renewal_currency', 'renewal', '续费币种无效'],
+    ]
+    for (const [path, group, message] of cases) {
+      mocks.onError?.(new ApiError(400, 'invalid_input', [{ path, message }]))
+      const markup = renderDialog()
+      const other = group === 'purchase' ? 'renewal' : 'purchase'
+      expect(markup).toContain(message)
+      expect(markup.indexOf(`id="domain-form-${group}-error"`)).toBeGreaterThan(-1)
+      expect(
+        markup.match(new RegExp(`aria-describedby="domain-form-${group}-error"`, 'g')),
+      ).toHaveLength(2)
+      expect(markup).not.toContain(`domain-form-${other}-error`)
+      expect(markup).not.toContain('role="alert"')
+    }
+  })
+
+  it('keeps is_free errors on the form-level alert', () => {
+    renderDialog()
+    mocks.onError?.(
+      new ApiError(400, 'invalid_input', [{ path: 'is_free', message: '免费状态无效' }]),
+    )
+    const markup = renderDialog()
+
+    expect(markup).toContain('role="alert"')
+    expect(markup).toContain('输入无效，请检查填写内容')
+    expect(markup).not.toContain('免费状态无效')
   })
 })
 

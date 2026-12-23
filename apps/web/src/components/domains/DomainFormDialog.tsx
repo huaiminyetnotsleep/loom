@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { DomainCurrency } from '@loom/contracts/domains'
 import { createDomain, domainsQueryKey, listTags, tagsQueryKey, updateDomain } from '@/api'
 import { ApiError } from '@/api/client'
 import { confirmPendingTag } from '@/components/shared/tag-input'
@@ -10,16 +11,25 @@ import {
   canQuickCreateAccount,
   getLinkSiteId,
   initialFormValues,
-  toDomainInput,
+  planDomainSubmit,
+  renewalCurrencyFollowsPurchase,
   withCreatedSiteLink,
+  withFeeAmount,
+  withFeeCurrency,
   withLinkAccountId,
   withLinkSiteId,
 } from './domain-form'
-import type { DomainFormValues, DomainLinkGroup } from './domain-form'
+import type {
+  DomainFeeErrors,
+  DomainFeeGroup,
+  DomainFormValues,
+  DomainLinkGroup,
+} from './domain-form'
+import { DomainFeeFields } from './DomainFeeFields'
 import { DomainLinkFields } from './DomainLinkFields'
 import { invalidateDomainSites } from './invalidate-domain-sites'
 import { DomainTagInput } from './DomainTagInput'
-import type { AccountRow, DomainRow, SiteListRow, SiteRow } from '@/api'
+import type { AccountRow, CreateDomainInput, DomainRow, SiteListRow, SiteRow } from '@/api'
 import { splitDomainSaveError, withoutGroupLinkErrors } from './domain-errors'
 import type { DomainLinkFieldPath } from './domain-errors'
 import { notifyDomainCreated, notifyDomainUpdated } from './domain-toast'
@@ -94,6 +104,8 @@ export function DomainFormDialog({
   const [tagMessage, setTagMessage] = useState<string | null>(null)
   // 400 details 归位到关联下拉的文案；键是关联字段的请求体 path。
   const [linkErrors, setLinkErrors] = useState<Partial<Record<DomainLinkFieldPath, string>>>({})
+  // 金额校验与 400 归位到费用控件的文案；键是购买/续费组。
+  const [feeErrors, setFeeErrors] = useState<DomainFeeErrors>({})
   const [subDialog, setSubDialog] = useState<SubDialogTarget | null>(null)
   // 本次表单会话里快捷新建的站点与账号：创建响应行和当时的整表成功更新次数基线。
   // 创建后的权威刷新尚未成功落地时用来补齐候选与显示概要，不写进整表缓存。
@@ -165,6 +177,7 @@ export function DomainFormDialog({
     setMessage(null)
     setTagMessage(null)
     setLinkErrors({})
+    setFeeErrors({})
     // 初始值在本 effect 里才写入，晚于 Radix 打开时的自动聚焦；等一帧让值先进入 DOM，
     // 再聚焦域名输入框并全选，否则全选会落在写入前的空内容上。
     const frame = requestAnimationFrame(() => {
@@ -178,8 +191,7 @@ export function DomainFormDialog({
   }, [open, domain, template])
 
   const mutation = useMutation({
-    mutationFn: async (current: DomainFormValues) => {
-      const input = toDomainInput(current)
+    mutationFn: async (input: CreateDomainInput) => {
       const row = domain ? await updateDomain(domain.id, input) : await createDomain(input)
       // 列表刷新完成后再关闭对话框，避免焦点还给一行即将变更的旧行。
       // 「有域名的站点」下拉不区分这次保存带没带关联，一律失效重取。
@@ -204,10 +216,11 @@ export function DomainFormDialog({
       if (error instanceof ApiError && error.status === 404) {
         void invalidateDomainSites(queryClient)
       }
-      // 400 details 指得到关联下拉时把原句显示在对应下拉下面，其余情况落回
+      // 400 details 指向关联下拉或费用控件时把原句显示在对应控件下面，其余情况落回
       // 表单现有的整体错误位置（沿用现有文案规则）。
-      const { link, message } = splitDomainSaveError(error, '保存失败')
+      const { link, fee, message } = splitDomainSaveError(error, '保存失败')
       setLinkErrors(link)
+      setFeeErrors(fee)
       setMessage(message)
     },
   })
@@ -232,7 +245,42 @@ export function DomainFormDialog({
     }
     setMessage(null)
     setLinkErrors({})
-    mutation.mutate(pending.values)
+    const plan = planDomainSubmit(pending.values)
+    if (plan.kind === 'invalid') {
+      setFeeErrors(plan.errors)
+      return
+    }
+    setFeeErrors({})
+    mutation.mutate(plan.input)
+  }
+
+  // 改某一组的费用字段：清掉该组之前的校验/400 文案（旧提示不再对应当前输入）。
+  const clearFeeError = (group: DomainFeeGroup) => {
+    setFeeErrors((prev) => {
+      if (prev[group] === undefined) return prev
+      const next = { ...prev }
+      delete next[group]
+      return next
+    })
+  }
+
+  // 费用开关只切状态：隐藏金额控件期间草稿留在表单状态里，关掉免费即可恢复。
+  const handleFreeChange = (isFree: boolean) => {
+    setValues((prev) => ({ ...prev, isFree }))
+    setFeeErrors({})
+  }
+
+  const handleAmountChange = (group: DomainFeeGroup, amount: string) => {
+    setValues((prev) => withFeeAmount(prev, group, amount))
+    clearFeeError(group)
+  }
+
+  const handleCurrencyChange = (group: DomainFeeGroup, currency: DomainCurrency) => {
+    // 购买币种改动用跟随规则带动续费币种时，续费币种的值也变了，旧续费错误同样要清掉。
+    const followRenewal = group === 'purchase' && renewalCurrencyFollowsPurchase(values)
+    setValues((prev) => withFeeCurrency(prev, group, currency))
+    clearFeeError(group)
+    if (followRenewal) clearFeeError('renewal')
   }
 
   // 改某一组的站点或账号：清掉该组下拉下的 400 文案（旧错误不再指向当前选择）。
@@ -350,7 +398,8 @@ export function DomainFormDialog({
             <DialogHeader className="pr-8">
               <DialogTitle>{editing ? '编辑域名' : '新建域名'}</DialogTitle>
               <DialogDescription className="sr-only">
-                填写域名、注册日期、到期日期、注册商与 DNS 的站点和账号、标签与备注
+                填写域名、注册日期、到期日期、费用信息（金额与免费）、注册商与 DNS
+                的站点和账号、标签与备注
               </DialogDescription>
             </DialogHeader>
           </div>
@@ -395,6 +444,19 @@ export function DomainFormDialog({
                   />
                 </div>
               </div>
+              <DomainFeeFields
+                values={values}
+                errors={feeErrors}
+                showFreeHint={
+                  domain != null &&
+                  !domain.is_free &&
+                  (domain.purchase_amount !== null || domain.renewal_amount !== null) &&
+                  values.isFree
+                }
+                onFreeChange={handleFreeChange}
+                onAmountChange={handleAmountChange}
+                onCurrencyChange={handleCurrencyChange}
+              />
               <DomainLinkFields
                 values={values}
                 summaries={linkSummaries}
