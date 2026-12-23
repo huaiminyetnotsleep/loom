@@ -125,11 +125,11 @@ export const DOMAIN_TABLE_SKELETON_COLUMNS = [
   'flex-1', // 域名
   'w-20', // 状态
   'w-44', // 注册日期 - 到期日期
-  'w-36', // 费用
+  'w-30', // 费用（对应真实列 min-w-30）
   'w-28', // 注册商
   'w-28', // DNS
-  'w-32', // 标签
-  'w-[30%]', // 备注
+  'w-19', // 标签（对应真实列 min-w-19）
+  'w-[30%] min-w-40', // 备注
   'w-24', // 操作
 ] as const
 
@@ -215,7 +215,9 @@ export function DomainTable({
                 <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
                   注册日期 - 到期日期
                 </TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-36 whitespace-nowrap')}>
+                {/* min-w-30（120px）只是下限；常见金额（“购买 $10.44”“续费 ¥78.00”
+                    “JP¥1,500”）靠不折行自然撑到略宽于下限，更长的金额继续由内容撑宽。 */}
+                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-30 whitespace-nowrap')}>
                   费用
                 </TableHead>
                 <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
@@ -224,8 +226,11 @@ export function DomainTable({
                 <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
                   DNS
                 </TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-36')}>标签</TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'w-[30%]')}>备注</TableHead>
+                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-19')}>标签</TableHead>
+                {/* 备注列保留至少 160px 可读宽度，放不下时整表横向滚动而不是挤压备注。 */}
+                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'w-[30%] min-w-40')}>
+                  备注
+                </TableHead>
                 <TableHead
                   className={cn(
                     tableStickyActionsHeadClass('threeActions'),
@@ -312,7 +317,7 @@ export function DomainTable({
                           </TooltipContent>
                         </Tooltip>
                       </TableCell>
-                      <TableCell className="min-w-36 whitespace-nowrap py-1.5">
+                      <TableCell className="min-w-30 whitespace-nowrap py-1.5">
                         <DomainFeeCell domain={domain} />
                       </TableCell>
                       <TableCell className="max-w-32 whitespace-nowrap py-1.5">
@@ -324,7 +329,7 @@ export function DomainTable({
                       <TableCell className="max-w-32 whitespace-nowrap py-1.5">
                         <DomainLinkCell site={domain.dns_site} account={domain.dns_account} />
                       </TableCell>
-                      <TableCell className="min-w-36 max-w-64 whitespace-normal">
+                      <TableCell className="min-w-19 max-w-64 whitespace-normal">
                         {domain.tags.length > 0 ? (
                           <div
                             className="flex min-w-0 flex-wrap gap-1"
@@ -343,7 +348,7 @@ export function DomainTable({
                           <span className="text-muted-foreground">—</span>
                         )}
                       </TableCell>
-                      <TableCell className="w-[30%] max-w-64 whitespace-normal">
+                      <TableCell className="w-[30%] min-w-40 max-w-64 whitespace-normal">
                         {domain.notes ? (
                           <NotesPreviewButton
                             label={domain.name}

@@ -505,7 +505,37 @@ describe('DomainTable', () => {
   it('keeps the skeleton column placeholders aligned with the ten table columns', () => {
     expect(DOMAIN_TABLE_SKELETON_COLUMNS).toHaveLength(10)
     // 费用列在日期列之后、注册商列之前，占位宽度与真实列的最小宽度一致。
-    expect(DOMAIN_TABLE_SKELETON_COLUMNS[4]).toBe('w-36')
+    expect(DOMAIN_TABLE_SKELETON_COLUMNS[4]).toBe('w-30')
+    // 标签列与备注列的占位宽度同步真实列的最小宽度。
+    expect(DOMAIN_TABLE_SKELETON_COLUMNS[7]).toBe('w-19')
+    expect(DOMAIN_TABLE_SKELETON_COLUMNS[8]).toBe('w-[30%] min-w-40')
+  })
+
+  it('protects the notes column width with a minimum width and narrower fee and tags columns', () => {
+    const markup = renderToStaticMarkup(
+      <DomainTable
+        domains={[domain]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+    const heads = markup.match(/<th[\s>][^>]*>/g) ?? []
+    const cells = markup.match(/<td[\s>][^>]*>/g) ?? []
+    // 费用表头与单元格：最小宽度按常见金额定的 min-w-30，不折行。
+    expect(heads[4]).toContain('min-w-30 whitespace-nowrap')
+    expect(cells[4]).toContain('min-w-30 whitespace-nowrap')
+    // 标签表头与单元格：最小宽度收紧到 min-w-19，标签仍可折行。
+    expect(heads[7]).toContain('min-w-19')
+    expect(cells[7]).toContain('min-w-19 max-w-64')
+    // 备注表头与单元格：保留 30% 偏好宽度与至少 160px 的可读下限。
+    expect(heads[8]).toContain('w-[30%] min-w-40')
+    expect(cells[8]).toContain('w-[30%] min-w-40 max-w-64')
+    // 域名列上限恢复到加费用列之前的 max-w-56。
+    expect(cells[1]).toContain('max-w-56')
   })
 
   it('fixes the actions header and cells to the right with the same opaque width on desktop', () => {
