@@ -668,11 +668,88 @@ describe('DomainsPage batch bar placement', () => {
     expect(markup).not.toContain('pb-24')
   })
 
-  it('keeps the batch bar visible on error and while loading', () => {
+  it('hides the batch bar when the main list fails with cached rows and a preset selection', () => {
+    // 每次 renderPage 都是独立静态渲染，勾选由种子预置，不验证同一实例跨重渲染的状态。
+    // 正向对照：正常有勾选时操作栏可见，排除替身始终没有勾选导致的假通过。
+    const normal = renderPage()
+    expect(normal).toContain('old.example')
+    expect(normal).toContain('BATCH_BAR')
+
+    // 后台刷新失败：缓存行被错误块替换，操作栏同步不渲染，即使预置了非空勾选。
     mocks.query.isError = true
-    expect(renderPage()).toContain('BATCH_BAR')
+    const failed = renderPage()
+    expect(failed).toContain('域名列表加载失败')
+    expect(failed).not.toContain('old.example')
+    expect(failed).not.toContain('域名列表分页')
+    expect(failed).not.toContain('BATCH_BAR')
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({ title: '域名列表加载失败。' })
+  })
+
+  it('keeps the error block and hides the batch bar during a no-cache manual list retry', () => {
+    // 独立静态渲染 + 种子预置非空勾选；本用例只判断渲染结果，不涉及同一实例的状态保留。
+    const normal = renderPage()
+    expect(normal).toContain('BATCH_BAR')
+
+    // 无缓存初次失败后的手动重试：真实 useQueryRetry 在 isError=false、isSuccess=false、
+    // retrying=true 时得出 showError=true；替身返回同一结果，查询暂态按 pending/fetching 设置。
+    mocks.query.data = undefined
+    mocks.query.isError = false
+    mocks.query.isSuccess = false
+    mocks.query.isPending = true
+    mocks.query.isFetching = true
+    mocks.retryOverride = (query) =>
+      query === mocks.query
+        ? { retrying: true, showError: true, retry: vi.fn() }
+        : { retrying: false, showError: false, retry: vi.fn() }
+    const markup = renderPage()
+
+    // isError 为 false 仍显示错误块，可区分只检查 isError 的实现；同时操作栏不渲染。
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      title: '域名列表加载失败。',
+      retrying: true,
+    })
+    expect(markup).toContain('域名列表加载失败')
+    expect(markup).not.toContain('BATCH_BAR')
+  })
+
+  it('renders the batch bar with the preset selection when the list is healthy', () => {
+    // 每次 renderPage 都是独立静态渲染，勾选由种子预置，不验证同一实例的恢复过程。
+    mocks.query.data = oldData
+    mocks.query.isError = true
+    expect(renderPage()).not.toContain('BATCH_BAR')
 
     mocks.query.isError = false
+    mocks.errorStates = []
+    const healthy = renderPage()
+    expect(healthy).toContain('old.example')
+    expect(healthy).toContain('BATCH_BAR')
+    expect(mocks.errorStates).toHaveLength(0)
+  })
+
+  it('keeps the batch bar when only the tag or site candidates fail', () => {
+    mocks.tagsQuery.isError = true
+    mocks.tagsQuery.isSuccess = false
+    const tagsFailed = renderPage()
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({ variant: 'compact', title: '标签筛选加载失败。' })
+    expect(tagsFailed).toContain('old.example')
+    expect(tagsFailed).toContain('BATCH_BAR')
+
+    mocks.tagsQuery.isError = false
+    mocks.tagsQuery.isSuccess = true
+    mocks.sitesQuery.isError = true
+    mocks.sitesQuery.isSuccess = false
+    mocks.errorStates = []
+    const sitesFailed = renderPage()
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({ variant: 'compact', title: '站点筛选加载失败。' })
+    expect(sitesFailed).toContain('old.example')
+    expect(sitesFailed).toContain('BATCH_BAR')
+  })
+
+  it('keeps the batch bar visible while loading', () => {
     mocks.query.data = undefined
     mocks.query.isPending = true
     mocks.query.isSuccess = false

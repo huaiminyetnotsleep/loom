@@ -300,8 +300,10 @@ export default function DomainsPage() {
           )}
         </div>
       )}
-      {/* 批量操作栏：放在动画容器之外，transform 会让 fixed 失效。 */}
-      {selectedItems.length > 0 && (
+      {/* 批量操作栏：放在动画容器之外，transform 会让 fixed 失效。主列表失败（含错误块
+          重试期间）时表格已被整块错误替换，操作栏不渲染，避免对看不见的行执行批量删除；
+          勾选状态本身保留，列表恢复后按原选择规则重新显示。 */}
+      {!listFailed && selectedItems.length > 0 && (
         <DomainBatchBar
           count={selectedItems.length}
           onDelete={openBatchDelete}
