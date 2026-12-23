@@ -192,12 +192,23 @@ for (const [name, createFixture] of [
       fixture = setup.fixture
       const { app, cookie } = setup
 
-      // 120 条数据（超过单页上限 100）：规模造数直接写库，删除仍走真实接口。
-      for (let index = 1; index <= 120; index += 1) {
-        await setup.fixture.db.run('INSERT INTO domains (name, expires_on) VALUES (?, ?)', [
+      // 120 条数据（超过单页上限 100）：规模造数直接写库，按多行 INSERT 分块（D1 单语句
+      // 绑定参数上限 100，每块 45 行 90 个参数），删除仍走真实接口。
+      const chunkSize = 45
+      for (let start = 1; start <= 120; start += chunkSize) {
+        const indexes = Array.from(
+          { length: Math.min(chunkSize, 120 - start + 1) },
+          (_, offset) => start + offset,
+        )
+        const placeholders = indexes.map(() => '(?, ?)').join(', ')
+        const parameters = indexes.flatMap((index) => [
           `domain-${String(index).padStart(3, '0')}.example`,
           '2030-01-01',
         ])
+        await setup.fixture.db.run(
+          `INSERT INTO domains (name, expires_on) VALUES ${placeholders}`,
+          parameters,
+        )
       }
       const targets = Array.from({ length: 110 }, (_, index) => ({
         id: index + 1,

@@ -33,6 +33,20 @@ const setupApp = async (createFixture: () => Promise<Fixture>) => {
   return { fixture, app, cookie }
 }
 
+/** 分块多行插入站点；每行只绑定 name、url 两个参数，20 行共 40 个，低于 D1 单查询 100 个上限。 */
+const insertSitesChunked = async (db: Fixture['db'], rows: { name: string; url: string }[]) => {
+  const chunkSize = 20
+  for (let start = 0; start < rows.length; start += chunkSize) {
+    const chunk = rows.slice(start, start + chunkSize)
+    const placeholders = chunk.map(() => '(?, ?, NULL, NULL, NULL, 1)').join(', ')
+    const values = chunk.flatMap(({ name, url }) => [name, url])
+    await db.run(
+      `INSERT INTO sites (name, url, category, icon_url, notes, is_active) VALUES ${placeholders}`,
+      values,
+    )
+  }
+}
+
 /** 新建站点并断言成功；测试数据都通过真实接口写入。 */
 const createSite = async (
   app: ReturnType<typeof createApp>,
@@ -189,16 +203,17 @@ for (const [name, createFixture] of [
       const { app, cookie } = setup
 
       // 120 条数据（超过单页上限 100）：规模造数直接写库，删除仍走真实接口。
-      for (let index = 1; index <= 120; index += 1) {
-        await setup.fixture.db.run(
-          'INSERT INTO sites (name, url, category, icon_url, notes, is_active) VALUES (?, ?, NULL, NULL, NULL, 1)',
-          [`site-${String(index).padStart(3, '0')}`, `https://site-${index}.example`],
-        )
-      }
+      const siteAt = (index: number) => ({
+        name: `site-${String(index).padStart(3, '0')}`,
+        url: `https://site-${index}.example`,
+      })
+      await insertSitesChunked(
+        setup.fixture.db,
+        Array.from({ length: 120 }, (_, index) => siteAt(index + 1)),
+      )
       const targets = Array.from({ length: 110 }, (_, index) => ({
         id: index + 1,
-        name: `site-${String(index + 1).padStart(3, '0')}`,
-        url: `https://site-${index + 1}.example`,
+        ...siteAt(index + 1),
       }))
       const response = await batchDelete(app, cookie, targets)
       expect(response.status).toBe(200)
@@ -346,23 +361,9 @@ for (const [name, createFixture] of [
       )
       expect(jsonBytes(targetsWith(urlAt(over)))).toBeGreaterThan(SITE_BATCH_DELETE_MAX_JSON_BYTES)
 
-      // 造满 1000 条与「低于预算」载荷一致的记录；分块多行插入，绑定参数
-      // 保持在 D1 单查询 100 个之内。
+      // 造满 1000 条与「低于预算」载荷一致的记录；分块插入由辅助函数负责。
       const storedUrl = urlAt(under)
-      const chunkSize = 20
-      for (let start = 0; start < SITE_BATCH_DELETE_MAX_ITEMS; start += chunkSize) {
-        const rows = Array.from({ length: chunkSize }, () => '(?, ?, NULL, NULL, NULL, 1)').join(
-          ', ',
-        )
-        const values: string[] = []
-        for (let index = start; index < start + chunkSize; index += 1) {
-          values.push(`site-${String(index + 1).padStart(4, '0')}`, storedUrl)
-        }
-        await setup.fixture.db.run(
-          `INSERT INTO sites (name, url, category, icon_url, notes, is_active) VALUES ${rows}`,
-          values,
-        )
-      }
+      await insertSitesChunked(setup.fixture.db, targetsWith(storedUrl))
 
       // 高于预算一格：绑定前拦截，返回 400 + batch_too_large，一行未删。
       const overResponse = await batchDelete(app, cookie, targetsWith(urlAt(over)))
