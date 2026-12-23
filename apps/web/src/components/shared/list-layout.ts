@@ -42,6 +42,57 @@ export const TABLE_FILL_SLOT_CLASS = 'lg:flex lg:min-h-0'
 export const TABLE_STICKY_HEAD_CLASS =
   "sticky top-0 z-10 bg-background after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border after:content-['']"
 
+/**
+ * 桌面表格右侧固定「操作」列（仅 lg 及以上）。表头在吸顶类基础上固定到右侧，
+ * 沿用 z-10；列体同样固定到右侧并用 z-[1]，始终低于表头，纵向滚动时不会盖住表头。
+ * 列体背景必须完全不透明：默认页面背景色，选中行用与行一致的 muted，悬停或
+ * 行菜单展开时用与 `bg-muted/50` 盖在背景上等价的 sRGB 合成色（纯色、无透明度），
+ * 滚动到下面的中间列内容不会透出来；因此数据行 tr 需带 `group/row`。
+ * 左边缘分隔线画在 ::before 上，不占列宽。
+ * 单元格本身也画一条底边线在 ::after 上：表格折叠边框模式下，行上的 border-b
+ * 会被不透明、层级更高的固定单元格盖住，做法与表头一致；最后一行不画，
+ * 与 `TableBody` 的 `[&_tr:last-child]:border-0` 对应。
+ * 数据行 tr 带 `transition-colors`，固定单元格在 lg 及以上加同样的颜色过渡，
+ * 悬停/展开时背景与行一起渐变。
+ * 外侧滚动容器需配合同宽度的 `scroll-padding-right`，避免 Tab 滚动时控件停在固定列下面。
+ */
+const TABLE_STICKY_ACTIONS_PIN_CLASS =
+  "lg:right-0 lg:before:pointer-events-none lg:before:absolute lg:before:inset-y-0 lg:before:left-0 lg:before:w-px lg:before:bg-border lg:before:content-['']"
+
+const TABLE_STICKY_ACTIONS_CELL_AFTER_CLASS =
+  "lg:after:pointer-events-none lg:after:absolute lg:after:inset-x-0 lg:after:bottom-0 lg:after:h-px lg:after:bg-border lg:after:content-[''] lg:group-last/row:after:hidden"
+
+const TABLE_STICKY_ACTIONS_CELL_CLASS = `lg:sticky lg:z-[1] lg:bg-background lg:transition-colors ${TABLE_STICKY_ACTIONS_PIN_CLASS} ${TABLE_STICKY_ACTIONS_CELL_AFTER_CLASS} lg:group-hover/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))] lg:group-has-aria-expanded/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))] lg:group-data-[state=selected]/row:bg-muted`
+
+/**
+ * 操作列宽度按行内按钮数固定（含单元格左右内边距各 0.5rem）：
+ * 两个按钮（编辑、更多）28×2 + 间距 4 + 16 = 76px；
+ * 三个按钮（以此新建、编辑、删除）28×3 + 间距 4×2 + 16 = 108px。
+ * 表头与列体共用同一个宽度类，空态或内容变化时列宽不跳动；
+ * 外框的右侧滚动留白取同宽，Tab 滚动到中间列控件时不会停在固定列下面被盖住。
+ */
+const TABLE_STICKY_ACTIONS_SIZES = {
+  twoActions: { widthClass: 'lg:w-[76px]', scrollPaddingRightClass: 'lg:scroll-pr-[76px]' },
+  threeActions: { widthClass: 'lg:w-[108px]', scrollPaddingRightClass: 'lg:scroll-pr-[108px]' },
+} as const
+
+export type TableStickyActionsSize = keyof typeof TABLE_STICKY_ACTIONS_SIZES
+
+/** 固定操作列表头：吸顶 + 右侧固定 + 同一宽度（lg 及以上）。 */
+export function tableStickyActionsHeadClass(size: TableStickyActionsSize): string {
+  return `${TABLE_STICKY_HEAD_CLASS} ${TABLE_STICKY_ACTIONS_PIN_CLASS} ${TABLE_STICKY_ACTIONS_SIZES[size].widthClass}`
+}
+
+/** 固定操作列列体：右侧固定、完全不透明、左边缘分隔线 + 同一宽度（lg 及以上）。 */
+export function tableStickyActionsCellClass(size: TableStickyActionsSize): string {
+  return `${TABLE_STICKY_ACTIONS_CELL_CLASS} ${TABLE_STICKY_ACTIONS_SIZES[size].widthClass}`
+}
+
+/** 表格外框（滚动容器）右侧滚动留白：与固定操作列等宽（lg 及以上）。 */
+export function tableStickyActionsScrollPaddingClass(size: TableStickyActionsSize): string {
+  return TABLE_STICKY_ACTIONS_SIZES[size].scrollPaddingRightClass
+}
+
 /** 表格视图填满视口的判定：桌面表格视图、不在错误态，且加载中或有数据。 */
 export function tableFillsViewport(input: {
   isError: boolean

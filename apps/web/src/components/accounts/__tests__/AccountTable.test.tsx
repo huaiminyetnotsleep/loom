@@ -446,4 +446,75 @@ describe('AccountTable rows', () => {
     expect(theadClass).toContain('[&amp;_tr]:border-b-0')
     expect(theadClass.replace('[&amp;_tr]:border-b-0', '')).not.toContain('border-b')
   })
+
+  it('fixes the actions header and cells to the right with the same opaque width on desktop', () => {
+    const markup = renderTable()
+
+    expect(markup.match(/<th[^>]*lg:right-0[^>]*>/g)).toHaveLength(1)
+    const opsHead = markup.match(/<th[^>]*>操作<\/th>/)?.[0] ?? ''
+    expect(opsHead).toContain('sticky top-0 z-10')
+    expect(opsHead).toContain('lg:right-0')
+    expect(opsHead).toContain('lg:w-[76px]')
+    for (const separator of [
+      'lg:before:pointer-events-none',
+      'lg:before:absolute',
+      'lg:before:inset-y-0',
+      'lg:before:left-0',
+      'lg:before:w-px',
+      'lg:before:bg-border',
+      'lg:before:content-[&#x27;&#x27;]',
+    ]) {
+      expect(opsHead).toContain(separator)
+    }
+
+    expect(markup.match(/<td[^>]*lg:sticky[^>]*>/g)).toHaveLength(1)
+    const opsCell = markup.match(/<td[^>]*lg:sticky[^>]*>/)?.[0] ?? ''
+    expect(opsCell).toContain('lg:right-0')
+    expect(opsCell).toContain('lg:z-[1]')
+    expect(opsCell).toContain('lg:bg-background')
+    expect(opsCell).toContain('lg:transition-colors')
+    expect(opsCell).toContain(
+      'lg:group-hover/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))]',
+    )
+    expect(opsCell).toContain(
+      'lg:group-has-aria-expanded/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))]',
+    )
+    expect(opsCell).toContain('lg:group-data-[state=selected]/row:bg-muted')
+    for (const separator of [
+      'lg:before:pointer-events-none',
+      'lg:before:absolute',
+      'lg:before:inset-y-0',
+      'lg:before:left-0',
+      'lg:before:w-px',
+      'lg:before:bg-border',
+      'lg:before:content-[&#x27;&#x27;]',
+    ]) {
+      expect(opsCell).toContain(separator)
+    }
+    expect(opsCell).not.toContain('border-l')
+    // 固定列自己画底边线，最后一行不画；不依赖折叠边框模式下的行边线。
+    for (const line of [
+      'lg:after:pointer-events-none',
+      'lg:after:absolute',
+      'lg:after:inset-x-0',
+      'lg:after:bottom-0',
+      'lg:after:h-px',
+      'lg:after:bg-border',
+      'lg:after:content-[&#x27;&#x27;]',
+      'lg:group-last/row:after:hidden',
+    ]) {
+      expect(opsCell).toContain(line)
+    }
+    expect(opsCell).not.toContain('border-b')
+
+    const headWidth = opsHead.match(/lg:w-\[(\d+)px\]/)?.[1]
+    const cellWidth = opsCell.match(/lg:w-\[(\d+)px\]/)?.[1]
+    expect(headWidth).toBe('76')
+    expect(cellWidth).toBe(headWidth)
+
+    const rowTag = markup.match(/<tr[^>]*data-account-row="[^"]*"[^>]*>/)?.[0] ?? ''
+    expect(rowTag).toContain('group/row')
+
+    expect(markup).toMatch(/class="[^"]*\blg:scroll-pr-\[76px\]/)
+  })
 })

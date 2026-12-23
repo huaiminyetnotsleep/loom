@@ -22,7 +22,12 @@ import { DomainEmptyState } from './DomainEmptyState'
 import { StatusBadge } from './StatusBadge'
 import { NotesDialog } from '@/components/shared/NotesDialog'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
-import { TABLE_STICKY_HEAD_CLASS } from '@/components/shared/list-layout'
+import {
+  TABLE_STICKY_HEAD_CLASS,
+  tableStickyActionsCellClass,
+  tableStickyActionsHeadClass,
+  tableStickyActionsScrollPaddingClass,
+} from '@/components/shared/list-layout'
 import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 
 const COUNTDOWN_DOT_STYLE: Record<DomainRow['status'], string> = {
@@ -175,7 +180,12 @@ export function DomainTable({
       {/* lg 表格视图由页面套用 list-layout 的填满高度：本容器成为滚动容器（含横向），
           shadcn Table 自带的 table-container 不再滚动，表头 sticky 相对本容器生效。
           不套填满布局时（空列表、加载失败）容器按内容取自然高度。 */}
-      <div className="overflow-hidden rounded-lg border lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-auto [&_[data-slot=table-container]]:overflow-visible">
+      <div
+        className={cn(
+          'overflow-hidden rounded-lg border lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-auto [&_[data-slot=table-container]]:overflow-visible',
+          tableStickyActionsScrollPaddingClass('threeActions'),
+        )}
+      >
         <TooltipProvider delayDuration={150}>
           <Table>
             <TableHeader className="[&_tr]:border-b-0">
@@ -211,7 +221,12 @@ export function DomainTable({
                 </TableHead>
                 <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-36')}>标签</TableHead>
                 <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'w-[30%]')}>备注</TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'text-right whitespace-nowrap')}>
+                <TableHead
+                  className={cn(
+                    tableStickyActionsHeadClass('threeActions'),
+                    'text-right whitespace-nowrap',
+                  )}
+                >
                   操作
                 </TableHead>
               </TableRow>
@@ -233,6 +248,7 @@ export function DomainTable({
                   return (
                     <TableRow
                       key={domain.id}
+                      className="group/row"
                       data-state={selected ? 'selected' : undefined}
                       aria-selected={selected}
                     >
@@ -331,7 +347,7 @@ export function DomainTable({
                           <span className="text-muted-foreground">—</span>
                         )}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className={tableStickyActionsCellClass('threeActions')}>
                         <div className="flex justify-end gap-1">
                           <Tooltip>
                             <TooltipTrigger asChild>

@@ -14,7 +14,12 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { NotesDialog } from '@/components/shared/NotesDialog'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
-import { TABLE_STICKY_HEAD_CLASS } from '@/components/shared/list-layout'
+import {
+  TABLE_STICKY_HEAD_CLASS,
+  tableStickyActionsCellClass,
+  tableStickyActionsHeadClass,
+  tableStickyActionsScrollPaddingClass,
+} from '@/components/shared/list-layout'
 import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 import { AccountEmptyState } from './AccountEmptyState'
 import { AccountActiveSwitch } from './AccountActiveSwitch'
@@ -87,7 +92,7 @@ function AccountTableRow({
   const toggling = togglingIds.has(account.id)
 
   return (
-    <TableRow key={account.id} data-account-row={account.id}>
+    <TableRow key={account.id} data-account-row={account.id} className="group/row">
       <TableCell className="min-w-44 whitespace-normal">
         <div className="flex min-w-0 flex-col">
           {displayName && (
@@ -207,7 +212,7 @@ function AccountTableRow({
           label={`切换 ${rowLabel} 的启用状态`}
         />
       </TableCell>
-      <TableCell>
+      <TableCell className={tableStickyActionsCellClass('twoActions')}>
         <div className="flex justify-end gap-1">
           <Tooltip>
             <TooltipTrigger asChild>
@@ -273,7 +278,12 @@ export function AccountTable({
       {/* lg 表格视图由页面套用 list-layout 的填满高度：本容器成为滚动容器（含横向），
           shadcn Table 自带的 table-container 不再滚动，表头 sticky 相对本容器生效。
           不套填满布局时（空列表、加载失败）容器按内容取自然高度。 */}
-      <div className="overflow-hidden rounded-lg border lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-auto [&_[data-slot=table-container]]:overflow-visible">
+      <div
+        className={cn(
+          'overflow-hidden rounded-lg border lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-auto [&_[data-slot=table-container]]:overflow-visible',
+          tableStickyActionsScrollPaddingClass('twoActions'),
+        )}
+      >
         <TooltipProvider delayDuration={150}>
           <Table>
             <TableHeader className="[&_tr]:border-b-0">
@@ -289,7 +299,12 @@ export function AccountTable({
                 <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
                   状态
                 </TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'text-right whitespace-nowrap')}>
+                <TableHead
+                  className={cn(
+                    tableStickyActionsHeadClass('twoActions'),
+                    'text-right whitespace-nowrap',
+                  )}
+                >
                   操作
                 </TableHead>
               </TableRow>

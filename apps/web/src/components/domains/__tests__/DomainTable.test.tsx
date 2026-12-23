@@ -402,6 +402,93 @@ describe('DomainTable', () => {
     expect(tagged).toContain('aria-label="example.com 的标签"')
     expect(tagged).toContain('break-all')
   })
+
+  it('fixes the actions header and cells to the right with the same opaque width on desktop', () => {
+    const markup = renderToStaticMarkup(
+      <DomainTable
+        domains={[domain]}
+        selectedIds={new Set([domain.id])}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+
+    // 唯一带右侧固定类的表头是「操作」列，沿用吸顶且层级高于列体。
+    expect(markup.match(/<th[^>]*lg:right-0[^>]*>/g)).toHaveLength(1)
+    const opsHead = markup.match(/<th[^>]*>操作<\/th>/)?.[0] ?? ''
+    expect(opsHead).toContain('sticky top-0 z-10')
+    expect(opsHead).toContain('lg:right-0')
+    expect(opsHead).toContain('lg:w-[108px]')
+    for (const separator of [
+      'lg:before:pointer-events-none',
+      'lg:before:absolute',
+      'lg:before:inset-y-0',
+      'lg:before:left-0',
+      'lg:before:w-px',
+      'lg:before:bg-border',
+      'lg:before:content-[&#x27;&#x27;]',
+    ]) {
+      expect(opsHead).toContain(separator)
+    }
+
+    // 列体同样右侧固定、完全不透明；层级 z-[1] 低于表头 z-10。
+    expect(markup.match(/<td[^>]*lg:sticky[^>]*>/g)).toHaveLength(1)
+    const opsCell = markup.match(/<td[^>]*lg:sticky[^>]*>/)?.[0] ?? ''
+    expect(opsCell).toContain('lg:right-0')
+    expect(opsCell).toContain('lg:z-[1]')
+    expect(opsCell).toContain('lg:bg-background')
+    expect(opsCell).toContain('lg:transition-colors')
+    expect(opsCell).toContain(
+      'lg:group-hover/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))]',
+    )
+    expect(opsCell).toContain(
+      'lg:group-has-aria-expanded/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))]',
+    )
+    expect(opsCell).toContain('lg:group-data-[state=selected]/row:bg-muted')
+    // 左边缘分隔线走伪元素，不占列宽。
+    for (const separator of [
+      'lg:before:pointer-events-none',
+      'lg:before:absolute',
+      'lg:before:inset-y-0',
+      'lg:before:left-0',
+      'lg:before:w-px',
+      'lg:before:bg-border',
+      'lg:before:content-[&#x27;&#x27;]',
+    ]) {
+      expect(opsCell).toContain(separator)
+    }
+    expect(opsCell).not.toContain('border-l')
+    // 底边线同样画在 ::after 上（与表头一致），最后一行不画。
+    for (const line of [
+      'lg:after:pointer-events-none',
+      'lg:after:absolute',
+      'lg:after:inset-x-0',
+      'lg:after:bottom-0',
+      'lg:after:h-px',
+      'lg:after:bg-border',
+      'lg:after:content-[&#x27;&#x27;]',
+      'lg:group-last/row:after:hidden',
+    ]) {
+      expect(opsCell).toContain(line)
+    }
+    expect(opsCell).not.toContain('border-b')
+
+    // 表头与列体使用同一个明确宽度。
+    const headWidth = opsHead.match(/lg:w-\[(\d+)px\]/)?.[1]
+    const cellWidth = opsCell.match(/lg:w-\[(\d+)px\]/)?.[1]
+    expect(headWidth).toBe('108')
+    expect(cellWidth).toBe(headWidth)
+
+    // 行需要带命名 group，列体的悬停/选中/展开背景才会跟随行状态。
+    const rowTag = markup.match(/<tr[^>]*data-state="selected"[^>]*>/)?.[0] ?? ''
+    expect(rowTag).toContain('group/row')
+
+    // 外框右侧滚动留白与固定操作列等宽。
+    expect(markup).toMatch(/class="[^"]*\blg:scroll-pr-\[108px\]/)
+  })
 })
 
 describe('isTextTruncated', () => {

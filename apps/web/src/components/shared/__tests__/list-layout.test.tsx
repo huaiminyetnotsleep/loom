@@ -10,6 +10,9 @@ import {
   TABLE_FILL_SLOT_CLASS,
   TABLE_STICKY_HEAD_CLASS,
   tableFillsViewport,
+  tableStickyActionsCellClass,
+  tableStickyActionsHeadClass,
+  tableStickyActionsScrollPaddingClass,
 } from '../list-layout'
 
 describe('tableFillsViewport', () => {
@@ -74,6 +77,64 @@ describe('fill class names', () => {
     expect(TABLE_STICKY_HEAD_CLASS).toContain('after:bg-border')
     expect(TABLE_STICKY_HEAD_CLASS).toContain("after:content-['']")
     expect(TABLE_STICKY_HEAD_CLASS).not.toContain('border-b')
+  })
+
+  it('keeps the fixed actions column classes desktop-only, opaque and width-matched', () => {
+    for (const [size, width, scrollPadding] of [
+      ['twoActions', 'lg:w-[76px]', 'lg:scroll-pr-[76px]'],
+      ['threeActions', 'lg:w-[108px]', 'lg:scroll-pr-[108px]'],
+    ] as const) {
+      const head = tableStickyActionsHeadClass(size)
+      const cell = tableStickyActionsCellClass(size)
+
+      // 表头沿用吸顶类（z-10），在 lg 及以上固定到右侧。
+      expect(head).toContain(TABLE_STICKY_HEAD_CLASS)
+      expect(head).toContain('lg:right-0')
+      // 列体只固定在右侧、层级低于表头，背景完全不透明。
+      expect(cell).toContain('lg:sticky')
+      expect(cell).toContain('lg:right-0')
+      expect(cell).toContain('lg:z-[1]')
+      expect(cell).toContain('lg:bg-background')
+      expect(cell).toContain(
+        'lg:group-hover/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))]',
+      )
+      expect(cell).toContain(
+        'lg:group-has-aria-expanded/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))]',
+      )
+      expect(cell).toContain('lg:group-data-[state=selected]/row:bg-muted')
+      // 列体与行共用相同的颜色过渡节奏。
+      expect(cell).toContain('lg:transition-colors')
+      // 左边缘分隔线画在 ::before 上，表头与列体都有，且不占宽度；不额外画纵向边框。
+      for (const target of [head, cell]) {
+        expect(target).toContain('lg:before:pointer-events-none')
+        expect(target).toContain('lg:before:absolute')
+        expect(target).toContain('lg:before:inset-y-0')
+        expect(target).toContain('lg:before:left-0')
+        expect(target).toContain('lg:before:w-px')
+        expect(target).toContain('lg:before:bg-border')
+        expect(target).toContain("lg:before:content-['']")
+        expect(target).not.toContain('border-l')
+      }
+      // 列体自己用 ::after 画底边线，避免被折叠边框模式下的行边线丢失；最后一行不画。
+      expect(cell).toContain('lg:after:pointer-events-none')
+      expect(cell).toContain('lg:after:absolute')
+      expect(cell).toContain('lg:after:inset-x-0')
+      expect(cell).toContain('lg:after:bottom-0')
+      expect(cell).toContain('lg:after:h-px')
+      expect(cell).toContain('lg:after:bg-border')
+      expect(cell).toContain("lg:after:content-['']")
+      expect(cell).toContain('lg:group-last/row:after:hidden')
+      expect(cell).not.toContain('border-b')
+      // 新的固定列类全部带 lg: 前缀，移动端卡片不受影响。
+      for (const token of cell.split(' ')) expect(token.startsWith('lg:')).toBe(true)
+      for (const token of head.split(' ').filter((t) => t.includes('before:'))) {
+        expect(token.startsWith('lg:')).toBe(true)
+      }
+      // 表头与列体、外框滚动留白三处同宽。
+      expect(head).toContain(width)
+      expect(cell).toContain(width)
+      expect(tableStickyActionsScrollPaddingClass(size)).toBe(scrollPadding)
+    }
   })
 
   it('defines both shell variables on the rendered AppLayout', () => {
