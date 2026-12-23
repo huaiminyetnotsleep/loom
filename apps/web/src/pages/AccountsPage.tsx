@@ -5,6 +5,8 @@ import { AccountTable, ACCOUNT_TABLE_SKELETON_COLUMNS } from '@/components/accou
 import { AccountToolbar } from '@/components/accounts/AccountToolbar'
 import { AccountDeleteDialog } from '@/components/accounts/AccountDeleteDialog'
 import { AccountFormDialog } from '@/components/accounts/AccountFormDialog'
+import { createAccountRetryGroup } from '@/components/accounts/account-retry-group'
+import { useAccountToolbarOptions } from '@/components/accounts/use-account-toolbar-options'
 import { useAccountToggle } from '@/components/accounts/use-account-toggle'
 import {
   ACCOUNTS_DEFAULT_PAGE_SIZE,
@@ -14,6 +16,8 @@ import {
 import { useAccountList } from '@/components/accounts/use-account-list'
 import { Pagination } from '@/components/shared/Pagination'
 import { ListFillSkeleton } from '@/components/shared/ListFillSkeleton'
+import { QueryErrorState } from '@/components/shared/QueryErrorState'
+import { useQueryRetry } from '@/components/shared/use-query-retry'
 import {
   TABLE_FILL_BODY_CLASS,
   TABLE_FILL_PAGE_CLASS,
@@ -24,10 +28,26 @@ import { listPageLoading } from '@/components/shared/use-list-query'
 import { focusFirstVisible } from '@/lib/focus'
 import { cn } from '@/lib/utils'
 import { useMediaQuery } from '@/lib/use-media-query'
-import { Button } from '@/components/ui/button'
 
 /** 与 Tailwind 的 lg 断点一致（64rem = 1024px）：以下用卡片列表，及以上用表格。 */
 const DESKTOP_LAYOUT_QUERY = '(min-width: 64rem)'
+
+/** 工具栏候选失败文案：同时失败的项合并成一条，都未失败返回 null。 */
+function describeCandidateErrorTitle(
+  tagsFailed: boolean,
+  sitesFailed: boolean,
+  emailsFailed: boolean,
+): string | null {
+  const failed: string[] = []
+  if (tagsFailed) failed.push('标签')
+  if (sitesFailed) failed.push('站点')
+  if (emailsFailed) failed.push('邮箱')
+  if (failed.length === 0) return null
+  const last = failed[failed.length - 1]
+  const earlier = failed.slice(0, -1)
+  const names = earlier.length === 0 ? last : `${earlier.join('、')}与${last}`
+  return `${names}筛选加载失败。`
+}
 
 export default function AccountsPage() {
   const {
@@ -43,6 +63,34 @@ export default function AccountsPage() {
     clearFilters,
     query,
   } = useAccountList()
+  const {
+    tags,
+    sites,
+    emails,
+    sitesLoaded,
+    emailsLoaded,
+    tagsFailed,
+    sitesFailed,
+    emailsFailed,
+    tagsRetrying,
+    sitesRetrying,
+    emailsRetrying,
+    retryTags,
+    retrySites,
+    retryEmails,
+  } = useAccountToolbarOptions()
+  // 查询范围即当前条件对象，随筛选、分页与搜索变化：旧范围的重试收尾不会影响新范围的状态。
+  const listRetry = useQueryRetry(query, state)
+  const listFailed = listRetry.showError
+  const candidateErrorTitle = describeCandidateErrorTitle(tagsFailed, sitesFailed, emailsFailed)
+  // 当前错误区域负责列表与失败的候选：只要还有失败且未重试中的项就允许点击，
+  // 点击只发给这些项；所有未恢复项都在重试中才显示整组忙碌并拦截。
+  const retryGroup = createAccountRetryGroup([
+    { failed: listFailed, retrying: listRetry.retrying, retry: listRetry.retry },
+    { failed: tagsFailed, retrying: tagsRetrying, retry: retryTags },
+    { failed: sitesFailed, retrying: sitesRetrying, retry: retrySites },
+    { failed: emailsFailed, retrying: emailsRetrying, retry: retryEmails },
+  ])
 
   // 断点监听只注册一次；两个列表都挂载，由这里告诉各自视图当前是否可见。
   const desktopLayout = useMediaQuery(DESKTOP_LAYOUT_QUERY)
@@ -53,7 +101,7 @@ export default function AccountsPage() {
   const loading = listPageLoading(query, accounts, total)
   // 桌面表格视图加载中或有数据时启用填满视口的布局（见 list-layout.ts）。
   const fill = tableFillsViewport({
-    isError: query.isError,
+    isError: listFailed,
     loading,
     total: query.data?.total,
     tableView: true,
@@ -146,6 +194,11 @@ export default function AccountsPage() {
         active={state.active}
         onActiveChange={setActive}
         onClearFilters={clearFacetFilters}
+        tags={tags}
+        sites={sites}
+        emails={emails}
+        sitesLoaded={sitesLoaded}
+        emailsLoaded={emailsLoaded}
         onCreate={openCreate}
         createButtonRef={createButtonRef}
         emailTriggerRef={emailTriggerRef}
@@ -154,14 +207,23 @@ export default function AccountsPage() {
       <p role="status" aria-live="polite" className="sr-only">
         {query.data ? `共 ${total} 个账号` : ''}
       </p>
-      {query.isError ? (
-        <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-          <span>账号列表加载失败。</span>
-          <Button type="button" variant="link" onClick={() => void query.refetch()}>
-            重试
-          </Button>
-        </div>
-      ) : loading ? (
+      {listFailed ? (
+        <QueryErrorState
+          title="账号列表加载失败。"
+          description="请检查网络后重试。"
+          onRetry={retryGroup.retry}
+          retrying={retryGroup.retrying}
+        />
+      ) : candidateErrorTitle ? (
+        <QueryErrorState
+          variant="compact"
+          title={candidateErrorTitle}
+          onRetry={retryGroup.retry}
+          retrying={retryGroup.retrying}
+          className="mb-4 shrink-0"
+        />
+      ) : null}
+      {listFailed ? null : loading ? (
         // 列表加载骨架屏：镜像真实内容的结构（窄屏卡片、桌面表格、分页各就各位）。
         <ListFillSkeleton columns={ACCOUNT_TABLE_SKELETON_COLUMNS} cardList />
       ) : (

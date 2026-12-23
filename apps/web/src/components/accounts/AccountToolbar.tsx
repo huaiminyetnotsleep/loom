@@ -1,21 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FocusEvent, ReactNode, Ref, RefObject } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import {
-  accountEmailsQueryKey,
-  accountSitesQueryKey,
-  accountTagsQueryKey,
-  listAccountEmails,
-  listAccountSites,
-  listAccountTags,
-} from '@/api'
+import type { AccountEmailsDto, AccountSitesDto, AccountTagsDto } from '@loom/contracts/accounts'
 import { Plus, SlidersHorizontal } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { ListSearchInput } from '@/components/shared/ListSearchInput'
 import { ListFacetSelect } from '@/components/shared/ListFacetSelect'
 import { ACTIVE_FILTER_OPTIONS, ListStatusSelect } from '@/components/shared/ListStatusSelect'
-import { ListQueryErrorRow } from '@/components/shared/ListQueryErrorRow'
 import type { AccountActiveFilter } from './account-list-query'
 
 /** 标签下拉把「全部标签」与标签名区分开；标签名本身可能含任意字符。 */
@@ -142,6 +133,22 @@ export interface AccountToolbarProps {
   onActiveChange: (active: AccountActiveFilter) => void
   /** 清除标签、站点、邮箱与状态筛选；提供时在有筛选时显示摘要与清除入口。 */
   onClearFilters?: () => void
+  /** 页面统一查询的标签筛选候选；工具栏不自行请求。 */
+  tags: AccountTagsDto['tags']
+  /** 页面统一查询的站点筛选候选；工具栏不自行请求。 */
+  sites: AccountSitesDto['sites']
+  /** 页面统一查询的邮箱筛选候选；工具栏不自行请求。 */
+  emails: AccountEmailsDto['emails']
+  /**
+   * 站点候选是否已有可用快照（data 存在，含成功空数组或刷新失败仍保留的缓存）；
+   * 没有快照时不把已选站点判为已无账号。
+   */
+  sitesLoaded: boolean
+  /**
+   * 邮箱候选是否已有可用快照（data 存在，含成功空数组或刷新失败仍保留的缓存）；
+   * 没有快照时不把已选邮箱判为已无账号。
+   */
+  emailsLoaded: boolean
   onCreate: () => void
   /** 新建按钮的 ref；对话框关闭后恢复焦点的兜底目标。 */
   createButtonRef?: Ref<HTMLButtonElement>
@@ -164,28 +171,33 @@ export function AccountToolbar({
   active,
   onActiveChange,
   onClearFilters,
+  tags,
+  sites,
+  emails,
+  sitesLoaded,
+  emailsLoaded,
   onCreate,
   createButtonRef,
   emailTriggerRef,
   desktopLayout,
 }: AccountToolbarProps) {
-  const tagsQuery = useQuery({ queryKey: accountTagsQueryKey, queryFn: listAccountTags })
-  // 有账号的站点候选：下拉选项带账号数，按站点编号取值。
-  const sitesQuery = useQuery({ queryKey: accountSitesQueryKey, queryFn: listAccountSites })
-  // 出现过的邮箱候选：下拉选项带账号数；取值统一用小写，与邮箱筛选的小写形态一致。
-  const emailsQuery = useQuery({ queryKey: accountEmailsQueryKey, queryFn: listAccountEmails })
-
-  const tags = tagsQuery.data?.tags ?? []
-  const sites = sitesQuery.data?.sites ?? []
   const siteOptions = sites.map(({ id, name, count }) => ({ name, count, value: String(id) }))
   const selectedSite = site === null ? undefined : sites.find((item) => item.id === site)
   const siteValue = site === null ? null : String(site)
-  // 选中的站点已不在候选里（没了账号或被删）：下拉补一项，摘要显示「站点（已无账号）」。
-  const siteMissingLabel = site === null || selectedSite ? undefined : SITE_MISSING_LABEL
-  const siteSummaryPart =
-    site === null ? null : selectedSite ? `站点「${selectedSite.name}」` : SITE_MISSING_LABEL
+  // 选中项不在候选里时：只有已有可用快照（data 存在）才判为已无账号；尚无快照
+  // （无缓存的初始加载、失败或重试中）保留原始编号/邮箱作为中性文案，不把未取到数据当成不存在。
+  // 下拉补位与摘要共用同一文案。
+  const siteMissing = site !== null && selectedSite === undefined && sitesLoaded
+  const siteLabel =
+    site === null
+      ? null
+      : selectedSite
+        ? `站点「${selectedSite.name}」`
+        : siteMissing
+          ? SITE_MISSING_LABEL
+          : `站点 #${site}`
+  const siteFallbackLabel = siteLabel !== null && selectedSite === undefined ? siteLabel : undefined
 
-  const emails = emailsQuery.data?.emails ?? []
   const emailOptions = emails.map(({ email: name, count }) => ({
     name,
     count,
@@ -193,16 +205,19 @@ export function AccountToolbar({
   }))
   const selectedEmailOption =
     email === null ? undefined : emailOptions.find((option) => option.value === email)
-  // 选中的邮箱已不在候选里（再没有账号用它）：下拉补一项，摘要显示「邮箱（已无账号）」。
-  const emailMissingLabel = email === null || selectedEmailOption ? undefined : EMAIL_MISSING_LABEL
-  const emailSummaryPart =
+  const emailMissing = email !== null && selectedEmailOption === undefined && emailsLoaded
+  const emailLabel =
     email === null
       ? null
       : selectedEmailOption
         ? `邮箱「${selectedEmailOption.name}」`
-        : EMAIL_MISSING_LABEL
+        : emailMissing
+          ? EMAIL_MISSING_LABEL
+          : `邮箱「${email}」`
+  const emailFallbackLabel =
+    emailLabel !== null && selectedEmailOption === undefined ? emailLabel : undefined
 
-  const activeFilterSummary = describeActiveFilters(tag, siteSummaryPart, emailSummaryPart, active)
+  const activeFilterSummary = describeActiveFilters(tag, siteLabel, emailLabel, active)
   const activeFilterCount = countActiveFilters(tag, site, email, active)
   // 窄屏筛选默认收起；切换只改本地显示状态，不动查询条件，也不触发列表请求。
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -298,7 +313,7 @@ export function AccountToolbar({
         onChange={(next) => onSiteChange(next === null ? null : Number(next))}
         allLabel="全部站点"
         ariaLabel="站点筛选"
-        missingLabel={siteMissingLabel}
+        missingLabel={siteFallbackLabel}
         triggerRef={siteTriggerRef}
         className="order-4 w-full sm:w-44 lg:order-3"
       />
@@ -312,7 +327,7 @@ export function AccountToolbar({
         onChange={onEmailChange}
         allLabel="全部邮箱"
         ariaLabel="邮箱筛选"
-        missingLabel={emailMissingLabel}
+        missingLabel={emailFallbackLabel}
         triggerRef={emailTriggerRef}
         className="order-3 w-full sm:w-44 lg:order-4"
       />
@@ -415,30 +430,6 @@ export function AccountToolbar({
       onBlur={forgetFocusAfterLeaving}
     >
       {accountToolbarOrder(desktopLayout).map((block) => blocks[block])}
-
-      {tagsQuery.isError && (
-        <ListQueryErrorRow
-          message="标签列表加载失败。"
-          onRetry={() => void tagsQuery.refetch()}
-          className="order-last"
-        />
-      )}
-
-      {sitesQuery.isError && (
-        <ListQueryErrorRow
-          message="站点列表加载失败。"
-          onRetry={() => void sitesQuery.refetch()}
-          className="order-last"
-        />
-      )}
-
-      {emailsQuery.isError && (
-        <ListQueryErrorRow
-          message="邮箱列表加载失败。"
-          onRetry={() => void emailsQuery.refetch()}
-          className="order-last"
-        />
-      )}
     </div>
   )
 }

@@ -1,7 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
-import { accountEmailsQueryKey, accountSitesQueryKey, accountTagsQueryKey } from '@/api'
 import {
   AccountToolbar,
   accountFiltersPanelClassName,
@@ -13,52 +11,52 @@ import {
 } from '../AccountToolbar'
 import type { AccountToolbarProps } from '../AccountToolbar'
 
-interface CapturedQueryOptions {
-  queryKey: readonly unknown[]
-  queryFn: () => Promise<unknown>
+/** 取出指定筛选触发器的可见文字，避免被摘要里的同名文案误满足。 */
+function triggerText(markup: string, ariaLabel: string): string {
+  const escaped = ariaLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const button = markup.match(
+    new RegExp(`<button[^>]*aria-label="${escaped}"[^>]*>([\\s\\S]*?)</button>`),
+  )
+  if (!button) throw new Error(`missing trigger: ${ariaLabel}`)
+  return button[1].replace(/<[^>]*>/g, '').trim()
 }
 
-const mocks = vi.hoisted(() => ({
-  request: vi.fn(),
-  optionsList: [] as CapturedQueryOptions[],
-  result: { data: undefined } as unknown,
-}))
-vi.mock('@tanstack/react-query', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tanstack/react-query')>()),
-  useQuery: (options: CapturedQueryOptions) => {
-    mocks.optionsList.push(options)
-    return mocks.result
-  },
-}))
-vi.mock('@/api/client', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/api/client')>()),
-  request: mocks.request,
-}))
+/** 取出筛选摘要区域的可见文字（不含清除按钮），与触发器分开断言。 */
+function summaryText(markup: string): string {
+  const status = markup.match(/<div[^>]*role="status"[^>]*>([\s\S]*?)<\/div>/)
+  if (!status) throw new Error('missing filter summary')
+  return status[1]
+    .replace(/<button[\s\S]*?<\/button>/g, '')
+    .replace(/<[^>]*>/g, '')
+    .trim()
+}
 
 function renderToolbar(
   searchInput = '',
   tag: string | null = null,
   overrides: Partial<AccountToolbarProps> = {},
 ) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return renderToStaticMarkup(
-    <QueryClientProvider client={queryClient}>
-      <AccountToolbar
-        searchInput={searchInput}
-        onSearchChange={vi.fn()}
-        tag={tag}
-        onTagChange={vi.fn()}
-        site={null}
-        onSiteChange={vi.fn()}
-        email={null}
-        onEmailChange={vi.fn()}
-        active="all"
-        onActiveChange={vi.fn()}
-        onCreate={vi.fn()}
-        desktopLayout={false}
-        {...overrides}
-      />
-    </QueryClientProvider>,
+    <AccountToolbar
+      searchInput={searchInput}
+      onSearchChange={vi.fn()}
+      tag={tag}
+      onTagChange={vi.fn()}
+      site={null}
+      onSiteChange={vi.fn()}
+      email={null}
+      onEmailChange={vi.fn()}
+      active="all"
+      onActiveChange={vi.fn()}
+      tags={[]}
+      sites={[]}
+      emails={[]}
+      sitesLoaded={false}
+      emailsLoaded={false}
+      onCreate={vi.fn()}
+      desktopLayout={false}
+      {...overrides}
+    />,
   )
 }
 
@@ -304,9 +302,10 @@ describe('AccountToolbar active filter summary', () => {
 
   it('shows the email in the summary when an email filter is set and counts it as a facet', () => {
     // 候选里有这个邮箱（大小写不同也算同一个）：摘要显示候选的原始写法。
-    mocks.result = { data: { emails: [{ email: 'Dev@Example.com', count: 1 }] } }
     const markup = renderToolbar('', null, {
       email: 'dev@example.com',
+      emails: [{ email: 'Dev@Example.com', count: 1 }],
+      emailsLoaded: true,
       onClearFilters: vi.fn(),
     })
 
@@ -314,13 +313,31 @@ describe('AccountToolbar active filter summary', () => {
     expect(markup).toContain('aria-label="筛选，1 项已生效"')
   })
 
-  it('marks a selected email missing from the candidates in the summary', () => {
+  it('marks a selected email missing from the authoritative candidates in the trigger and summary', () => {
     const markup = renderToolbar('', null, {
       email: 'gone@example.com',
+      emails: [{ email: 'Dev@Example.com', count: 1 }],
+      emailsLoaded: true,
       onClearFilters: vi.fn(),
     })
 
-    expect(markup).toContain('已筛选：邮箱（已无账号）')
+    expect(triggerText(markup, '邮箱筛选')).toBe('邮箱（已无账号）')
+    expect(summaryText(markup)).toBe('已筛选：邮箱（已无账号）')
+    expect(markup).toContain('清除筛选')
+  })
+
+  it('keeps the raw email value instead of marking it missing while candidates are unavailable', () => {
+    // 尚无可用快照（无缓存的初始加载、失败或重试中）：不清筛选，也不把未取到数据当成不存在。
+    const markup = renderToolbar('', null, {
+      email: 'dev@example.com',
+      emails: [],
+      emailsLoaded: false,
+      onClearFilters: vi.fn(),
+    })
+
+    expect(triggerText(markup, '邮箱筛选')).toBe('邮箱「dev@example.com」')
+    expect(summaryText(markup)).toBe('已筛选：邮箱「dev@example.com」')
+    expect(markup).not.toContain('已无账号')
     expect(markup).toContain('清除筛选')
   })
 
@@ -339,97 +356,100 @@ describe('AccountToolbar active filter summary', () => {
 })
 
 describe('AccountToolbar site facet', () => {
-  const queryData = {
-    tags: [{ name: 'work', count: 2 }],
-    sites: [
-      { id: 11, name: 'GitHub', count: 3 },
-      { id: 4, name: 'Vercel', count: 1 },
-    ],
-  }
-
-  it('queries the account-sites candidates alongside the tag list', async () => {
-    mocks.result = { data: queryData }
-    mocks.request.mockResolvedValue(queryData)
-    renderToolbar()
-
-    expect(mocks.optionsList.length).toBeGreaterThanOrEqual(2)
-    const sitesOptions = mocks.optionsList.find((options) =>
-      options.queryKey.includes('account-sites'),
-    )
-    expect(sitesOptions?.queryKey).toEqual(accountSitesQueryKey)
-    await expect(sitesOptions?.queryFn()).resolves.toBe(queryData)
-    expect(mocks.request).toHaveBeenCalledWith('/api/accounts/sites')
-
-    const tagsOptions = mocks.optionsList.find((options) =>
-      options.queryKey.includes('account-tags'),
-    )
-    expect(tagsOptions?.queryKey).toEqual(accountTagsQueryKey)
-    await expect(tagsOptions?.queryFn()).resolves.toBe(queryData)
-    expect(mocks.request).toHaveBeenCalledWith('/api/accounts/tags')
-  })
+  const sites = [
+    { id: 11, name: 'GitHub', count: 3 },
+    { id: 4, name: 'Vercel', count: 1 },
+  ]
 
   it('shows the selected site name in the summary and counts it as a facet', () => {
-    mocks.result = { data: queryData }
-    const markup = renderToolbar('', null, { site: 11, onClearFilters: vi.fn() })
+    const markup = renderToolbar('', null, {
+      site: 11,
+      sites,
+      sitesLoaded: true,
+      onClearFilters: vi.fn(),
+    })
 
     expect(markup).toContain('已筛选：站点「GitHub」')
     expect(markup).toContain('aria-label="筛选，1 项已生效"')
   })
 
-  it('marks a selected site missing from the candidates in the trigger and summary', () => {
-    mocks.result = { data: queryData }
-    // 编号 99 不在候选里：该站点已无账号或已被删除。
-    const markup = renderToolbar('', null, { site: 99, onClearFilters: vi.fn() })
+  it('marks a selected site missing from the authoritative candidates in the trigger and summary', () => {
+    // 编号 99 不在已成功取得的候选里：该站点已无账号或已被删除。
+    const markup = renderToolbar('', null, {
+      site: 99,
+      sites,
+      sitesLoaded: true,
+      onClearFilters: vi.fn(),
+    })
 
-    expect(markup).toContain('已筛选：站点（已无账号）')
+    expect(triggerText(markup, '站点筛选')).toBe('站点（已无账号）')
+    expect(summaryText(markup)).toBe('已筛选：站点（已无账号）')
     expect(markup).toContain('清除筛选')
   })
 
-  it('offers a retry when the site list fails to load', () => {
-    mocks.result = { data: { tags: [{ name: 'work', count: 2 }] }, isError: true, refetch: vi.fn() }
-    const markup = renderToolbar()
+  it('keeps the site number in the trigger and summary while candidates are unavailable', () => {
+    // 尚无可用快照（无缓存的初始加载、失败或重试中）：筛选保留，触发器与摘要都不用「已无账号」。
+    const markup = renderToolbar('', null, {
+      site: 99,
+      sites: [],
+      sitesLoaded: false,
+      onClearFilters: vi.fn(),
+    })
 
-    expect(markup).toContain('站点列表加载失败')
-    expect(markup).toContain('重试')
+    expect(triggerText(markup, '站点筛选')).toBe('站点 #99')
+    expect(summaryText(markup)).toBe('已筛选：站点 #99')
+    expect(markup).not.toContain('已无账号')
+    expect(markup).toContain('清除筛选')
   })
 })
 
 describe('AccountToolbar email facet', () => {
-  const queryData = {
-    emails: [
-      { email: 'Dev@Example.com', count: 3 },
-      { email: 'ops@example.com', count: 1 },
-    ],
-  }
+  const emails = [
+    { email: 'Dev@Example.com', count: 3 },
+    { email: 'ops@example.com', count: 1 },
+  ]
 
-  it('queries the account-emails candidates alongside the tag list', async () => {
-    mocks.result = { data: queryData }
-    mocks.request.mockResolvedValue(queryData)
-    renderToolbar()
+  it('matches the lower-case selected email case-insensitively and shows the candidate original casing', () => {
+    const markup = renderToolbar('', null, {
+      email: 'dev@example.com',
+      emails,
+      emailsLoaded: true,
+      onClearFilters: vi.fn(),
+    })
 
-    const emailsOptions = mocks.optionsList.find((options) =>
-      options.queryKey.includes('account-emails'),
-    )
-    expect(emailsOptions?.queryKey).toEqual(accountEmailsQueryKey)
-    await expect(emailsOptions?.queryFn()).resolves.toBe(queryData)
-    expect(mocks.request).toHaveBeenCalledWith('/api/accounts/emails')
+    expect(triggerText(markup, '邮箱筛选')).toBe('Dev@Example.com')
+    expect(summaryText(markup)).toBe('已筛选：邮箱「Dev@Example.com」')
+    expect(markup).not.toContain('已无账号')
   })
 
-  it('offers a retry when the email list fails to load', () => {
-    mocks.result = { data: undefined, isError: true, refetch: vi.fn() }
-    const markup = renderToolbar()
+  it('keeps the email value in the trigger while unavailable instead of the missing label', () => {
+    const markup = renderToolbar('', null, {
+      email: 'gone@example.com',
+      emails: [],
+      emailsLoaded: false,
+    })
 
-    expect(markup).toContain('邮箱列表加载失败')
-    expect(markup).toContain('重试')
+    expect(triggerText(markup, '邮箱筛选')).toBe('邮箱「gone@example.com」')
+    expect(summaryText(markup)).toBe('已筛选：邮箱「gone@example.com」')
+    expect(markup).not.toContain('已无账号')
   })
 })
 
-describe('AccountToolbar tag source', () => {
-  it('offers a retry when the tag list fails to load', () => {
-    mocks.result = { data: undefined, isError: true, refetch: vi.fn() }
-    const markup = renderToolbar()
+describe('AccountToolbar candidate errors', () => {
+  it('does not render candidate error rows or alerts inside the toolbar', () => {
+    const markup = renderToolbar('', 'work', {
+      tags: [{ name: 'work', count: 2 }],
+      sites: [{ id: 11, name: 'GitHub', count: 3 }],
+      emails: [{ email: 'Dev@Example.com', count: 1 }],
+      sitesLoaded: true,
+      emailsLoaded: true,
+    })
 
-    expect(markup).toContain('标签列表加载失败')
-    expect(markup).toContain('重试')
+    // 候选失败提示由页面在工具栏外统一展示；工具栏控件之间不再出现错误行。
+    expect(markup).toContain('aria-label="标签筛选"')
+    expect(markup).toContain('aria-label="站点筛选"')
+    expect(markup).toContain('aria-label="邮箱筛选"')
+    expect(markup).not.toContain('role="alert"')
+    expect(markup).not.toContain('加载失败')
   })
 })
