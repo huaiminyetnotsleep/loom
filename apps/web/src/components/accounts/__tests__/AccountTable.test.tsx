@@ -392,6 +392,17 @@ describe('AccountTable empty states', () => {
     expect(markup).toContain('没有符合条件的账号')
     expect(markup).not.toContain('清除筛选')
   })
+
+  it('keeps the empty-state placeholder row free of sticky action column styles', () => {
+    const markup = renderTable({ accounts: [] })
+    const body = markup.slice(markup.indexOf('<tbody'))
+    const rowTag = body.match(/<tr[^>]*>/)?.[0] ?? ''
+    const cellTag = body.match(/<td[^>]*>/)?.[0] ?? ''
+
+    expect(cellTag).toContain('colSpan="8"')
+    expect(rowTag).not.toContain('group/row')
+    expect(cellTag).not.toMatch(/\blg:(?:sticky|right-0|z-|bg-|w-\[|before:|after:|group-)/)
+  })
 })
 
 describe('AccountTable rows', () => {

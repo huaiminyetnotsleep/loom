@@ -301,6 +301,27 @@ describe('DomainTable', () => {
     expect(markup).toContain('colSpan="9"')
   })
 
+  it('keeps the empty-state placeholder row free of sticky action column styles', () => {
+    const markup = renderToStaticMarkup(
+      <DomainTable
+        domains={[]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+    const body = markup.slice(markup.indexOf('<tbody'))
+    const rowTag = body.match(/<tr[^>]*>/)?.[0] ?? ''
+    const cellTag = body.match(/<td[^>]*>/)?.[0] ?? ''
+
+    expect(cellTag).toContain('colSpan="9"')
+    expect(rowTag).not.toContain('group/row')
+    expect(cellTag).not.toMatch(/\blg:(?:sticky|right-0|z-|bg-|w-\[|before:|after:|group-)/)
+  })
+
   it('marks every header cell sticky for the scrollable table view', () => {
     const markup = renderToStaticMarkup(
       <DomainTable

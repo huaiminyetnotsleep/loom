@@ -14,7 +14,12 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
-import { TABLE_STICKY_HEAD_CLASS } from '@/components/shared/list-layout'
+import {
+  TABLE_STICKY_HEAD_CLASS,
+  tableStickyActionsCellClass,
+  tableStickyActionsHeadClass,
+  tableStickyActionsScrollPaddingClass,
+} from '@/components/shared/list-layout'
 import { pageSelectionState } from './site-selection'
 import { siteAccountsButtonLabel } from './site-accounts'
 import { SiteActiveSwitch } from './SiteActiveSwitch'
@@ -95,7 +100,12 @@ export function SiteTable({
 
   // 外框负责滚动，解除 Table 内层的滚动限制，让表头相对外框吸顶。
   return (
-    <div className="overflow-hidden rounded-lg border lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-auto [&_[data-slot=table-container]]:overflow-visible">
+    <div
+      className={cn(
+        'overflow-hidden rounded-lg border lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-auto [&_[data-slot=table-container]]:overflow-visible',
+        tableStickyActionsScrollPaddingClass('threeActions'),
+      )}
+    >
       <TooltipProvider delayDuration={150}>
         <Table>
           <TableHeader className="[&_tr]:border-b-0">
@@ -125,7 +135,12 @@ export function SiteTable({
               <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
                 状态
               </TableHead>
-              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'text-right whitespace-nowrap')}>
+              <TableHead
+                className={cn(
+                  tableStickyActionsHeadClass('threeActions'),
+                  'text-right whitespace-nowrap',
+                )}
+              >
                 操作
               </TableHead>
             </TableRow>
@@ -148,6 +163,7 @@ export function SiteTable({
                 return (
                   <TableRow
                     key={site.id}
+                    className="group/row"
                     data-state={selected ? 'selected' : undefined}
                     aria-selected={selected}
                   >
@@ -221,7 +237,7 @@ export function SiteTable({
                         onToggle={onToggleActive}
                       />
                     </TableCell>
-                    <TableCell>
+                    <TableCell className={tableStickyActionsCellClass('threeActions')}>
                       <div className="flex justify-end gap-1">
                         <Tooltip>
                           <TooltipTrigger asChild>
