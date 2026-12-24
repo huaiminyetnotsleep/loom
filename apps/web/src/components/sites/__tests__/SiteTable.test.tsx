@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { SiteListRow } from '@/api'
-import { SITE_TABLE_SKELETON_COLUMNS, SiteTable } from '../SiteTable'
+import { tableHeadAndRowTags } from '@/components/shared/__tests__/table-markup'
+import { SITE_TABLE_COLUMNS, SiteTable } from '../SiteTable'
 
 const site: SiteListRow = {
   id: 1,
@@ -283,7 +284,7 @@ describe('SiteTable', () => {
     // `<th` 后必须跟空白或 `>`，避免把 `<thead>` 也算进表头单元格。
     const heads = markup.match(/<th[\s>][^>]*>/g) ?? []
     expect(heads).toHaveLength(7)
-    expect(SITE_TABLE_SKELETON_COLUMNS).toHaveLength(heads.length)
+    expect(SITE_TABLE_COLUMNS).toHaveLength(heads.length)
     for (const head of heads) {
       expect(head).toContain('sticky top-0 z-10 bg-background')
       expect(head).toContain(
@@ -296,6 +297,48 @@ describe('SiteTable', () => {
     const theadClass = markup.match(/<thead[^>]*class="([^"]*)"/)?.[1] ?? ''
     expect(theadClass).toContain('[&amp;_tr]:border-b-0')
     expect(theadClass.replace('[&amp;_tr]:border-b-0', '')).not.toContain('border-b')
+  })
+
+  it('drives the real header and cell classes from the seven-column definition in order', () => {
+    const markup = renderTable()
+    const { heads, cells } = tableHeadAndRowTags(markup)
+
+    expect(SITE_TABLE_COLUMNS).toHaveLength(7)
+    expect(SITE_TABLE_COLUMNS.map((column) => column.key)).toEqual([
+      'select',
+      'name',
+      'category',
+      'accounts',
+      'notes',
+      'status',
+      'actions',
+    ])
+    expect(SITE_TABLE_COLUMNS.map((column) => column.label)).toEqual([
+      '',
+      '站点',
+      '分类',
+      '账号',
+      '备注',
+      '状态',
+      '操作',
+    ])
+    expect(heads).toHaveLength(SITE_TABLE_COLUMNS.length)
+    expect(cells).toHaveLength(SITE_TABLE_COLUMNS.length)
+    // 表头与第一行单元格的宽度类逐列来自同一份列定义。
+    SITE_TABLE_COLUMNS.forEach((column, index) => {
+      if (column.headClassName) {
+        expect(heads[index]).toContain(column.headClassName)
+      }
+      if (column.cellClassName) {
+        expect(cells[index]).toContain(column.cellClassName)
+      }
+    })
+    // 操作列的表头和单元格带固定列类名与同一宽度。
+    expect(heads[6]).toContain('lg:right-0')
+    expect(heads[6]).toContain('lg:w-[108px]')
+    expect(cells[6]).toContain('lg:sticky')
+    expect(cells[6]).toContain('lg:right-0')
+    expect(cells[6]).toContain('lg:w-[108px]')
   })
 
   it('fixes the actions header and cells to the right with the same opaque width on desktop', () => {

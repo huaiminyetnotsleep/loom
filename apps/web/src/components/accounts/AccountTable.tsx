@@ -30,65 +30,91 @@ import { AccountEmailFilterButton } from './AccountEmailFilterButton'
 import { AccountRowMenu } from './AccountRowMenu'
 import { accountDisplayLabel, accountRowLabel } from './account-label'
 
-/** 表格骨架屏的列定义：本任务先沿用原占位宽度，与真实列宽对齐留待后续任务。 */
-export const ACCOUNT_TABLE_SKELETON_COLUMNS: readonly TableColumnDef[] = [
+/** 账号表格的列定义：真实表头、表体单元格和加载骨架共用这一份列顺序与宽度类。 */
+export const ACCOUNT_TABLE_COLUMNS: readonly TableColumnDef[] = [
   {
     key: 'identifier',
     label: '账号',
-    headClassName: 'w-44',
-    cellClassName: 'w-44',
-    placeholder: <Skeleton className="h-4 w-full" />,
+    cellClassName: 'min-w-44 whitespace-normal',
+    placeholder: <Skeleton className="h-4 w-32" />,
   },
   {
     key: 'email',
     label: '绑定邮箱',
-    headClassName: 'w-36',
-    cellClassName: 'w-36',
-    placeholder: <Skeleton className="h-4 w-full" />,
+    headClassName: 'min-w-32',
+    cellClassName: 'min-w-32 max-w-56 whitespace-normal',
+    placeholder: <Skeleton className="h-4 w-36" />,
   },
   {
     key: 'sites',
     label: '站点',
-    headClassName: 'w-24',
-    cellClassName: 'w-24',
-    placeholder: <Skeleton className="h-4 w-full" />,
+    headClassName: 'min-w-24',
+    cellClassName: 'min-w-24 max-w-56 whitespace-normal',
+    placeholder: (
+      <div className="flex gap-1">
+        <Skeleton className="h-5 w-12 rounded" />
+        <Skeleton className="h-5 w-10 rounded" />
+      </div>
+    ),
   },
   {
     key: 'tags',
     label: '标签',
-    headClassName: 'w-24',
-    cellClassName: 'w-24',
-    placeholder: <Skeleton className="h-4 w-full" />,
+    headClassName: 'min-w-24',
+    cellClassName: 'min-w-24 max-w-56 whitespace-normal',
+    placeholder: (
+      <div className="flex gap-1">
+        <Skeleton className="h-5 w-12 rounded" />
+        <Skeleton className="h-5 w-10 rounded" />
+      </div>
+    ),
   },
   {
     key: 'passwordLocation',
     label: '密码库位置',
-    headClassName: 'w-24',
-    cellClassName: 'w-24',
-    placeholder: <Skeleton className="h-4 w-full" />,
+    headClassName: 'min-w-20',
+    cellClassName: 'min-w-20 max-w-56 whitespace-normal',
+    placeholder: <Skeleton className="h-4 w-24" />,
   },
   {
     key: 'notes',
     label: '备注',
     headClassName: 'w-[30%]',
-    cellClassName: 'w-[30%]',
+    cellClassName: 'w-[30%] max-w-64 whitespace-normal',
     placeholder: <Skeleton className="h-4 w-full" />,
   },
   {
     key: 'status',
     label: '状态',
-    headClassName: 'w-16',
-    cellClassName: 'w-16',
-    placeholder: <Skeleton className="h-4 w-full" />,
+    headClassName: 'whitespace-nowrap',
+    cellClassName: 'whitespace-nowrap',
+    placeholder: <Skeleton className="h-[18.4px] w-[32px] rounded-full" />,
   },
   {
     key: 'actions',
     label: '操作',
-    headClassName: 'w-20',
-    cellClassName: 'w-20',
-    placeholder: <Skeleton className="h-4 w-full" />,
+    headClassName: `${tableStickyActionsHeadClass('twoActions')} text-right whitespace-nowrap`,
+    cellClassName: tableStickyActionsCellClass('twoActions'),
+    placeholder: (
+      <div className="flex justify-end gap-1">
+        <Skeleton className="size-7" />
+        <Skeleton className="size-7" />
+      </div>
+    ),
   },
 ]
+
+// 真实表格按列取宽度类；表头宽度类来自同一份列定义。
+const [
+  identifierColumn,
+  emailColumn,
+  sitesColumn,
+  tagsColumn,
+  passwordLocationColumn,
+  notesColumn,
+  statusColumn,
+  actionsColumn,
+] = ACCOUNT_TABLE_COLUMNS
 
 export interface AccountTableProps {
   accounts: AccountRow[]
@@ -143,7 +169,7 @@ function AccountTableRow({
 
   return (
     <TableRow key={account.id} data-account-row={account.id} className="group/row">
-      <TableCell className="min-w-44 whitespace-normal">
+      <TableCell className={identifierColumn.cellClassName}>
         <div className="flex min-w-0 flex-col">
           {displayName && (
             <span className="max-w-32 truncate font-medium" title={displayName}>
@@ -169,7 +195,7 @@ function AccountTableRow({
           </div>
         </div>
       </TableCell>
-      <TableCell className="min-w-32 max-w-56 whitespace-normal">
+      <TableCell className={emailColumn.cellClassName}>
         {account.email ? (
           <div className="flex items-center gap-0.5">
             <AccountEmailFilterButton
@@ -187,7 +213,7 @@ function AccountTableRow({
           <span className="text-muted-foreground">—</span>
         )}
       </TableCell>
-      <TableCell className="min-w-24 max-w-56 whitespace-normal">
+      <TableCell className={sitesColumn.cellClassName}>
         {account.sites.length > 0 ? (
           <div className="flex min-w-0 flex-wrap gap-1" aria-label={`${rowLabel} 的站点`}>
             {account.sites.slice(0, 2).map((site) => (
@@ -219,7 +245,7 @@ function AccountTableRow({
           <span className="text-muted-foreground">—</span>
         )}
       </TableCell>
-      <TableCell className="min-w-24 max-w-56 whitespace-normal">
+      <TableCell className={tagsColumn.cellClassName}>
         {account.tags.length > 0 ? (
           <div className="flex min-w-0 flex-wrap gap-1" aria-label={`${rowLabel} 的标签`}>
             {account.tags.map((tag) => (
@@ -235,14 +261,14 @@ function AccountTableRow({
           <span className="text-muted-foreground">—</span>
         )}
       </TableCell>
-      <TableCell className="min-w-20 max-w-56 whitespace-normal">
+      <TableCell className={passwordLocationColumn.cellClassName}>
         {account.password_location ? (
           <span className="block max-w-64 break-all text-sm">{account.password_location}</span>
         ) : (
           <span className="text-muted-foreground">—</span>
         )}
       </TableCell>
-      <TableCell className="w-[30%] max-w-64 whitespace-normal">
+      <TableCell className={notesColumn.cellClassName}>
         {account.notes ? (
           <NotesPreviewButton
             label={rowLabel}
@@ -254,7 +280,7 @@ function AccountTableRow({
           <span className="text-muted-foreground">—</span>
         )}
       </TableCell>
-      <TableCell className="whitespace-nowrap">
+      <TableCell className={statusColumn.cellClassName}>
         <AccountActiveSwitch
           account={account}
           toggling={togglingIds.has(account.id)}
@@ -262,7 +288,7 @@ function AccountTableRow({
           label={`切换 ${rowLabel} 的启用状态`}
         />
       </TableCell>
-      <TableCell className={tableStickyActionsCellClass('twoActions')}>
+      <TableCell className={actionsColumn.cellClassName}>
         <div className="flex justify-end gap-1">
           <Tooltip>
             <TooltipTrigger asChild>
@@ -338,25 +364,14 @@ export function AccountTable({
           <Table>
             <TableHeader className="[&_tr]:border-b-0">
               <TableRow>
-                <TableHead className={TABLE_STICKY_HEAD_CLASS}>账号</TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-32')}>绑定邮箱</TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-24')}>站点</TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-24')}>标签</TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-20')}>
-                  密码库位置
-                </TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'w-[30%]')}>备注</TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
-                  状态
-                </TableHead>
-                <TableHead
-                  className={cn(
-                    tableStickyActionsHeadClass('twoActions'),
-                    'text-right whitespace-nowrap',
-                  )}
-                >
-                  操作
-                </TableHead>
+                {ACCOUNT_TABLE_COLUMNS.map((column) => (
+                  <TableHead
+                    key={column.key}
+                    className={cn(TABLE_STICKY_HEAD_CLASS, column.headClassName)}
+                  >
+                    {column.label}
+                  </TableHead>
+                ))}
               </TableRow>
             </TableHeader>
             <TableBody>

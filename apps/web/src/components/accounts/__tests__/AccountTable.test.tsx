@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type { AccountRow } from '@/api'
 import { accountDisplayLabel } from '../account-label'
-import { ACCOUNT_TABLE_SKELETON_COLUMNS, AccountTable } from '../AccountTable'
+import { tableHeadAndRowTags } from '@/components/shared/__tests__/table-markup'
+import { ACCOUNT_TABLE_COLUMNS, AccountTable } from '../AccountTable'
 import { makeAccount } from './account-fixture'
 
 const account = makeAccount({
@@ -443,7 +444,7 @@ describe('AccountTable rows', () => {
     // `<th` 后必须跟空白或 `>`，避免把 `<thead>` 也算进表头单元格。
     const heads = markup.match(/<th[\s>][^>]*>/g) ?? []
     expect(heads).toHaveLength(8)
-    expect(ACCOUNT_TABLE_SKELETON_COLUMNS).toHaveLength(heads.length)
+    expect(ACCOUNT_TABLE_COLUMNS).toHaveLength(heads.length)
     for (const head of heads) {
       expect(head).toContain('sticky top-0 z-10 bg-background')
       expect(head).toContain(
@@ -456,6 +457,50 @@ describe('AccountTable rows', () => {
     const theadClass = markup.match(/<thead[^>]*class="([^"]*)"/)?.[1] ?? ''
     expect(theadClass).toContain('[&amp;_tr]:border-b-0')
     expect(theadClass.replace('[&amp;_tr]:border-b-0', '')).not.toContain('border-b')
+  })
+
+  it('drives the real header and cell classes from the eight-column definition in order', () => {
+    const markup = renderTable()
+    const { heads, cells } = tableHeadAndRowTags(markup)
+
+    expect(ACCOUNT_TABLE_COLUMNS).toHaveLength(8)
+    expect(ACCOUNT_TABLE_COLUMNS.map((column) => column.key)).toEqual([
+      'identifier',
+      'email',
+      'sites',
+      'tags',
+      'passwordLocation',
+      'notes',
+      'status',
+      'actions',
+    ])
+    expect(ACCOUNT_TABLE_COLUMNS.map((column) => column.label)).toEqual([
+      '账号',
+      '绑定邮箱',
+      '站点',
+      '标签',
+      '密码库位置',
+      '备注',
+      '状态',
+      '操作',
+    ])
+    expect(heads).toHaveLength(ACCOUNT_TABLE_COLUMNS.length)
+    expect(cells).toHaveLength(ACCOUNT_TABLE_COLUMNS.length)
+    // 表头与第一行单元格的宽度类逐列来自同一份列定义。
+    ACCOUNT_TABLE_COLUMNS.forEach((column, index) => {
+      if (column.headClassName) {
+        expect(heads[index]).toContain(column.headClassName)
+      }
+      if (column.cellClassName) {
+        expect(cells[index]).toContain(column.cellClassName)
+      }
+    })
+    // 操作列的表头和单元格带固定列类名与同一宽度。
+    expect(heads[7]).toContain('lg:right-0')
+    expect(heads[7]).toContain('lg:w-[76px]')
+    expect(cells[7]).toContain('lg:sticky')
+    expect(cells[7]).toContain('lg:right-0')
+    expect(cells[7]).toContain('lg:w-[76px]')
   })
 
   it('fixes the actions header and cells to the right with the same opaque width on desktop', () => {

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { DomainRow } from '@/api'
 import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
+import { tableHeadAndRowTags } from '@/components/shared/__tests__/table-markup'
 import { DOMAIN_TABLE_COLUMNS, DomainTable, isTextTruncated } from '../DomainTable'
 
 const domain: DomainRow = {
@@ -515,10 +516,7 @@ describe('DomainTable', () => {
       />,
     )
     // 静态标记转义了属性里的引号和 &amp;，解码后与列定义的类名逐字比较。
-    const decoded = markup.replaceAll('&#x27;', "'").replaceAll('&amp;', '&')
-    const heads = decoded.match(/<th[\s>][^>]*>/g) ?? []
-    const body = decoded.slice(decoded.indexOf('<tbody'))
-    const cells = body.match(/<td[\s>][^>]*>/g) ?? []
+    const { heads, cells } = tableHeadAndRowTags(markup)
 
     expect(DOMAIN_TABLE_COLUMNS).toHaveLength(10)
     expect(DOMAIN_TABLE_COLUMNS.map((column) => column.key)).toEqual([

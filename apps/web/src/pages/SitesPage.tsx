@@ -11,7 +11,7 @@ import { SiteCategoryGroups } from '@/components/sites/SiteCategoryGroups'
 import { SiteDeleteDialog } from '@/components/sites/SiteDeleteDialog'
 import { SiteFormDialog } from '@/components/sites/SiteFormDialog'
 import { SiteGroupsSkeleton } from '@/components/sites/SiteGroupsSkeleton'
-import { SiteTable, SITE_TABLE_SKELETON_COLUMNS } from '@/components/sites/SiteTable'
+import { SiteTable, SITE_TABLE_COLUMNS } from '@/components/sites/SiteTable'
 import { SiteToolbar } from '@/components/sites/SiteToolbar'
 import {
   describeFavoriteOrderError,
@@ -618,7 +618,7 @@ export default function SitesPage() {
         )
       ) : loading ? (
         // 表格视图加载骨架：只在桌面出现，没有窄屏卡片占位。
-        <ListFillSkeleton columns={SITE_TABLE_SKELETON_COLUMNS} />
+        <ListFillSkeleton columns={SITE_TABLE_COLUMNS} />
       ) : (
         <div className={cn('animate-in fade-in-0 duration-200', fill && TABLE_FILL_BODY_CLASS)}>
           <div className={cn(fill && TABLE_FILL_SLOT_CLASS)}>

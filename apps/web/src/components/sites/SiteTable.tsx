@@ -29,11 +29,13 @@ import { SiteEmptyState } from './SiteEmptyState'
 import { SiteFavoriteStar } from './SiteFavoriteStar'
 import { SiteIcon } from './SiteIcon'
 
-/** 表格骨架屏的列定义：本任务先沿用原占位宽度，与真实列宽对齐留待后续任务。 */
-export const SITE_TABLE_SKELETON_COLUMNS: readonly TableColumnDef[] = [
+/** 站点表格的列定义：真实表头、表体单元格和加载骨架共用这一份列顺序与宽度类。 */
+export const SITE_TABLE_COLUMNS: readonly TableColumnDef[] = [
   {
     key: 'select',
     label: '',
+    // 勾选列：真实表头/单元格的复选框会触发基础类的 pr-0 收窄；骨架没有复选框，
+    // 显式写同款宽度与 pr-0，并用方块占位模拟复选框。
     headClassName: 'w-10 pr-0',
     cellClassName: 'w-10 pr-0',
     placeholder: <Skeleton className="size-4" />,
@@ -41,45 +43,68 @@ export const SITE_TABLE_SKELETON_COLUMNS: readonly TableColumnDef[] = [
   {
     key: 'name',
     label: '站点',
-    cellClassName: 'min-w-48',
-    placeholder: <Skeleton className="h-4 w-full" />,
+    // 表头不设宽度；单元格下限 min-w-48（192px），含站点图标与名称、地址两行。
+    cellClassName: 'min-w-48 whitespace-normal',
+    placeholder: (
+      <div className="flex items-center gap-2.5">
+        <Skeleton className="size-8 shrink-0 rounded-md" />
+        <Skeleton className="h-4 w-24" />
+      </div>
+    ),
   },
   {
     key: 'category',
     label: '分类',
-    headClassName: 'w-36',
-    cellClassName: 'w-36',
-    placeholder: <Skeleton className="h-4 w-full" />,
+    headClassName: 'min-w-36',
+    cellClassName: 'max-w-64 whitespace-normal',
+    placeholder: <Skeleton className="h-5 w-16 rounded" />,
   },
   {
     key: 'accounts',
     label: '账号',
-    headClassName: 'w-20',
-    cellClassName: 'w-20',
-    placeholder: <Skeleton className="h-4 w-full" />,
+    headClassName: 'whitespace-nowrap',
+    cellClassName: 'whitespace-nowrap',
+    placeholder: <Skeleton className="h-4 w-14" />,
   },
   {
     key: 'notes',
     label: '备注',
     headClassName: 'w-[30%]',
-    cellClassName: 'w-[30%]',
+    cellClassName: 'w-[30%] max-w-64 whitespace-normal',
     placeholder: <Skeleton className="h-4 w-full" />,
   },
   {
     key: 'status',
     label: '状态',
-    headClassName: 'w-16',
-    cellClassName: 'w-16',
-    placeholder: <Skeleton className="h-4 w-full" />,
+    headClassName: 'whitespace-nowrap',
+    cellClassName: 'whitespace-nowrap',
+    placeholder: <Skeleton className="h-[18.4px] w-[32px] rounded-full" />,
   },
   {
     key: 'actions',
     label: '操作',
-    headClassName: 'w-24',
-    cellClassName: 'w-24',
-    placeholder: <Skeleton className="h-4 w-full" />,
+    headClassName: `${tableStickyActionsHeadClass('threeActions')} text-right whitespace-nowrap`,
+    cellClassName: tableStickyActionsCellClass('threeActions'),
+    placeholder: (
+      <div className="flex justify-end gap-1">
+        <Skeleton className="size-7" />
+        <Skeleton className="size-7" />
+        <Skeleton className="size-7" />
+      </div>
+    ),
   },
 ]
+
+// 真实表格按列取宽度类；表头宽度类来自同一份列定义。
+const [
+  selectColumn,
+  nameColumn,
+  categoryColumn,
+  accountsColumn,
+  notesColumn,
+  statusColumn,
+  actionsColumn,
+] = SITE_TABLE_COLUMNS
 
 /** 账号数文字按钮：与备注预览按钮同一套行内可点样式，数字用表格数字对齐。 */
 const ACCOUNT_COUNT_BUTTON_CLASS =
@@ -153,39 +178,29 @@ export function SiteTable({
         <Table>
           <TableHeader className="[&_tr]:border-b-0">
             <TableRow>
-              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'w-10')}>
-                {sites.length > 0 && (
-                  <Checkbox
-                    ref={headerCheckboxRef}
-                    aria-label="全选本页"
-                    checked={
-                      selectionState === 'none'
-                        ? false
-                        : selectionState === 'all'
-                          ? true
-                          : 'indeterminate'
-                    }
-                    onCheckedChange={(checked) => onTogglePage(checked === true)}
-                  />
-                )}
-              </TableHead>
-              <TableHead className={TABLE_STICKY_HEAD_CLASS}>站点</TableHead>
-              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-36')}>分类</TableHead>
-              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
-                账号
-              </TableHead>
-              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'w-[30%]')}>备注</TableHead>
-              <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
-                状态
-              </TableHead>
-              <TableHead
-                className={cn(
-                  tableStickyActionsHeadClass('threeActions'),
-                  'text-right whitespace-nowrap',
-                )}
-              >
-                操作
-              </TableHead>
+              {SITE_TABLE_COLUMNS.map((column) => (
+                <TableHead
+                  key={column.key}
+                  className={cn(TABLE_STICKY_HEAD_CLASS, column.headClassName)}
+                >
+                  {column.key === 'select'
+                    ? sites.length > 0 && (
+                        <Checkbox
+                          ref={headerCheckboxRef}
+                          aria-label="全选本页"
+                          checked={
+                            selectionState === 'none'
+                              ? false
+                              : selectionState === 'all'
+                                ? true
+                                : 'indeterminate'
+                          }
+                          onCheckedChange={(checked) => onTogglePage(checked === true)}
+                        />
+                      )
+                    : column.label}
+                </TableHead>
+              ))}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -210,14 +225,14 @@ export function SiteTable({
                     data-state={selected ? 'selected' : undefined}
                     aria-selected={selected}
                   >
-                    <TableCell className="w-10">
+                    <TableCell className={selectColumn.cellClassName}>
                       <Checkbox
                         aria-label={`选择 ${site.name}`}
                         checked={selected}
                         onCheckedChange={() => onToggleSite(site)}
                       />
                     </TableCell>
-                    <TableCell className="min-w-48 whitespace-normal">
+                    <TableCell className={nameColumn.cellClassName}>
                       <div className="flex items-center gap-2.5">
                         <SiteIcon site={site} />
                         <div className="flex min-w-0 flex-col">
@@ -238,7 +253,7 @@ export function SiteTable({
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell className="max-w-64 whitespace-normal">
+                    <TableCell className={categoryColumn.cellClassName}>
                       {site.category ? (
                         <span className="inline-block max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground">
                           {site.category}
@@ -247,7 +262,7 @@ export function SiteTable({
                         <span className="text-muted-foreground">—</span>
                       )}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">
+                    <TableCell className={accountsColumn.cellClassName}>
                       {site.account_count > 0 ? (
                         <button
                           type="button"
@@ -261,7 +276,7 @@ export function SiteTable({
                         <span className="text-muted-foreground">—</span>
                       )}
                     </TableCell>
-                    <TableCell className="w-[30%] max-w-64 whitespace-normal">
+                    <TableCell className={notesColumn.cellClassName}>
                       {site.notes ? (
                         <NotesPreviewButton
                           label={site.name}
@@ -273,14 +288,14 @@ export function SiteTable({
                         <span className="text-muted-foreground">—</span>
                       )}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">
+                    <TableCell className={statusColumn.cellClassName}>
                       <SiteActiveSwitch
                         site={site}
                         toggling={togglingIds.has(site.id)}
                         onToggle={onToggleActive}
                       />
                     </TableCell>
-                    <TableCell className={tableStickyActionsCellClass('threeActions')}>
+                    <TableCell className={actionsColumn.cellClassName}>
                       <div className="flex justify-end gap-1">
                         <Tooltip>
                           <TooltipTrigger asChild>

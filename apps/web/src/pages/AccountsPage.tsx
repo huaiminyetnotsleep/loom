@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import type { AccountRow } from '@/api'
 import { AccountCardList } from '@/components/accounts/AccountCardList'
-import { AccountTable, ACCOUNT_TABLE_SKELETON_COLUMNS } from '@/components/accounts/AccountTable'
+import { AccountTable, ACCOUNT_TABLE_COLUMNS } from '@/components/accounts/AccountTable'
 import { AccountToolbar } from '@/components/accounts/AccountToolbar'
 import { AccountDeleteDialog } from '@/components/accounts/AccountDeleteDialog'
 import { AccountFormDialog } from '@/components/accounts/AccountFormDialog'
@@ -225,7 +225,7 @@ export default function AccountsPage() {
       ) : null}
       {listFailed ? null : loading ? (
         // 列表加载骨架屏：镜像真实内容的结构（窄屏卡片、桌面表格、分页各就各位）。
-        <ListFillSkeleton columns={ACCOUNT_TABLE_SKELETON_COLUMNS} cardList />
+        <ListFillSkeleton columns={ACCOUNT_TABLE_COLUMNS} cardList />
       ) : (
         <div className={cn('animate-in fade-in-0 duration-200', fill && TABLE_FILL_BODY_CLASS)}>
           {/* 窄于 lg（64rem）用卡片列表，lg 及以上用表格；两套视图共用同一组筛选、分页与操作回调。 */}
