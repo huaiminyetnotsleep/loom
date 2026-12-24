@@ -4,6 +4,7 @@ import type { DomainRow } from '@/api'
 import { DomainBatchBar } from '@/components/domains/DomainBatchBar'
 import { DomainBatchDeleteDialog } from '@/components/domains/DomainBatchDeleteDialog'
 import { DomainCardList } from '@/components/domains/DomainCardList'
+import { DomainCardListSkeleton } from '@/components/domains/DomainCardListSkeleton'
 import { DomainDeleteDialog } from '@/components/domains/DomainDeleteDialog'
 import { DomainFormDialog } from '@/components/domains/DomainFormDialog'
 import { DomainTable, DOMAIN_TABLE_COLUMNS } from '@/components/domains/DomainTable'
@@ -257,7 +258,10 @@ export default function DomainsPage() {
       ) : null}
       {listFailed ? null : loading ? (
         // 列表加载骨架屏：镜像真实内容的结构（窄屏卡片、桌面表格、分页各就各位）。
-        <ListFillSkeleton columns={DOMAIN_TABLE_COLUMNS} cardList />
+        <ListFillSkeleton
+          columns={DOMAIN_TABLE_COLUMNS}
+          cardSkeleton={<DomainCardListSkeleton />}
+        />
       ) : (
         <div className={cn('animate-in fade-in-0 duration-200', fill && TABLE_FILL_BODY_CLASS)}>
           <div className="lg:hidden">

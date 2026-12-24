@@ -331,7 +331,8 @@ describe('DomainsPage fill layout', () => {
     // 结构与真实内容对应：填满槽位里是表格骨架框架，其后是分页占位。
     const slotAt = markup.indexOf(TABLE_FILL_SLOT_CLASS)
     const frameAt = markup.indexOf('lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-hidden')
-    const pagerAt = markup.indexOf('aria-hidden="true"')
+    // 卡片骨架在前且自带 aria-hidden，按分页骨架自身的根类名定位。
+    const pagerAt = markup.indexOf('mt-4 flex h-9 shrink-0')
     expect(slotAt).toBeGreaterThan(-1)
     expect(frameAt).toBeGreaterThan(slotAt)
     expect(pagerAt).toBeGreaterThan(frameAt)

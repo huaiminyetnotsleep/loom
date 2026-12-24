@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import type { DomainAccountRef, DomainSiteRef } from '@loom/contracts/domains'
 import type { DomainRow } from '@/api'
+import { CARD_LIST_GRID_CLASS } from '@/components/shared/card-list-grid'
 import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
 import { cn } from '@/lib/utils'
 import { copyText } from '@/lib/clipboard'
@@ -452,7 +453,7 @@ export function DomainCardList({
   }
 
   return (
-    <ul className="grid min-w-0 items-start gap-3 md:grid-cols-2">
+    <ul className={CARD_LIST_GRID_CLASS}>
       {domains.map((domain) => (
         <li key={domain.id} className="min-w-0">
           <DomainCard

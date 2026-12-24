@@ -11,7 +11,7 @@ export function SiteGroupsSkeleton() {
     <div role="status" aria-busy="true" className="min-w-0 space-y-8">
       <p className="sr-only">加载中…</p>
       {Array.from({ length: 2 }, (_, group) => (
-        <section key={group} data-slot="site-group-skeleton">
+        <section key={group} data-slot="site-group-skeleton" aria-hidden="true">
           {/* 分组标题占位：分隔线紧贴标题，与真实分组标题排布一致。 */}
           <div className="mb-4 flex items-baseline gap-2 border-b border-border/60 pb-1.5">
             <Skeleton className="h-4 w-28" />
@@ -22,12 +22,12 @@ export function SiteGroupsSkeleton() {
               <li key={index} className="min-w-0">
                 <div
                   data-slot="site-card-skeleton"
-                  className="flex min-w-0 items-center gap-3.5 rounded-xl border bg-card px-4 py-4"
+                  className="flex min-w-0 items-center gap-3.5 overflow-hidden rounded-xl bg-card px-4 py-4 shadow-xs ring-1 ring-border/60"
                 >
                   <Skeleton className="size-10 shrink-0 rounded-xl" />
-                  <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5">
-                    <Skeleton className="h-4 w-1/3" />
-                    <Skeleton className="h-3 w-1/2" />
+                  <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+                    <Skeleton className="h-5 w-1/3" />
+                    <Skeleton className="h-4 w-1/2" />
                   </div>
                 </div>
               </li>

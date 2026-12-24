@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { CARD_LIST_GRID_CLASS } from '@/components/shared/card-list-grid'
 import { NotesDialog } from '@/components/shared/NotesDialog'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
 import { useNotesDialog } from '@/components/shared/use-notes-dialog'
@@ -248,7 +249,7 @@ export function AccountCardList({
   return (
     <>
       <TooltipProvider delayDuration={150}>
-        <ul className="grid min-w-0 items-start gap-3 md:grid-cols-2">
+        <ul className={CARD_LIST_GRID_CLASS}>
           {accounts.map((account) => (
             <li key={account.id} className="min-w-0">
               <AccountCard

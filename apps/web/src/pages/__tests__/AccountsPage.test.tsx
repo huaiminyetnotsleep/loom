@@ -317,7 +317,8 @@ describe('AccountsPage fill layout', () => {
     // 结构与真实内容对应：填满槽位里是表格骨架框架，其后是分页占位；不再是空白占位块。
     const slotAt = loading.indexOf(TABLE_FILL_SLOT_CLASS)
     const frameAt = loading.indexOf('lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-hidden')
-    const pagerAt = loading.indexOf('aria-hidden="true"')
+    // 卡片骨架在前且自带 aria-hidden，按分页骨架自身的根类名定位。
+    const pagerAt = loading.indexOf('mt-4 flex h-9 shrink-0')
     expect(slotAt).toBeGreaterThan(-1)
     expect(frameAt).toBeGreaterThan(slotAt)
     expect(pagerAt).toBeGreaterThan(frameAt)
