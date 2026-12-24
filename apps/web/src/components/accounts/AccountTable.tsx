@@ -3,6 +3,7 @@ import { Pencil } from 'lucide-react'
 import type { AccountRow } from '@/api'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -14,6 +15,7 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { NotesDialog } from '@/components/shared/NotesDialog'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
+import type { TableColumnDef } from '@/components/shared/TableSkeleton'
 import {
   TABLE_STICKY_HEAD_CLASS,
   tableStickyActionsCellClass,
@@ -28,17 +30,65 @@ import { AccountEmailFilterButton } from './AccountEmailFilterButton'
 import { AccountRowMenu } from './AccountRowMenu'
 import { accountDisplayLabel, accountRowLabel } from './account-label'
 
-/** 表格骨架屏的列占位宽度，与真实表格的列一一对应（顺序与宽度大致相当）。 */
-export const ACCOUNT_TABLE_SKELETON_COLUMNS = [
-  'w-44', // 账号
-  'w-36', // 绑定邮箱
-  'w-24', // 站点
-  'w-24', // 标签
-  'w-24', // 密码库位置
-  'w-[30%]', // 备注
-  'w-16', // 状态
-  'w-20', // 操作
-] as const
+/** 表格骨架屏的列定义：本任务先沿用原占位宽度，与真实列宽对齐留待后续任务。 */
+export const ACCOUNT_TABLE_SKELETON_COLUMNS: readonly TableColumnDef[] = [
+  {
+    key: 'identifier',
+    label: '账号',
+    headClassName: 'w-44',
+    cellClassName: 'w-44',
+    placeholder: <Skeleton className="h-4 w-full" />,
+  },
+  {
+    key: 'email',
+    label: '绑定邮箱',
+    headClassName: 'w-36',
+    cellClassName: 'w-36',
+    placeholder: <Skeleton className="h-4 w-full" />,
+  },
+  {
+    key: 'sites',
+    label: '站点',
+    headClassName: 'w-24',
+    cellClassName: 'w-24',
+    placeholder: <Skeleton className="h-4 w-full" />,
+  },
+  {
+    key: 'tags',
+    label: '标签',
+    headClassName: 'w-24',
+    cellClassName: 'w-24',
+    placeholder: <Skeleton className="h-4 w-full" />,
+  },
+  {
+    key: 'passwordLocation',
+    label: '密码库位置',
+    headClassName: 'w-24',
+    cellClassName: 'w-24',
+    placeholder: <Skeleton className="h-4 w-full" />,
+  },
+  {
+    key: 'notes',
+    label: '备注',
+    headClassName: 'w-[30%]',
+    cellClassName: 'w-[30%]',
+    placeholder: <Skeleton className="h-4 w-full" />,
+  },
+  {
+    key: 'status',
+    label: '状态',
+    headClassName: 'w-16',
+    cellClassName: 'w-16',
+    placeholder: <Skeleton className="h-4 w-full" />,
+  },
+  {
+    key: 'actions',
+    label: '操作',
+    headClassName: 'w-20',
+    cellClassName: 'w-20',
+    placeholder: <Skeleton className="h-4 w-full" />,
+  },
+]
 
 export interface AccountTableProps {
   accounts: AccountRow[]

@@ -7,6 +7,7 @@ import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -30,6 +31,7 @@ import {
   tableStickyActionsScrollPaddingClass,
 } from '@/components/shared/list-layout'
 import { useNotesDialog } from '@/components/shared/use-notes-dialog'
+import type { TableColumnDef } from '@/components/shared/TableSkeleton'
 
 const COUNTDOWN_DOT_STYLE: Record<DomainRow['status'], string> = {
   expired: 'bg-red-400',
@@ -119,19 +121,124 @@ function DomainLinkCell({
   )
 }
 
-/** 表格骨架屏的列占位宽度，与真实表格的列一一对应（顺序与宽度大致相当）。 */
-export const DOMAIN_TABLE_SKELETON_COLUMNS = [
-  'w-8', // 勾选
-  'flex-1', // 域名
-  'w-20', // 状态
-  'w-44', // 注册日期 - 到期日期
-  'w-30', // 费用（对应真实列 min-w-30）
-  'w-28', // 注册商
-  'w-28', // DNS
-  'w-19', // 标签（对应真实列 min-w-19）
-  'w-[30%] min-w-40', // 备注
-  'w-24', // 操作
-] as const
+/** 域名表格的列定义：真实表头、表体单元格和加载骨架共用这一份列顺序与宽度类。 */
+export const DOMAIN_TABLE_COLUMNS: readonly TableColumnDef[] = [
+  {
+    key: 'select',
+    label: '',
+    // 勾选列：真实表头/单元格的复选框会触发基础类的 pr-0 收窄；骨架没有复选框，
+    // 显式写同款宽度与 pr-0，并用方块占位模拟复选框。
+    headClassName: 'w-10 pr-0',
+    cellClassName: 'w-10 pr-0',
+    placeholder: <Skeleton className="size-4" />,
+  },
+  {
+    key: 'name',
+    label: '域名',
+    // 表头不设宽度；单元格上限 max-w-56（224px，含内边距），内层文字单行截断。
+    // 短域名按内容取宽，长域名封顶在 224px，靠省略号消化超出部分。
+    cellClassName: 'max-w-56',
+    placeholder: <Skeleton className="h-4 w-48" />,
+  },
+  {
+    key: 'status',
+    label: '状态',
+    headClassName: 'whitespace-nowrap',
+    cellClassName: 'whitespace-nowrap',
+    placeholder: <Skeleton className="h-5 w-14 rounded-4xl" />,
+  },
+  {
+    key: 'dates',
+    label: '注册日期 - 到期日期',
+    headClassName: 'whitespace-nowrap',
+    placeholder: (
+      <div className="flex items-center gap-1.5">
+        <Skeleton className="h-4 w-20" />
+        <Skeleton className="h-4 w-20" />
+      </div>
+    ),
+  },
+  {
+    key: 'fee',
+    label: '费用',
+    // min-w-30（120px）只是下限；常见金额（“购买 $10.44”“续费 ¥78.00”
+    // “JP¥1,500”）靠不折行自然撑到略宽于下限，更长的金额继续由内容撑宽。
+    headClassName: 'min-w-30 whitespace-nowrap',
+    cellClassName: 'min-w-30 whitespace-nowrap py-1.5',
+    placeholder: (
+      <div className="flex flex-col gap-0.5">
+        <Skeleton className="h-3.5 w-20" />
+        <Skeleton className="h-3.5 w-16" />
+      </div>
+    ),
+  },
+  {
+    key: 'registrar',
+    label: '注册商',
+    headClassName: 'whitespace-nowrap',
+    cellClassName: 'max-w-32 whitespace-nowrap py-1.5',
+    placeholder: (
+      <div className="flex flex-col gap-1">
+        <Skeleton className="h-3.5 w-24" />
+        <Skeleton className="h-3 w-20" />
+      </div>
+    ),
+  },
+  {
+    key: 'dns',
+    label: 'DNS',
+    headClassName: 'whitespace-nowrap',
+    cellClassName: 'max-w-32 whitespace-nowrap py-1.5',
+    placeholder: (
+      <div className="flex flex-col gap-1">
+        <Skeleton className="h-3.5 w-24" />
+        <Skeleton className="h-3 w-20" />
+      </div>
+    ),
+  },
+  {
+    key: 'tags',
+    label: '标签',
+    headClassName: 'min-w-19',
+    cellClassName: 'min-w-19 max-w-64 whitespace-normal',
+    placeholder: <Skeleton className="h-5 w-16" />,
+  },
+  {
+    key: 'notes',
+    label: '备注',
+    // 备注列保留至少 160px 可读宽度，放不下时整表横向滚动而不是挤压备注。
+    headClassName: 'w-[30%] min-w-40',
+    cellClassName: 'w-[30%] min-w-40 max-w-64 whitespace-normal',
+    placeholder: <Skeleton className="h-4 w-full" />,
+  },
+  {
+    key: 'actions',
+    label: '操作',
+    headClassName: `${tableStickyActionsHeadClass('threeActions')} text-right whitespace-nowrap`,
+    cellClassName: tableStickyActionsCellClass('threeActions'),
+    placeholder: (
+      <div className="flex justify-end gap-1">
+        <Skeleton className="size-7" />
+        <Skeleton className="size-7" />
+        <Skeleton className="size-7" />
+      </div>
+    ),
+  },
+]
+
+// 真实表格按列取宽度类；日期单元格本身没有宽度类，不需要引用。
+const [
+  selectColumn,
+  nameColumn,
+  statusColumn,
+  ,
+  feeColumn,
+  registrarColumn,
+  dnsColumn,
+  tagsColumn,
+  notesColumn,
+  actionsColumn,
+] = DOMAIN_TABLE_COLUMNS
 
 export interface DomainTableProps {
   domains: DomainRow[]
@@ -192,53 +299,29 @@ export function DomainTable({
           <Table>
             <TableHeader className="[&_tr]:border-b-0">
               <TableRow>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'w-10')}>
-                  {domains.length > 0 && (
-                    <Checkbox
-                      ref={headerCheckboxRef}
-                      aria-label="全选本页"
-                      checked={
-                        selectionState === 'none'
-                          ? false
-                          : selectionState === 'all'
-                            ? true
-                            : 'indeterminate'
-                      }
-                      onCheckedChange={(checked) => onTogglePage(checked === true)}
-                    />
-                  )}
-                </TableHead>
-                <TableHead className={TABLE_STICKY_HEAD_CLASS}>域名</TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
-                  状态
-                </TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
-                  注册日期 - 到期日期
-                </TableHead>
-                {/* min-w-30（120px）只是下限；常见金额（“购买 $10.44”“续费 ¥78.00”
-                    “JP¥1,500”）靠不折行自然撑到略宽于下限，更长的金额继续由内容撑宽。 */}
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-30 whitespace-nowrap')}>
-                  费用
-                </TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
-                  注册商
-                </TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'whitespace-nowrap')}>
-                  DNS
-                </TableHead>
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'min-w-19')}>标签</TableHead>
-                {/* 备注列保留至少 160px 可读宽度，放不下时整表横向滚动而不是挤压备注。 */}
-                <TableHead className={cn(TABLE_STICKY_HEAD_CLASS, 'w-[30%] min-w-40')}>
-                  备注
-                </TableHead>
-                <TableHead
-                  className={cn(
-                    tableStickyActionsHeadClass('threeActions'),
-                    'text-right whitespace-nowrap',
-                  )}
-                >
-                  操作
-                </TableHead>
+                {DOMAIN_TABLE_COLUMNS.map((column) => (
+                  <TableHead
+                    key={column.key}
+                    className={cn(TABLE_STICKY_HEAD_CLASS, column.headClassName)}
+                  >
+                    {column.key === 'select'
+                      ? domains.length > 0 && (
+                          <Checkbox
+                            ref={headerCheckboxRef}
+                            aria-label="全选本页"
+                            checked={
+                              selectionState === 'none'
+                                ? false
+                                : selectionState === 'all'
+                                  ? true
+                                  : 'indeterminate'
+                            }
+                            onCheckedChange={(checked) => onTogglePage(checked === true)}
+                          />
+                        )
+                      : column.label}
+                  </TableHead>
+                ))}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -262,19 +345,17 @@ export function DomainTable({
                       data-state={selected ? 'selected' : undefined}
                       aria-selected={selected}
                     >
-                      <TableCell className="w-10">
+                      <TableCell className={selectColumn.cellClassName}>
                         <Checkbox
                           aria-label={`选择 ${domain.name}`}
                           checked={selected}
                           onCheckedChange={() => onToggleDomain(domain)}
                         />
                       </TableCell>
-                      {/* max-w-56 是这一列的上限（224px，含内边距）；内层文字块单行截断。
-                          短域名按内容取宽，长域名封顶在 224px，靠省略号消化超出部分。 */}
-                      <TableCell className="max-w-56">
+                      <TableCell className={nameColumn.cellClassName}>
                         <DomainNameCell name={domain.name} />
                       </TableCell>
-                      <TableCell className="whitespace-nowrap">
+                      <TableCell className={statusColumn.cellClassName}>
                         <StatusBadge status={domain.status} />
                       </TableCell>
                       <TableCell>
@@ -317,19 +398,19 @@ export function DomainTable({
                           </TooltipContent>
                         </Tooltip>
                       </TableCell>
-                      <TableCell className="min-w-30 whitespace-nowrap py-1.5">
+                      <TableCell className={feeColumn.cellClassName}>
                         <DomainFeeCell domain={domain} />
                       </TableCell>
-                      <TableCell className="max-w-32 whitespace-nowrap py-1.5">
+                      <TableCell className={registrarColumn.cellClassName}>
                         <DomainLinkCell
                           site={domain.registrar_site}
                           account={domain.registrar_account}
                         />
                       </TableCell>
-                      <TableCell className="max-w-32 whitespace-nowrap py-1.5">
+                      <TableCell className={dnsColumn.cellClassName}>
                         <DomainLinkCell site={domain.dns_site} account={domain.dns_account} />
                       </TableCell>
-                      <TableCell className="min-w-19 max-w-64 whitespace-normal">
+                      <TableCell className={tagsColumn.cellClassName}>
                         {domain.tags.length > 0 ? (
                           <div
                             className="flex min-w-0 flex-wrap gap-1"
@@ -348,7 +429,7 @@ export function DomainTable({
                           <span className="text-muted-foreground">—</span>
                         )}
                       </TableCell>
-                      <TableCell className="w-[30%] min-w-40 max-w-64 whitespace-normal">
+                      <TableCell className={notesColumn.cellClassName}>
                         {domain.notes ? (
                           <NotesPreviewButton
                             label={domain.name}
@@ -360,7 +441,7 @@ export function DomainTable({
                           <span className="text-muted-foreground">—</span>
                         )}
                       </TableCell>
-                      <TableCell className={tableStickyActionsCellClass('threeActions')}>
+                      <TableCell className={actionsColumn.cellClassName}>
                         <div className="flex justify-end gap-1">
                           <Tooltip>
                             <TooltipTrigger asChild>

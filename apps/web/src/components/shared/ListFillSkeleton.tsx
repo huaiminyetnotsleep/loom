@@ -2,11 +2,11 @@ import { cn } from '@/lib/utils'
 import { TABLE_FILL_BODY_CLASS, TABLE_FILL_SLOT_CLASS } from './list-layout'
 import { CardListSkeleton } from './CardListSkeleton'
 import { PaginationSkeleton } from './PaginationSkeleton'
-import { TableSkeleton } from './TableSkeleton'
+import { TableSkeleton, type TableColumnDef } from './TableSkeleton'
 
 export interface ListFillSkeletonProps {
-  /** 表格骨架的列占位宽度，由各表格组件导出。 */
-  columns: readonly string[]
+  /** 表格骨架的列定义，由各表格组件导出。 */
+  columns: readonly TableColumnDef[]
   /** 窄屏（lg 以下）也挂卡片视图的页面置真：骨架里带上窄屏卡片占位。 */
   cardList?: boolean
 }

@@ -3,6 +3,7 @@ import { Pencil, Trash2 } from 'lucide-react'
 import type { SiteListRow, SiteRow } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -14,6 +15,7 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
+import type { TableColumnDef } from '@/components/shared/TableSkeleton'
 import {
   TABLE_STICKY_HEAD_CLASS,
   tableStickyActionsCellClass,
@@ -27,16 +29,57 @@ import { SiteEmptyState } from './SiteEmptyState'
 import { SiteFavoriteStar } from './SiteFavoriteStar'
 import { SiteIcon } from './SiteIcon'
 
-/** 表格骨架屏的列占位宽度，与真实表格的列一一对应（顺序与宽度大致相当）。 */
-export const SITE_TABLE_SKELETON_COLUMNS = [
-  'w-10', // 勾选
-  'flex-1', // 站点
-  'w-36', // 分类
-  'w-20', // 账号
-  'w-[30%]', // 备注
-  'w-16', // 状态
-  'w-24', // 操作
-] as const
+/** 表格骨架屏的列定义：本任务先沿用原占位宽度，与真实列宽对齐留待后续任务。 */
+export const SITE_TABLE_SKELETON_COLUMNS: readonly TableColumnDef[] = [
+  {
+    key: 'select',
+    label: '',
+    headClassName: 'w-10 pr-0',
+    cellClassName: 'w-10 pr-0',
+    placeholder: <Skeleton className="size-4" />,
+  },
+  {
+    key: 'name',
+    label: '站点',
+    cellClassName: 'min-w-48',
+    placeholder: <Skeleton className="h-4 w-full" />,
+  },
+  {
+    key: 'category',
+    label: '分类',
+    headClassName: 'w-36',
+    cellClassName: 'w-36',
+    placeholder: <Skeleton className="h-4 w-full" />,
+  },
+  {
+    key: 'accounts',
+    label: '账号',
+    headClassName: 'w-20',
+    cellClassName: 'w-20',
+    placeholder: <Skeleton className="h-4 w-full" />,
+  },
+  {
+    key: 'notes',
+    label: '备注',
+    headClassName: 'w-[30%]',
+    cellClassName: 'w-[30%]',
+    placeholder: <Skeleton className="h-4 w-full" />,
+  },
+  {
+    key: 'status',
+    label: '状态',
+    headClassName: 'w-16',
+    cellClassName: 'w-16',
+    placeholder: <Skeleton className="h-4 w-full" />,
+  },
+  {
+    key: 'actions',
+    label: '操作',
+    headClassName: 'w-24',
+    cellClassName: 'w-24',
+    placeholder: <Skeleton className="h-4 w-full" />,
+  },
+]
 
 /** 账号数文字按钮：与备注预览按钮同一套行内可点样式，数字用表格数字对齐。 */
 const ACCOUNT_COUNT_BUTTON_CLASS =

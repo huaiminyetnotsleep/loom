@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { DomainRow } from '@/api'
 import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
-import { DOMAIN_TABLE_SKELETON_COLUMNS, DomainTable, isTextTruncated } from '../DomainTable'
+import { DOMAIN_TABLE_COLUMNS, DomainTable, isTextTruncated } from '../DomainTable'
 
 const domain: DomainRow = {
   id: 1,
@@ -502,13 +502,66 @@ describe('DomainTable', () => {
     expect(tagged).toContain('break-all')
   })
 
-  it('keeps the skeleton column placeholders aligned with the ten table columns', () => {
-    expect(DOMAIN_TABLE_SKELETON_COLUMNS).toHaveLength(10)
-    // 费用列在日期列之后、注册商列之前，占位宽度与真实列的最小宽度一致。
-    expect(DOMAIN_TABLE_SKELETON_COLUMNS[4]).toBe('w-30')
-    // 标签列与备注列的占位宽度同步真实列的最小宽度。
-    expect(DOMAIN_TABLE_SKELETON_COLUMNS[7]).toBe('w-19')
-    expect(DOMAIN_TABLE_SKELETON_COLUMNS[8]).toBe('w-[30%] min-w-40')
+  it('drives the real header and cell classes from the ten-column definition in order', () => {
+    const markup = renderToStaticMarkup(
+      <DomainTable
+        domains={[domain]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+    // 静态标记转义了属性里的引号和 &amp;，解码后与列定义的类名逐字比较。
+    const decoded = markup.replaceAll('&#x27;', "'").replaceAll('&amp;', '&')
+    const heads = decoded.match(/<th[\s>][^>]*>/g) ?? []
+    const body = decoded.slice(decoded.indexOf('<tbody'))
+    const cells = body.match(/<td[\s>][^>]*>/g) ?? []
+
+    expect(DOMAIN_TABLE_COLUMNS).toHaveLength(10)
+    expect(DOMAIN_TABLE_COLUMNS.map((column) => column.key)).toEqual([
+      'select',
+      'name',
+      'status',
+      'dates',
+      'fee',
+      'registrar',
+      'dns',
+      'tags',
+      'notes',
+      'actions',
+    ])
+    expect(DOMAIN_TABLE_COLUMNS.map((column) => column.label)).toEqual([
+      '',
+      '域名',
+      '状态',
+      '注册日期 - 到期日期',
+      '费用',
+      '注册商',
+      'DNS',
+      '标签',
+      '备注',
+      '操作',
+    ])
+    expect(heads).toHaveLength(DOMAIN_TABLE_COLUMNS.length)
+    expect(cells).toHaveLength(DOMAIN_TABLE_COLUMNS.length)
+    // 表头与第一行单元格的宽度类逐列来自同一份列定义。
+    DOMAIN_TABLE_COLUMNS.forEach((column, index) => {
+      if (column.headClassName) {
+        expect(heads[index]).toContain(column.headClassName)
+      }
+      if (column.cellClassName) {
+        expect(cells[index]).toContain(column.cellClassName)
+      }
+    })
+    // 操作列的表头和单元格带固定列类名与同一宽度。
+    expect(heads[9]).toContain('lg:right-0')
+    expect(heads[9]).toContain('lg:w-[108px]')
+    expect(cells[9]).toContain('lg:sticky')
+    expect(cells[9]).toContain('lg:right-0')
+    expect(cells[9]).toContain('lg:w-[108px]')
   })
 
   it('protects the notes column width with a minimum width and narrower fee and tags columns', () => {
