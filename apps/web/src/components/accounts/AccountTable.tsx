@@ -15,7 +15,7 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { NotesDialog } from '@/components/shared/NotesDialog'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
-import type { TableColumnDef } from '@/components/shared/TableSkeleton'
+import { SkeletonText, type TableColumnDef } from '@/components/shared/TableSkeleton'
 import {
   TABLE_STICKY_HEAD_CLASS,
   tableStickyActionsCellClass,
@@ -30,20 +30,40 @@ import { AccountEmailFilterButton } from './AccountEmailFilterButton'
 import { AccountRowMenu } from './AccountRowMenu'
 import { accountDisplayLabel, accountRowLabel } from './account-label'
 
-/** 账号表格的列定义：真实表头、表体单元格和加载骨架共用这一份列顺序与宽度类。 */
+/**
+ * 账号表格的列定义：真实表头、表体单元格和加载骨架共用这一份列顺序与宽度类。
+ * 各 placeholder 里的文字是不可见的典型内容，只用来撑出列宽和行高；修改时保持典型长度。
+ */
 export const ACCOUNT_TABLE_COLUMNS: readonly TableColumnDef[] = [
   {
     key: 'identifier',
     label: '账号',
     cellClassName: 'min-w-44 whitespace-normal',
-    placeholder: <Skeleton className="h-4 w-32" />,
+    placeholder: (
+      <div className="flex min-w-0 flex-col">
+        <SkeletonText className="w-fit max-w-32 truncate font-medium">用户-账号</SkeletonText>
+        <div className="flex items-center gap-0.5">
+          <Skeleton className="size-6 shrink-0" />
+          <SkeletonText className="min-w-0 w-fit max-w-32 truncate font-mono text-xs text-muted-foreground">
+            user-account
+          </SkeletonText>
+        </div>
+      </div>
+    ),
   },
   {
     key: 'email',
     label: '绑定邮箱',
     headClassName: 'min-w-32',
     cellClassName: 'min-w-32 max-w-56 whitespace-normal',
-    placeholder: <Skeleton className="h-4 w-36" />,
+    placeholder: (
+      <div className="flex items-center gap-0.5">
+        <span className="-mx-1 inline-flex max-w-32 items-center justify-start gap-0 rounded-lg border border-transparent px-1 py-0.5 font-mono text-sm font-normal">
+          <SkeletonText className="min-w-0 truncate">user@example.com</SkeletonText>
+        </span>
+        <Skeleton className="size-6 shrink-0" />
+      </div>
+    ),
   },
   {
     key: 'sites',
@@ -51,9 +71,19 @@ export const ACCOUNT_TABLE_COLUMNS: readonly TableColumnDef[] = [
     headClassName: 'min-w-24',
     cellClassName: 'min-w-24 max-w-56 whitespace-normal',
     placeholder: (
-      <div className="flex gap-1">
-        <Skeleton className="h-5 w-12 rounded" />
-        <Skeleton className="h-5 w-10 rounded" />
+      <div className="flex min-w-0 flex-wrap gap-1">
+        <SkeletonText
+          className="max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
+          barClassName="rounded"
+        >
+          域名-注册商
+        </SkeletonText>
+        <SkeletonText
+          className="max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
+          barClassName="rounded"
+        >
+          域名-DNS
+        </SkeletonText>
       </div>
     ),
   },
@@ -63,9 +93,13 @@ export const ACCOUNT_TABLE_COLUMNS: readonly TableColumnDef[] = [
     headClassName: 'min-w-24',
     cellClassName: 'min-w-24 max-w-56 whitespace-normal',
     placeholder: (
-      <div className="flex gap-1">
-        <Skeleton className="h-5 w-12 rounded" />
-        <Skeleton className="h-5 w-10 rounded" />
+      <div className="flex min-w-0 flex-wrap gap-1">
+        <SkeletonText
+          className="max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
+          barClassName="rounded"
+        >
+          标签
+        </SkeletonText>
       </div>
     ),
   },
@@ -74,21 +108,33 @@ export const ACCOUNT_TABLE_COLUMNS: readonly TableColumnDef[] = [
     label: '密码库位置',
     headClassName: 'min-w-20',
     cellClassName: 'min-w-20 max-w-56 whitespace-normal',
-    placeholder: <Skeleton className="h-4 w-24" />,
+    placeholder: (
+      <SkeletonText className="block w-fit max-w-64 break-all text-sm">密码库位置</SkeletonText>
+    ),
   },
   {
     key: 'notes',
     label: '备注',
     headClassName: 'w-[30%]',
     cellClassName: 'w-[30%] max-w-64 whitespace-normal',
-    placeholder: <Skeleton className="h-4 w-full" />,
+    placeholder: (
+      <div className="-mx-1.5 -my-1 block w-full max-w-64 rounded-md px-1.5 py-1 text-left text-muted-foreground">
+        <SkeletonText
+          className="block w-full"
+          contentClassName="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap"
+          barClassName="top-0 translate-y-0"
+        >
+          登录用账号
+        </SkeletonText>
+      </div>
+    ),
   },
   {
     key: 'status',
     label: '状态',
     headClassName: 'whitespace-nowrap',
     cellClassName: 'whitespace-nowrap',
-    placeholder: <Skeleton className="h-[18.4px] w-[32px] rounded-full" />,
+    placeholder: <Skeleton className="h-[18.4px] w-8 shrink-0 rounded-full" />,
   },
   {
     key: 'actions',

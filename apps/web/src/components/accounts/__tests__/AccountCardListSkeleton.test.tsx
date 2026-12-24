@@ -45,6 +45,10 @@ describe('AccountCardListSkeleton', () => {
       expect(card.match(/data-slot="skeleton"/g)).toHaveLength(18)
       // 启停开关占位与真实 Switch 同宽高（18.4×32px）。
       expect(card).toContain('h-[18.4px] w-8')
+      // 标签占位按真实标签一行 20px 排，不再用 24px。
+      expect(card).toContain('h-5 w-12 rounded-full')
+      expect(card).toContain('h-5 w-16 rounded-full')
+      expect(card).not.toContain('h-6')
     }
   })
 

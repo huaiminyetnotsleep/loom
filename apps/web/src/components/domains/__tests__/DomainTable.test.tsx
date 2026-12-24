@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { DomainRow } from '@/api'
 import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
 import { tableHeadAndRowTags } from '@/components/shared/__tests__/table-markup'
+import { TableSkeleton } from '@/components/shared/TableSkeleton'
 import { DOMAIN_TABLE_COLUMNS, DomainTable, isTextTruncated } from '../DomainTable'
 
 const domain: DomainRow = {
@@ -674,6 +675,59 @@ describe('DomainTable', () => {
 
     // 外框右侧滚动留白与固定操作列等宽。
     expect(markup).toMatch(/class="[^"]*\blg:scroll-pr-\[108px\]/)
+  })
+
+  it('renders the skeleton from the same column definitions with invisible typical content', () => {
+    const markup = renderToStaticMarkup(<TableSkeleton columns={DOMAIN_TABLE_COLUMNS} rows={1} />)
+    const body = markup.slice(markup.indexOf('<tbody'))
+
+    // 表头与表体逐列沿用同一份列定义的宽度类。
+    const { heads, cells } = tableHeadAndRowTags(markup)
+    expect(heads).toHaveLength(DOMAIN_TABLE_COLUMNS.length)
+    expect(cells).toHaveLength(DOMAIN_TABLE_COLUMNS.length)
+    DOMAIN_TABLE_COLUMNS.forEach((column, index) => {
+      if (column.headClassName) {
+        expect(heads[index]).toContain(column.headClassName)
+      }
+      if (column.cellClassName) {
+        expect(cells[index]).toContain(column.cellClassName)
+      }
+    })
+
+    // 随内容变宽的列保留不可见的典型内容，由它撑出与真实单元格一致的列宽和行高。
+    for (const content of [
+      'site-main-web.example.com',
+      '正常',
+      '2025/03/12',
+      '2027/03/12',
+      '域名-注册商',
+      'home-account',
+      '域名-DNS',
+      '标签',
+    ]) {
+      expect(body).toContain(`<span class="invisible">${content}</span>`)
+    }
+    // 日期颜色分别挂在外层内容盒上，不可见文字本身仍是同一结构。
+    expect(body).toContain(
+      '<span class="relative inline-block text-muted-foreground"><span class="invisible">2025/03/12</span>',
+    )
+    expect(body).toContain(
+      '<span class="relative inline-block font-medium text-foreground"><span class="invisible">2027/03/12</span>',
+    )
+    // 费用两行各由一整行金额内容撑高。
+    expect(
+      body.match(/<span class="relative inline-block whitespace-nowrap tabular-nums">/g),
+    ).toHaveLength(2)
+    expect(body).toContain('$1,234.50')
+    expect(body).toContain('$12,345.67')
+    // 备注按两行截断的典型内容撑高。
+    expect(body).toContain(
+      '<span class="invisible line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">续费金额和到期时间，同时关联到 DNS 记录</span>',
+    )
+    // 行高由占位内容撑出，不再写死 h-11。
+    for (const row of body.match(/<tr[\s>][^>]*>/g) ?? []) {
+      expect(row).not.toContain('h-11')
+    }
   })
 })
 

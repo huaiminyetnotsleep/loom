@@ -29,23 +29,23 @@ export function DomainCardListSkeleton({ count = 6 }: DomainCardListSkeletonProp
           <Skeleton className="mt-0.5 h-5 w-14 shrink-0 rounded-full" />
         </div>
 
-        {/* 标签行（mt-2）：真实标签 11px 文字继承 20px 行高，加 py-0.5 共 24px。 */}
+        {/* 标签行（mt-2）：真实标签一行 19.7px，占位条按 20px 排。 */}
         <div data-slot="domain-card-tags" className="mt-2 flex min-w-0 flex-wrap gap-1.5">
-          <Skeleton className="h-6 w-12 rounded-full" />
-          <Skeleton className="h-6 w-16 rounded-full" />
+          <Skeleton className="h-5 w-12 rounded-full" />
+          <Skeleton className="h-5 w-16 rounded-full" />
         </div>
 
-        {/* 生命周期块（mt-3）：倒计时一行 + 注册日期/到期日期两格。 */}
+        {/* 生命周期块（mt-3）：倒计时一行 16 + 标签 15.7 + 日期 18.56，加边框与内边距共 89.27px。 */}
         <div data-slot="domain-card-lifecycle" className="mt-3 rounded-xl bg-muted/45 px-3 py-2.5">
           <Skeleton className="h-4 w-28" />
           <div className="mt-2 grid grid-cols-2 gap-3 border-t border-border/50 pt-2">
             <div className="min-w-0">
-              <Skeleton className="h-3.5 w-12" />
-              <Skeleton className="mt-1.5 h-5 w-24" />
+              <Skeleton className="h-[15.7px] w-12" />
+              <Skeleton className="mt-0.5 h-[18.56px] w-24" />
             </div>
             <div className="min-w-0">
-              <Skeleton className="h-3.5 w-12" />
-              <Skeleton className="mt-1.5 h-5 w-24" />
+              <Skeleton className="h-[15.7px] w-12" />
+              <Skeleton className="mt-0.5 h-[18.56px] w-24" />
             </div>
           </div>
         </div>
@@ -65,14 +65,13 @@ export function DomainCardListSkeleton({ count = 6 }: DomainCardListSkeletonProp
           </div>
         </div>
 
-        {/* 备注块（mt-2.5，真实卡片为带图标的两行截断）。 */}
+        {/* 备注块（mt-2.5）：按真实卡片一行的文本行高 19.5px，加边框与内边距共 37.5px。 */}
         <div
           data-slot="domain-card-notes"
           className="mt-2.5 rounded-xl border border-border/50 bg-muted/25 px-3 py-2"
         >
-          <div className="space-y-1.5">
+          <div className="flex h-[19.5px] items-center">
             <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-3/5" />
           </div>
         </div>
       </div>

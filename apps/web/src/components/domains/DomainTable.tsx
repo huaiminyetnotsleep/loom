@@ -31,7 +31,7 @@ import {
   tableStickyActionsScrollPaddingClass,
 } from '@/components/shared/list-layout'
 import { useNotesDialog } from '@/components/shared/use-notes-dialog'
-import type { TableColumnDef } from '@/components/shared/TableSkeleton'
+import { SkeletonText, type TableColumnDef } from '@/components/shared/TableSkeleton'
 
 const COUNTDOWN_DOT_STYLE: Record<DomainRow['status'], string> = {
   expired: 'bg-red-400',
@@ -121,7 +121,10 @@ function DomainLinkCell({
   )
 }
 
-/** 域名表格的列定义：真实表头、表体单元格和加载骨架共用这一份列顺序与宽度类。 */
+/**
+ * 域名表格的列定义：真实表头、表体单元格和加载骨架共用这一份列顺序与宽度类。
+ * 各 placeholder 里的文字是不可见的典型内容，只用来撑出列宽和行高；修改时保持典型长度。
+ */
 export const DOMAIN_TABLE_COLUMNS: readonly TableColumnDef[] = [
   {
     key: 'select',
@@ -138,24 +141,41 @@ export const DOMAIN_TABLE_COLUMNS: readonly TableColumnDef[] = [
     // 表头不设宽度；单元格上限 max-w-56（224px，含内边距），内层文字单行截断。
     // 短域名按内容取宽，长域名封顶在 224px，靠省略号消化超出部分。
     cellClassName: 'max-w-56',
-    placeholder: <Skeleton className="h-4 w-48" />,
+    placeholder: (
+      <div className="flex min-w-0 items-center gap-0.5">
+        <Skeleton className="size-6 shrink-0" />
+        <SkeletonText className="min-w-0 truncate font-mono">
+          site-main-web.example.com
+        </SkeletonText>
+      </div>
+    ),
   },
   {
     key: 'status',
     label: '状态',
     headClassName: 'whitespace-nowrap',
     cellClassName: 'whitespace-nowrap',
-    placeholder: <Skeleton className="h-5 w-14 rounded-4xl" />,
+    placeholder: (
+      <SkeletonText
+        className="inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-4xl border border-transparent px-2 py-0.5 text-xs font-medium whitespace-nowrap"
+        barClassName="h-5 rounded-4xl"
+      >
+        正常
+      </SkeletonText>
+    ),
   },
   {
     key: 'dates',
     label: '注册日期 - 到期日期',
     headClassName: 'whitespace-nowrap',
     placeholder: (
-      <div className="flex items-center gap-1.5">
-        <Skeleton className="h-4 w-20" />
-        <Skeleton className="h-4 w-20" />
-      </div>
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm tabular-nums">
+        <SkeletonText className="text-muted-foreground">2025/03/12</SkeletonText>
+        <span aria-hidden="true" className="invisible text-muted-foreground/50">
+          –
+        </span>
+        <SkeletonText className="font-medium text-foreground">2027/03/12</SkeletonText>
+      </span>
     ),
   },
   {
@@ -167,8 +187,14 @@ export const DOMAIN_TABLE_COLUMNS: readonly TableColumnDef[] = [
     cellClassName: 'min-w-30 whitespace-nowrap py-1.5',
     placeholder: (
       <div className="flex flex-col gap-0.5">
-        <Skeleton className="h-3.5 w-20" />
-        <Skeleton className="h-3.5 w-16" />
+        <SkeletonText className="whitespace-nowrap tabular-nums">
+          <span className="text-muted-foreground">购买</span>{' '}
+          <span className="font-medium text-blue-600 dark:text-blue-400">$1,234.50</span>
+        </SkeletonText>
+        <SkeletonText className="whitespace-nowrap tabular-nums">
+          <span className="text-muted-foreground">续费</span>{' '}
+          <span className="font-medium text-blue-600 dark:text-blue-400">$12,345.67</span>
+        </SkeletonText>
       </div>
     ),
   },
@@ -178,9 +204,11 @@ export const DOMAIN_TABLE_COLUMNS: readonly TableColumnDef[] = [
     headClassName: 'whitespace-nowrap',
     cellClassName: 'max-w-32 whitespace-nowrap py-1.5',
     placeholder: (
-      <div className="flex flex-col gap-1">
-        <Skeleton className="h-3.5 w-24" />
-        <Skeleton className="h-3 w-20" />
+      <div className="min-w-0">
+        <SkeletonText className="block w-fit max-w-32 truncate">域名-注册商</SkeletonText>
+        <SkeletonText className="block w-fit max-w-32 truncate text-xs text-muted-foreground">
+          home-account
+        </SkeletonText>
       </div>
     ),
   },
@@ -189,19 +217,23 @@ export const DOMAIN_TABLE_COLUMNS: readonly TableColumnDef[] = [
     label: 'DNS',
     headClassName: 'whitespace-nowrap',
     cellClassName: 'max-w-32 whitespace-nowrap py-1.5',
-    placeholder: (
-      <div className="flex flex-col gap-1">
-        <Skeleton className="h-3.5 w-24" />
-        <Skeleton className="h-3 w-20" />
-      </div>
-    ),
+    placeholder: <SkeletonText className="block w-fit max-w-32 truncate">域名-DNS</SkeletonText>,
   },
   {
     key: 'tags',
     label: '标签',
     headClassName: 'min-w-19',
     cellClassName: 'min-w-19 max-w-64 whitespace-normal',
-    placeholder: <Skeleton className="h-5 w-16" />,
+    placeholder: (
+      <div className="flex min-w-0 flex-wrap gap-1">
+        <SkeletonText
+          className="max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
+          barClassName="rounded"
+        >
+          标签
+        </SkeletonText>
+      </div>
+    ),
   },
   {
     key: 'notes',
@@ -209,7 +241,17 @@ export const DOMAIN_TABLE_COLUMNS: readonly TableColumnDef[] = [
     // 备注列保留至少 160px 可读宽度，放不下时整表横向滚动而不是挤压备注。
     headClassName: 'w-[30%] min-w-40',
     cellClassName: 'w-[30%] min-w-40 max-w-64 whitespace-normal',
-    placeholder: <Skeleton className="h-4 w-full" />,
+    placeholder: (
+      <div className="-mx-1.5 -my-1 block w-full max-w-64 rounded-md px-1.5 py-1 text-left text-muted-foreground">
+        <SkeletonText
+          className="block w-full"
+          contentClassName="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap"
+          barClassName="top-0 translate-y-0"
+        >
+          续费金额和到期时间，同时关联到 DNS 记录
+        </SkeletonText>
+      </div>
+    ),
   },
   {
     key: 'actions',

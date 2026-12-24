@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Skeleton } from '@/components/ui/skeleton'
-import { TableSkeleton, type TableColumnDef } from '../TableSkeleton'
+import { SkeletonText, TableSkeleton, type TableColumnDef } from '../TableSkeleton'
 
 const COLUMNS: readonly TableColumnDef[] = [
   {
@@ -30,6 +30,27 @@ const COLUMNS: readonly TableColumnDef[] = [
 function bodyOf(markup: string): string {
   return markup.slice(markup.indexOf('<tbody'))
 }
+
+describe('SkeletonText', () => {
+  it('keeps typical content invisible for layout and overlays a bar inside it', () => {
+    const markup = renderToStaticMarkup(
+      <SkeletonText
+        className="block w-fit max-w-56 truncate font-medium"
+        contentClassName="line-clamp-2"
+        barClassName="top-0 translate-y-0"
+      >
+        典型内容
+      </SkeletonText>,
+    )
+
+    expect(markup).toMatch(/^<span class="relative block w-fit max-w-56 truncate font-medium">/)
+    expect(markup).toContain('<span class="invisible line-clamp-2">典型内容</span>')
+    // 占位条绝对定位，不参与列宽行高计算，覆盖范围受外层内容盒约束。
+    expect(markup).toContain('data-slot="skeleton"')
+    expect(markup).toContain('absolute inset-x-0 h-4 top-0 translate-y-0')
+    expect(markup).not.toContain('inline-block')
+  })
+})
 
 describe('TableSkeleton', () => {
   it('renders a real table with one header cell per column carrying its sticky and width classes', () => {
@@ -76,7 +97,8 @@ describe('TableSkeleton', () => {
     const rowTags = body.match(/<tr[\s>][^>]*>/g) ?? []
     expect(rowTags).toHaveLength(5)
     for (const row of rowTags) {
-      expect(row).toContain('h-11')
+      // 行高由占位单元格的内容撑出，不再写死 h-11。
+      expect(row).not.toContain('h-11')
       // 固定操作列最后一行靠命名组隐藏 ::after 底线；行自身不随悬停变色。
       expect(row).toContain('group/row')
       expect(row).toContain('hover:bg-transparent')

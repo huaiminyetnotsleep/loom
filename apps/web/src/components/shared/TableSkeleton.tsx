@@ -25,6 +25,35 @@ export interface TableColumnDef {
   placeholder: ReactNode
 }
 
+export interface SkeletonTextProps {
+  /** 不可见的典型内容：撑出与真实单元格一致的列宽与行高。 */
+  children: ReactNode
+  /** 外层内容盒的类名，复刻真实内容容器的字体、内边距、截断或换行。 */
+  className?: string
+  /** 不可见内容自身的类名，如 line-clamp-2 这类需要单独放在文字上的样式。 */
+  contentClassName?: string
+  /** 灰色占位条的类名；宽度始终由外层内容盒约束，不超过不可见内容。 */
+  barClassName?: string
+}
+
+/**
+ * 文字占位：先放一份不可见的典型内容，让浏览器按与真实单元格相同的方式计算
+ * 列宽与行高；灰色占位条绝对定位盖在内容上，不参与表格布局。
+ */
+export function SkeletonText({
+  children,
+  className,
+  contentClassName,
+  barClassName,
+}: SkeletonTextProps) {
+  return (
+    <span className={cn('relative inline-block', className)}>
+      <span className={cn('invisible', contentClassName)}>{children}</span>
+      <Skeleton className={cn('absolute inset-x-0 top-1/2 h-4 -translate-y-1/2', barClassName)} />
+    </span>
+  )
+}
+
 export interface TableSkeletonProps {
   /** 列定义，顺序与真实表格的列一一对应（由各表格组件导出）。 */
   columns: readonly TableColumnDef[]
@@ -35,8 +64,8 @@ export interface TableSkeletonProps {
 }
 
 /**
- * 表格加载骨架：与真实表格同款的带边框框架和表格结构，表头用不可见的真实列名
- * 撑出与真实表头一致的列宽、上面盖灰色占位条，表体按列定义渲染占位内容。
+ * 表格加载骨架：与真实表格同款的带边框框架和表格结构，表头和表体都用不可见的
+ * 典型内容撑出与真实表格一致的列宽和行高、上面盖灰色占位条。
  * 放进填满布局的表格槽位时占满并裁掉多出来的行；单独渲染时按内容取自然高度。
  */
 export function TableSkeleton({ columns, rows = 24, className }: TableSkeletonProps) {
@@ -61,10 +90,7 @@ export function TableSkeleton({ columns, rows = 24, className }: TableSkeletonPr
               >
                 {column.label ? (
                   // 不可见的真实列名撑出该列表头宽度，占位条只盖在文字宽度上。
-                  <span className="relative inline-block">
-                    <span className="invisible">{column.label}</span>
-                    <Skeleton className="absolute inset-x-0 top-1/2 h-4 -translate-y-1/2" />
-                  </span>
+                  <SkeletonText>{column.label}</SkeletonText>
                 ) : (
                   column.placeholder
                 )}
@@ -74,7 +100,7 @@ export function TableSkeleton({ columns, rows = 24, className }: TableSkeletonPr
         </TableHeader>
         <TableBody>
           {Array.from({ length: rows }, (_, row) => (
-            <TableRow key={row} className="group/row h-11 hover:bg-transparent">
+            <TableRow key={row} className="group/row hover:bg-transparent">
               {columns.map((column) => (
                 <TableCell key={column.key} className={column.cellClassName}>
                   {column.placeholder}

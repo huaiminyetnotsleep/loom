@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import type { AccountRow } from '@/api'
 import { accountDisplayLabel } from '../account-label'
 import { tableHeadAndRowTags } from '@/components/shared/__tests__/table-markup'
+import { TableSkeleton } from '@/components/shared/TableSkeleton'
 import { ACCOUNT_TABLE_COLUMNS, AccountTable } from '../AccountTable'
 import { makeAccount } from './account-fixture'
 
@@ -572,5 +573,47 @@ describe('AccountTable rows', () => {
     expect(rowTag).toContain('group/row')
 
     expect(markup).toMatch(/class="[^"]*\blg:scroll-pr-\[76px\]/)
+  })
+
+  it('renders the skeleton from the same column definitions with invisible typical content', () => {
+    const markup = renderToStaticMarkup(<TableSkeleton columns={ACCOUNT_TABLE_COLUMNS} rows={1} />)
+    const body = markup.slice(markup.indexOf('<tbody'))
+
+    // 表头与表体逐列沿用同一份列定义的宽度类。
+    const { heads, cells } = tableHeadAndRowTags(markup)
+    expect(heads).toHaveLength(ACCOUNT_TABLE_COLUMNS.length)
+    expect(cells).toHaveLength(ACCOUNT_TABLE_COLUMNS.length)
+    ACCOUNT_TABLE_COLUMNS.forEach((column, index) => {
+      if (column.headClassName) {
+        expect(heads[index]).toContain(column.headClassName)
+      }
+      if (column.cellClassName) {
+        expect(cells[index]).toContain(column.cellClassName)
+      }
+    })
+
+    // 随内容变宽的列保留不可见的典型内容，由它撑出与真实单元格一致的列宽和行高。
+    for (const content of [
+      '用户-账号',
+      'user-account',
+      'user@example.com',
+      '域名-注册商',
+      '域名-DNS',
+      '标签',
+      '密码库位置',
+    ]) {
+      expect(body).toContain(`<span class="invisible">${content}</span>`)
+    }
+    // 备注按两行截断的典型内容撑高。
+    expect(body).toContain(
+      '<span class="invisible line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">登录用账号</span>',
+    )
+    // 状态列用开关尺寸的占位条，操作列两个按钮方块。
+    expect(body).toContain('h-[18.4px] w-8 shrink-0 rounded-full')
+    expect(body.match(/size-7/g)).toHaveLength(2)
+    // 行高由占位内容撑出，不再写死 h-11。
+    for (const row of body.match(/<tr[\s>][^>]*>/g) ?? []) {
+      expect(row).not.toContain('h-11')
+    }
   })
 })

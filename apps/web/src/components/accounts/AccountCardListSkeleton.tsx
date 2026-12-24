@@ -52,10 +52,10 @@ export function AccountCardListSkeleton({ count = 6 }: AccountCardListSkeletonPr
           <Skeleton className="h-4 w-1/2" />
         </div>
 
-        {/* 标签行（mt-2）：真实标签 11px 文字继承 20px 行高，加 py-0.5 共 24px。 */}
+        {/* 标签行（mt-2）：真实标签一行 19.7px，占位条按 20px 排。 */}
         <div data-slot="account-card-tags" className="mt-2 flex min-w-0 flex-wrap gap-1">
-          <Skeleton className="h-6 w-12 rounded-full" />
-          <Skeleton className="h-6 w-16 rounded-full" />
+          <Skeleton className="h-5 w-12 rounded-full" />
+          <Skeleton className="h-5 w-16 rounded-full" />
         </div>
 
         {/* 密码库位置（mt-2）：标题行（行高 16px）+ 位置内容（mt-0.5，text-xs 行高 16px）。 */}

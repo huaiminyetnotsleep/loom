@@ -15,7 +15,7 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
-import type { TableColumnDef } from '@/components/shared/TableSkeleton'
+import { SkeletonText, type TableColumnDef } from '@/components/shared/TableSkeleton'
 import {
   TABLE_STICKY_HEAD_CLASS,
   tableStickyActionsCellClass,
@@ -29,7 +29,10 @@ import { SiteEmptyState } from './SiteEmptyState'
 import { SiteFavoriteStar } from './SiteFavoriteStar'
 import { SiteIcon } from './SiteIcon'
 
-/** 站点表格的列定义：真实表头、表体单元格和加载骨架共用这一份列顺序与宽度类。 */
+/**
+ * 站点表格的列定义：真实表头、表体单元格和加载骨架共用这一份列顺序与宽度类。
+ * 各 placeholder 里的文字是不可见的典型内容，只用来撑出列宽和行高；修改时保持典型长度。
+ */
 export const SITE_TABLE_COLUMNS: readonly TableColumnDef[] = [
   {
     key: 'select',
@@ -48,7 +51,12 @@ export const SITE_TABLE_COLUMNS: readonly TableColumnDef[] = [
     placeholder: (
       <div className="flex items-center gap-2.5">
         <Skeleton className="size-8 shrink-0 rounded-md" />
-        <Skeleton className="h-4 w-24" />
+        <div className="flex min-w-0 flex-col">
+          <SkeletonText className="w-fit max-w-56 truncate font-medium">域名-注册商</SkeletonText>
+          <SkeletonText className="w-fit max-w-56 truncate font-mono text-xs text-muted-foreground">
+            https://platform.pages.example
+          </SkeletonText>
+        </div>
       </div>
     ),
   },
@@ -57,28 +65,49 @@ export const SITE_TABLE_COLUMNS: readonly TableColumnDef[] = [
     label: '分类',
     headClassName: 'min-w-36',
     cellClassName: 'max-w-64 whitespace-normal',
-    placeholder: <Skeleton className="h-5 w-16 rounded" />,
+    placeholder: (
+      <SkeletonText
+        className="inline-block max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
+        barClassName="rounded"
+      >
+        注册商
+      </SkeletonText>
+    ),
   },
   {
     key: 'accounts',
     label: '账号',
     headClassName: 'whitespace-nowrap',
     cellClassName: 'whitespace-nowrap',
-    placeholder: <Skeleton className="h-4 w-14" />,
+    placeholder: (
+      <span className="-mx-1.5 inline-flex items-center rounded-md px-1.5 py-1 text-sm text-muted-foreground tabular-nums">
+        <SkeletonText>1 个账号</SkeletonText>
+      </span>
+    ),
   },
   {
     key: 'notes',
     label: '备注',
     headClassName: 'w-[30%]',
     cellClassName: 'w-[30%] max-w-64 whitespace-normal',
-    placeholder: <Skeleton className="h-4 w-full" />,
+    placeholder: (
+      <div className="-mx-1.5 -my-1 block w-full max-w-64 rounded-md px-1.5 py-1 text-left text-muted-foreground">
+        <SkeletonText
+          className="block w-full"
+          contentClassName="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap"
+          barClassName="top-0 translate-y-0"
+        >
+          常用的内部主站点
+        </SkeletonText>
+      </div>
+    ),
   },
   {
     key: 'status',
     label: '状态',
     headClassName: 'whitespace-nowrap',
     cellClassName: 'whitespace-nowrap',
-    placeholder: <Skeleton className="h-[18.4px] w-[32px] rounded-full" />,
+    placeholder: <Skeleton className="h-[18.4px] w-8 shrink-0 rounded-full" />,
   },
   {
     key: 'actions',

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { SiteListRow } from '@/api'
 import { tableHeadAndRowTags } from '@/components/shared/__tests__/table-markup'
+import { TableSkeleton } from '@/components/shared/TableSkeleton'
 import { SITE_TABLE_COLUMNS, SiteTable } from '../SiteTable'
 
 const site: SiteListRow = {
@@ -438,5 +439,39 @@ describe('SiteTable', () => {
 
     // 外框右侧滚动留白与固定操作列等宽。
     expect(markup).toMatch(/class="[^"]*\blg:scroll-pr-\[108px\]/)
+  })
+
+  it('renders the skeleton from the same column definitions with invisible typical content', () => {
+    const markup = renderToStaticMarkup(<TableSkeleton columns={SITE_TABLE_COLUMNS} rows={1} />)
+    const body = markup.slice(markup.indexOf('<tbody'))
+
+    // 表头与表体逐列沿用同一份列定义的宽度类。
+    const { heads, cells } = tableHeadAndRowTags(markup)
+    expect(heads).toHaveLength(SITE_TABLE_COLUMNS.length)
+    expect(cells).toHaveLength(SITE_TABLE_COLUMNS.length)
+    SITE_TABLE_COLUMNS.forEach((column, index) => {
+      if (column.headClassName) {
+        expect(heads[index]).toContain(column.headClassName)
+      }
+      if (column.cellClassName) {
+        expect(cells[index]).toContain(column.cellClassName)
+      }
+    })
+
+    // 随内容变宽的列保留不可见的典型内容，由它撑出与真实单元格一致的列宽和行高。
+    for (const content of ['域名-注册商', 'https://platform.pages.example', '注册商', '1 个账号']) {
+      expect(body).toContain(`<span class="invisible">${content}</span>`)
+    }
+    // 备注按两行截断的典型内容撑高。
+    expect(body).toContain(
+      '<span class="invisible line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">常用的内部主站点</span>',
+    )
+    // 状态列用开关尺寸的占位条，操作列三个按钮方块。
+    expect(body).toContain('h-[18.4px] w-8 shrink-0 rounded-full')
+    expect(body.match(/size-7/g)).toHaveLength(3)
+    // 行高由占位内容撑出，不再写死 h-11。
+    for (const row of body.match(/<tr[\s>][^>]*>/g) ?? []) {
+      expect(row).not.toContain('h-11')
+    }
   })
 })
