@@ -130,7 +130,8 @@
 - 写入口 `record` 在契约校验失败或存储/时钟异常时只输出一条固定的服务端告警（不含载荷、原始异常或敏感数据）并返回 false，不抛出；后续业务接入不得因为写日志失败改变已成功的业务结果，也不得在接入点重复告警。
 - 不保存请求体、原始异常、密码、令牌、Cookie、登录名、邮箱、密码库位置、备注内容或原始 User-Agent。
 - D1 单行 / 字符串上限为 2,000,000 字节；`targets` 的 UTF-8 字节上限取 1,000,000 字节，为同行其它列留出余量。超出边界的名单变化在写入口被拒绝（返回 false 并告警），不截断、不拆成多条事件，也不影响已成功的业务。
-- 索引：`idx_operation_log_occurred_at_id (occurred_at DESC, id DESC)` 支持时间窗口与最新优先排序（迁移 0027）；`idx_operation_log_module_occurred_at_id (module, occurred_at DESC, id DESC)` 支持按模块筛选（迁移 0028）。
+- 索引：`idx_operation_log_occurred_at_id (occurred_at DESC, id DESC)` 支持时间窗口与最新优先排序，并供过期清理按时间分批删除（迁移 0027）；`idx_operation_log_module_occurred_at_id (module, occurred_at DESC, id DESC)` 支持按模块筛选（迁移 0028）。
+- 过期清理只删除严格早于「30×24 小时前」的 `operation_log` 行（恰在边界保留），每批有界、只访问本表；查询过滤与物理清理相互独立，详见[操作日志](operation-log.md)。
 - 查询限制最近 30×24 小时（默认最近 7×24 小时）；列表投影显式排除 `targets` 大字段，只实时计算 `json_array_length(targets)` 作为目标数量，详情再读取完整快照。筛选与排序语义见[操作日志](operation-log.md)。
 
 ## loom_migrations / d1_migrations — 迁移历史

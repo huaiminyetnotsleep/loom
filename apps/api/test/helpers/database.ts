@@ -34,6 +34,7 @@ export async function sqliteFixture(path = ':memory:'): Promise<Fixture> {
 export function createD1Miniflare(
   script = 'export default { fetch() { return new Response("ok") } }',
   bindings: Record<string, string> = {},
+  options: { cronTriggers?: string[]; unsafeTriggerHandlers?: boolean } = {},
 ) {
   return new Miniflare(
     convertV4MiniflareOptions({
@@ -43,6 +44,8 @@ export function createD1Miniflare(
       d1Databases: ['DB'],
       cf: false,
       bindings,
+      ...(options.cronTriggers ? { cronTriggers: options.cronTriggers } : {}),
+      ...(options.unsafeTriggerHandlers ? { unsafeTriggerHandlers: true } : {}),
     }),
   )
 }

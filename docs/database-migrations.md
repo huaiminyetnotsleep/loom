@@ -16,7 +16,7 @@
 | 历史表   | `loom_migrations`（含 SHA-256 校验值）                                      | `loom_migrations`（同名同结构，与 Node 各自独立）                                  |
 | 校验     | 缺失文件与内容漂移会报错                                                    | 缺失文件与内容漂移会报错                                                           |
 | 失败边界 | **同一事务内整体回滚**（含迁移记录）                                        | **同一事务内整体回滚**（全部待执行迁移与记录在同一个 D1 batch 事务，与 Node 一致） |
-| 状态     | Node/Docker 入口在启动时自动执行                                            | Worker 在首次访问时自动执行；本地已验证，真实 D1 未验证                            |
+| 状态     | Node/Docker 入口在启动时自动执行                                            | Worker 在首次请求或定时触发时自动执行；本地已验证，真实 D1 未验证                  |
 
 两个执行器都使用 `loom_migrations` 表，但它们作用于各自平台的数据库，互不相通。Wrangler CLI 的 `d1 migrations` 与其 `d1_migrations` 表已不再使用。
 
@@ -29,8 +29,8 @@
 
 ## 执行时机
 
-- **Node/Docker**：`node.ts` / `docker.ts` 入口在启动时自动执行 `applyMigrations`，失败则进程退出。
-- **Cloudflare**：Worker 在首次被访问时自动执行（本地 `wrangler dev` 与线上行为一致）；无需单独的迁移命令。
+- **Node/Docker**：`node.ts` / `docker.ts` 入口在启动时自动执行 `applyMigrations`，失败则进程退出；迁移成功后启动操作日志过期清理（立即一次，此后每 24 小时一次，见[操作日志](operation-log.md)）。
+- **Cloudflare**：Worker 在首次请求或 Cron 定时触发时自动执行 `applyMigrations`（`scheduled` 与 `fetch` 共用同一迁移就绪检查，首次触发早于任何请求也会先迁移）；无需单独的迁移命令。
 
 ## 注意事项
 

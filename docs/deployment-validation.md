@@ -4,7 +4,7 @@
 
 ## 本地 Cloudflare Workers
 
-Workers 的部署配置在仓库根目录的 [wrangler.jsonc](../wrangler.jsonc)（本地调试与远程部署共用）：D1 绑定不写 `database_id`，本地开发时 wrangler 自动创建本地库，远程部署时由 Cloudflare 创建。迁移 SQL 随 Worker 打包，由应用在首次访问时自动执行（见[数据库迁移设计](database-migrations.md)）。本地验证只需一条命令：
+Workers 的部署配置在仓库根目录的 [wrangler.jsonc](../wrangler.jsonc)（本地调试与远程部署共用）：D1 绑定不写 `database_id`，本地调试时 wrangler 自动创建本地库，远程部署时由 Cloudflare 创建。迁移 SQL 随 Worker 打包，由应用在首次请求或定时触发时自动执行（见[数据库迁移设计](database-migrations.md)）。本地验证只需一条命令：
 
 ```bash
 pnpm dev:worker
@@ -12,12 +12,14 @@ pnpm dev:worker
 
 它会构建前端、启动本地 Worker（数据隔离在 `.wrangler/local-dev`，不创建云资源）。注意：wrangler CLI 迁移时代留下的旧本地库（有业务表但没有 `loom_migrations` 记录）无法被运行时执行器接管，迁移会报 "table already exists"——删除对应的本地状态目录后重跑本命令即可。2026-12-09 在本机验证：空库首次访问自动完成迁移；静态首页、SPA 深链接回退 `index.html`、带 D1 的 `/api/health` 返回数据库正常、初始化/登录/建域名全流程、不存在 API 路由返回 404 而非页面；`pnpm build` 的 dry-run 能用根配置打包 Worker（前端产物必须先存在，`pnpm build` 已按此排序）。缺失数据库绑定时默认健康检查仅表示服务进程可用，并不证明数据库可用。
 
+2026-12-25 新增的自动化测试通过 Miniflare 的 scheduled 触发入口验证：没有任何 fetch 时由 `scheduled` 先完成迁移再清理过期操作日志、删除失败输出固定告警且下一轮恢复、迁移失败不被吞掉；Node/Docker 启动后立即清理与每 24 小时调度、读访问兜底限频用可控时钟与假定时器验证。真实 Cloudflare 账号上的 Cron 触发、D1 清理行为尚未验证。
+
 ## 真实 Cloudflare 首次部署（2026-12-09）
 
 用命令行 `wrangler deploy` 完成首次真实部署（Worker 与 D1 均名为 loom）。实测结果：
 
 - 部署自动创建 Worker 与 D1（配置不写 `database_id`）；
-- 迁移在首次访问时自动执行，`/api/health` 直接返回数据库正常，没有手动迁移步骤；
+- 迁移在首次请求或定时触发时自动执行，`/api/health` 直接返回数据库正常，没有手动迁移步骤；
 - `LOOM_SETUP_TOKEN` 设置后生效：错误令牌返回 403 `invalid_setup_token` 而非"未配置"；
 - 管理员密码设置与登录由用户在浏览器完成。
 

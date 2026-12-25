@@ -11,6 +11,7 @@ import { createApp } from '../../src/app.js'
 import {
   createOperationLogService,
   OPERATION_LOG_RECORD_FAILURE_WARNING,
+  type OperationLogCleanupController,
 } from '../../src/modules/operation-logs/service.js'
 import {
   applyFixtureMigrations,
@@ -25,6 +26,16 @@ const PASSWORD = 'test-password-123'
 const SETUP_TOKEN = '0123456789abcdef0123456789abcdef'
 const NOW = '2026-12-25T12:00:00.000Z'
 const NOW_MS = Date.parse(NOW)
+
+// 本文件只验证查询窗口与过滤；过期物理清理及其访问兜底在 operation-log-cleanup.test.ts 中覆盖。
+const disabledCleanup: OperationLogCleanupController = {
+  async run() {
+    return { ok: true, cutoff: null, deleted: 0, batches: 0, complete: true }
+  },
+  async maybeRunOnAccess() {
+    return null
+  },
+}
 
 const client = {
   client_ip: '203.0.113.7',
@@ -84,6 +95,7 @@ const setupApp = async (
     setupToken: SETUP_TOKEN,
     passwordIterations: 1000,
     now: () => new Date(nowIso),
+    operationLogCleanup: disabledCleanup,
   })
   const setup = await post(app, '/api/auth/setup', {
     setupToken: SETUP_TOKEN,
@@ -181,6 +193,7 @@ for (const [name, createFixture] of [
         setupToken: SETUP_TOKEN,
         passwordIterations: 1000,
         now: () => new Date(NOW),
+        operationLogCleanup: disabledCleanup,
       })
 
       for (const path of ['/api/operation-logs', '/api/operation-logs/1']) {

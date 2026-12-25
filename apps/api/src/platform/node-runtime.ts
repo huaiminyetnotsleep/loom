@@ -5,6 +5,7 @@ import type { Hono } from 'hono'
 import { serve } from '@hono/node-server'
 import { getConnInfo } from '@hono/node-server/conninfo'
 import { serveStatic } from '@hono/node-server/serve-static'
+import { OPERATION_LOG_DAY_MS } from '@loom/contracts/operation-logs'
 import { applyMigrations } from '@loom/database/node-migrations'
 import type { Database } from '@loom/database/domains'
 import type { AppOptions } from '../app.js'
@@ -101,6 +102,36 @@ export function nodeAppOptions(
       return getConnInfo(c).remote.address
     },
   }
+}
+
+/** Node/Docker 过期清理间隔：每 24 小时一次（启动时另立即执行一次）。 */
+export const OPERATION_LOG_CLEANUP_INTERVAL_MS = OPERATION_LOG_DAY_MS
+
+/** 只需要 `run` 的清理控制器形状，便于平台层测试替换。 */
+export interface CleanupRunner {
+  run(): Promise<unknown>
+}
+
+/**
+ * Node/Docker 启动后清理调度：立即执行一次，此后每 24 小时一次。
+ * 定时器调用 `unref()`，不阻止进程退出；返回停止函数（测试或关闭时使用）。
+ * 清理控制器自身捕获并告警失败，这里也吞掉意外拒绝，不影响服务运行。
+ */
+export function startOperationLogCleanup(
+  cleanup: CleanupRunner,
+  options: { intervalMs?: number } = {},
+): () => void {
+  const tick = () => {
+    try {
+      void cleanup.run().catch(() => undefined)
+    } catch {
+      // 清理不得影响 Node 服务运行
+    }
+  }
+  tick()
+  const timer = setInterval(tick, options.intervalMs ?? OPERATION_LOG_CLEANUP_INTERVAL_MS)
+  timer.unref?.()
+  return () => clearInterval(timer)
 }
 
 /** 启动 Node HTTP 服务；传入 `staticRoot` 时同时托管 SPA 静态资源。 */

@@ -4,6 +4,10 @@ import { createAccountRoutes } from './modules/accounts/routes.js'
 import { createAuth } from './modules/auth/routes.js'
 import { createDomainRoutes } from './modules/domains/routes.js'
 import { createOperationLogRoutes } from './modules/operation-logs/routes.js'
+import {
+  createOperationLogCleanup,
+  type OperationLogCleanupController,
+} from './modules/operation-logs/service.js'
 import { createSiteRoutes } from './modules/sites/routes.js'
 
 export interface AppOptions {
@@ -16,6 +20,8 @@ export interface AppOptions {
   passwordIterations?: number
   now?: () => Date
   clientIdentity?: (c: Context) => string | undefined
+  /** 与启动/定时清理共用的过期清理控制器；缺省按本应用实例创建。 */
+  operationLogCleanup?: OperationLogCleanupController
 }
 
 export function createApp(options: AppOptions) {
@@ -60,7 +66,15 @@ export function createApp(options: AppOptions) {
   app.route('/', createDomainRoutes(db, requireAuth))
   app.route('/', createSiteRoutes(db, requireAuth, options.now))
   app.route('/', createAccountRoutes(db, requireAuth, options.now))
-  app.route('/', createOperationLogRoutes(db, requireAuth, options.now))
+  app.route(
+    '/',
+    createOperationLogRoutes(
+      db,
+      requireAuth,
+      options.now,
+      options.operationLogCleanup ?? createOperationLogCleanup(db, { now: options.now }),
+    ),
+  )
 
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404))
   return app

@@ -140,7 +140,7 @@ const toDetail = (row: OperationLogDetailRow): OperationLogDetail => {
 }
 
 /**
- * 操作日志仓储：只追加写入、按时间窗口分页读取与详情读取。
+ * 操作日志仓储：只追加写入、按时间窗口分页读取与详情读取，以及清理超出保留窗口的行。
  * 不建业务外键：域名、站点或账号删除后历史记录仍按当时的编号与名称快照可读。
  * 两个数据库都只执行单条语句，不依赖事务。
  */
@@ -225,6 +225,31 @@ export function operationLogs(db: Database) {
         )
       )[0]
       return row ? toDetail(row) : null
+    },
+
+    /**
+     * 删除严格早于截止时间（`occurred_at < cutoff`）的最多 `limit` 行，返回实际删除行数。
+     * 单条语句完成选取与删除：子查询走 `idx_operation_log_occurred_at_id` 覆盖索引，
+     * 只访问 `operation_log` 表；恰在截止时间及之后的记录保留（与查询窗口含下界一致）。
+     * 以 `RETURNING id` 统计真实删除行，不依赖两端的 `changes` 口径；重复或并发调用
+     * 幂等（重复执行只会删除尚未删除的过期行）。截止时间与批量上限由调用方计算。
+     */
+    async deleteExpiredBefore(cutoff: string, limit: number): Promise<number> {
+      if (!Number.isSafeInteger(limit) || limit < 1) {
+        throw new RangeError('Invalid operation log delete limit')
+      }
+      const rows = await db.all<{ id: number }>(
+        `DELETE FROM operation_log
+         WHERE id IN (
+           SELECT id FROM operation_log
+           WHERE occurred_at < ?
+           ORDER BY occurred_at ASC, id ASC
+           LIMIT ?
+         )
+         RETURNING id`,
+        [cutoff, limit],
+      )
+      return rows.length
     },
   }
 }

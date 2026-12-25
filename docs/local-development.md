@@ -48,7 +48,7 @@ pnpm dev
 pnpm dev:worker
 ```
 
-命令先构建前端，再启动 Worker。日志显示在终端，按 Ctrl+C 停止。首次访问时自动迁移本地数据库。
+命令先构建前端，再启动 Worker。日志显示在终端，按 Ctrl+C 停止。首次请求或定时触发时自动迁移本地数据库。Node/Docker 启动并迁移成功后会自动清理操作日志（立即一次、此后每日，见[操作日志](operation-log.md)）；Worker 的每日 Cron 在本地 `wrangler dev` 默认不自动按点触发。
 
 ### Docker
 

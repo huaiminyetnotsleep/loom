@@ -19,6 +19,18 @@ export type OperationLogServiceResult<T> = ServiceResult<T, OperationLogServiceE
 /** 写入失败（校验不通过或存储异常）的唯一固定告警，不含载荷、异常或敏感数据。 */
 export const OPERATION_LOG_RECORD_FAILURE_WARNING = 'operation_log 写入失败，事件未记录'
 
+/** 清理失败的唯一固定告警，不含截止时间、异常或任何日志内容。 */
+export const OPERATION_LOG_CLEANUP_FAILURE_WARNING = 'operation_log 过期清理失败，稍后重试'
+
+/** 清理每批删除的行数上限。 */
+export const OPERATION_LOG_CLEANUP_BATCH_SIZE = 500
+
+/** 单轮最多执行的批次数（默认最多删除 10,000 行），未清完的积压留给下一轮。 */
+export const OPERATION_LOG_CLEANUP_MAX_BATCHES = 20
+
+/** 读访问兜底的最小触发间隔：同一控制器内至少间隔 1 小时。 */
+export const OPERATION_LOG_CLEANUP_ACCESS_MIN_INTERVAL_MS = 60 * 60 * 1000
+
 /** 详情 ID 仅接受无前导零的十进制正整数，且必须落在安全整数范围内。 */
 const parseOperationLogId = (raw: string): number | null => {
   if (!/^[1-9]\d*$/.test(raw)) return null
@@ -134,6 +146,147 @@ export function createOperationLogService(db: Database, options: { now?: () => D
       })
       if (!detail) return { ok: false, error: 'not_found' }
       return { ok: true, value: detail }
+    },
+  }
+}
+
+export interface OperationLogCleanupOptions {
+  /** 每次运行开始时读取一次，作为本轮固定截止时间与限频基准。 */
+  now?: () => Date
+  batchSize?: number
+  maxBatches?: number
+  accessMinIntervalMs?: number
+}
+/** 单轮清理结果：失败不抛出，已删除的行保留计数。 */
+export interface OperationLogCleanupResult {
+  ok: boolean
+  /** 本轮固定截止时间；时钟异常时为 null。只删除严格早于该时间的行。 */
+  cutoff: string | null
+  deleted: number
+  batches: number
+  /** true 表示本轮已遇到不足一批的删除；false 表示达到单轮上限或中途失败。 */
+  complete: boolean
+}
+
+/**
+ * 过期清理控制器：定时/启动触发与读访问兜底共用同一份限频与并发去重状态。
+ */
+export interface OperationLogCleanupController {
+  /**
+   * 立即执行一轮有界清理；传入的数据库适配器固定用于本轮所有批次（缺省用创建时绑定的）。
+   * 同一控制器内并发调用共享同一次运行，不抛出。
+   */
+  run(db?: Database): Promise<OperationLogCleanupResult>
+  /**
+   * 访问兜底：满足内部最小间隔时触发一轮，否则返回 null；不抛出、不阻塞业务。
+   * 数据库适配器在轮次开始时固定，之后的批次不随事件切换。
+   */
+  maybeRunOnAccess(db?: Database): Promise<OperationLogCleanupResult | null>
+}
+
+const positiveInteger = (value: number | undefined, fallback: number) =>
+  value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : fallback
+
+const nonNegativeInteger = (value: number | undefined, fallback: number) =>
+  value !== undefined && Number.isSafeInteger(value) && value >= 0 ? value : fallback
+
+/** 让出当前事件循环：积压多批时避免长时间占住 Node 主线程，也延迟读访问兜底的启动。 */
+const yieldToEventLoop = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+/**
+ * 操作日志 30×24 小时过期清理。
+ * - 每轮只在开始时读取一次时钟，得到固定截止时间 `now - 30×24h`；分批均使用同一截止时间，
+ *   只删除严格早于截止时间的行（与查询窗口含下界一致），恰在边界保留。
+ * - 每批最多 `batchSize` 行，单轮最多 `maxBatches` 批，超出的积压留给下一轮继续追赶。
+ * - 同一控制器内并发调用共享进行中的运行（不重复启动）；重复执行幂等。
+ * - 读取或删除异常只输出固定告警（不含异常或数据）并返回失败结果，不抛出。
+ */
+export function createOperationLogCleanup(
+  boundDb?: Database,
+  options: OperationLogCleanupOptions = {},
+): OperationLogCleanupController {
+  const now = options.now ?? (() => new Date())
+  const batchSize = positiveInteger(options.batchSize, OPERATION_LOG_CLEANUP_BATCH_SIZE)
+  const maxBatches = positiveInteger(options.maxBatches, OPERATION_LOG_CLEANUP_MAX_BATCHES)
+  const accessMinIntervalMs = nonNegativeInteger(
+    options.accessMinIntervalMs,
+    OPERATION_LOG_CLEANUP_ACCESS_MIN_INTERVAL_MS,
+  )
+  let inFlight: Promise<OperationLogCleanupResult> | undefined
+  let lastAttemptMs: number | null = null
+
+  const warnFailure = () => {
+    try {
+      console.warn(OPERATION_LOG_CLEANUP_FAILURE_WARNING)
+    } catch {
+      // 告警输出本身失败也不能影响调用方
+    }
+  }
+
+  const startRun = (
+    runDb: Database | undefined,
+    knownCurrentMs?: number,
+  ): Promise<OperationLogCleanupResult> => {
+    if (inFlight) return inFlight
+    const execute = async (): Promise<OperationLogCleanupResult> => {
+      let cutoff: string | null = null
+      let deleted = 0
+      let batches = 0
+      try {
+        const currentMs = knownCurrentMs ?? now().getTime()
+        if (!Number.isFinite(currentMs)) throw new RangeError('Invalid cleanup clock')
+        lastAttemptMs = currentMs
+        cutoff = new Date(currentMs - OPERATION_LOG_MAX_WINDOW_MS).toISOString()
+        const database = runDb ?? boundDb
+        if (!database) throw new Error('database_unavailable')
+        // 本轮开始时固定仓储与适配器；后续批次即使让出事件循环也不重新解析。
+        const repo = operationLogs(database)
+        for (;;) {
+          if (batches >= maxBatches) return { ok: true, cutoff, deleted, batches, complete: false }
+          const removed = await repo.deleteExpiredBefore(cutoff, batchSize)
+          batches += 1
+          deleted += removed
+          if (removed < batchSize) {
+            return { ok: true, cutoff, deleted, batches, complete: true }
+          }
+          if (batches >= maxBatches) {
+            return { ok: true, cutoff, deleted, batches, complete: false }
+          }
+          await yieldToEventLoop()
+        }
+      } catch {
+        warnFailure()
+        return { ok: false, cutoff, deleted, batches, complete: false }
+      }
+    }
+    const run = execute()
+    inFlight = run
+    void run.finally(() => {
+      if (inFlight === run) inFlight = undefined
+    })
+    return run
+  }
+
+  return {
+    run: (db?: Database) => startRun(db),
+    async maybeRunOnAccess(db?: Database) {
+      if (inFlight) return inFlight
+      let currentMs: number
+      try {
+        currentMs = now().getTime()
+      } catch {
+        warnFailure()
+        return null
+      }
+      if (!Number.isFinite(currentMs)) {
+        warnFailure()
+        return null
+      }
+      if (lastAttemptMs !== null && currentMs - lastAttemptMs < accessMinIntervalMs) return null
+      lastAttemptMs = currentMs
+      // 兜底清理不在当前请求同步栈内开始：先让出事件循环，响应可先完成。
+      await yieldToEventLoop()
+      return startRun(db, currentMs)
     },
   }
 }

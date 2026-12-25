@@ -2,14 +2,23 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Hono, type Context } from 'hono'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { OPERATION_LOG_DAY_MS } from '@loom/contracts/operation-logs'
+import {
+  createOperationLogCleanup,
+  createOperationLogService,
+  OPERATION_LOG_CLEANUP_FAILURE_WARNING,
+} from '../src/modules/operation-logs/service.js'
 import {
   isSecureRequest,
   lastForwardedFor,
   loadDotEnv,
   nodeAppOptions,
+  OPERATION_LOG_CLEANUP_INTERVAL_MS,
   parseTrustProxy,
+  startOperationLogCleanup,
 } from '../src/platform/node-runtime.js'
+import { applyFixtureMigrations, sqliteFixture } from './helpers/database.js'
 
 /** 构造一个真实请求上下文，供平台辅助函数直接调用。 */
 const probe = async (headers: Record<string, string> = {}): Promise<Context> => {
@@ -112,5 +121,105 @@ describe('nodeAppOptions', () => {
     }
     expect(warn).toHaveBeenCalledOnce()
     warn.mockRestore()
+  })
+})
+
+describe('startOperationLogCleanup', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('runs once immediately and then every 24 hours until stopped', async () => {
+    vi.useFakeTimers()
+    const run = vi.fn(async () => ({ ok: true }))
+    const stop = startOperationLogCleanup({ run })
+    expect(run).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(OPERATION_LOG_CLEANUP_INTERVAL_MS - 1)
+    expect(run).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(OPERATION_LOG_CLEANUP_INTERVAL_MS)
+    expect(run).toHaveBeenCalledTimes(3)
+
+    stop()
+    await vi.advanceTimersByTimeAsync(OPERATION_LOG_CLEANUP_INTERVAL_MS)
+    expect(run).toHaveBeenCalledTimes(3)
+    expect(OPERATION_LOG_CLEANUP_INTERVAL_MS).toBe(OPERATION_LOG_DAY_MS)
+  })
+
+  it('unrefs the timer so it does not keep the process alive and ignores rejected runs', async () => {
+    const unref = vi.fn()
+    const timer = { unref } as unknown as NodeJS.Timeout
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval').mockReturnValue(timer)
+    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval').mockImplementation(() => {})
+    const run = vi.fn(async () => {
+      throw new Error('runner rejected')
+    })
+    const stop = startOperationLogCleanup({ run }, { intervalMs: 1234 })
+    expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 1234)
+    expect(unref).toHaveBeenCalledOnce()
+    expect(run).toHaveBeenCalledTimes(1)
+    await Promise.resolve()
+    stop()
+    expect(clearIntervalSpy).toHaveBeenCalledWith(timer)
+  })
+
+  it('cleans a migrated SQLite database at startup and again on the next day using the controller clock', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const nowMs = Date.parse('2026-12-25T12:00:00.000Z')
+    const fixture = await sqliteFixture()
+    try {
+      await applyFixtureMigrations(fixture.db)
+      const record = (occurredAtMs: number, name: string, id: number) =>
+        createOperationLogService(fixture.db, {
+          now: () => new Date(occurredAtMs),
+        }).record({
+          module: 'domains',
+          action: 'update',
+          result: 'success',
+          object_id: id,
+          object_name: name,
+          changed_fields: ['name'],
+        })
+      await expect(
+        record(nowMs - OPERATION_LOG_DAY_MS * 30 - 1, 'startup-old.example', 1),
+      ).resolves.toBe(true)
+      await expect(record(nowMs - OPERATION_LOG_DAY_MS * 30, 'next-day.example', 2)).resolves.toBe(
+        true,
+      )
+      await expect(record(nowMs, 'fresh.example', 3)).resolves.toBe(true)
+
+      let currentMs = nowMs
+      const cleanup = createOperationLogCleanup(fixture.db, {
+        now: () => new Date(currentMs),
+      })
+      const names = async () =>
+        (
+          await fixture.db.all<{ object_name: string }>(
+            'SELECT object_name FROM operation_log ORDER BY id',
+          )
+        ).map((row) => row.object_name)
+
+      const stop = startOperationLogCleanup(cleanup)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await names()).toEqual(['next-day.example', 'fresh.example'])
+
+      currentMs += OPERATION_LOG_DAY_MS
+      await vi.advanceTimersByTimeAsync(OPERATION_LOG_DAY_MS - 1)
+      expect(await names()).toEqual(['next-day.example', 'fresh.example'])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(await names()).toEqual(['fresh.example'])
+
+      currentMs += OPERATION_LOG_DAY_MS
+      await vi.advanceTimersByTimeAsync(OPERATION_LOG_DAY_MS)
+      expect(await names()).toEqual(['fresh.example'])
+      expect(console.warn).not.toHaveBeenCalledWith(OPERATION_LOG_CLEANUP_FAILURE_WARNING)
+      stop()
+    } finally {
+      await fixture.close()
+    }
   })
 })
