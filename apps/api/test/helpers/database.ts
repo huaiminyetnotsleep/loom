@@ -72,6 +72,15 @@ export async function applyFixtureMigrations(db: Database) {
   for (const name of MIGRATION_NAMES) await db.run(readMigration(name))
 }
 
+/**
+ * 认证初始化/登录成功现在会写入操作日志。需要「空日志」或固定编号基线的既有用例
+ * 在完成测试前置的认证请求后调用：清掉前置事件并重置自增序列，保持原有断言不变。
+ */
+export async function clearOperationLogs(db: Database) {
+  await db.run('DELETE FROM operation_log')
+  await db.run("DELETE FROM sqlite_sequence WHERE name = 'operation_log'")
+}
+
 export const post = (
   app: ReturnType<typeof createApp>,
   path: string,

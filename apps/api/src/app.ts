@@ -3,6 +3,7 @@ import { domains, type Database } from '@loom/database/domains'
 import { createAccountRoutes } from './modules/accounts/routes.js'
 import { createAuth } from './modules/auth/routes.js'
 import { createDomainRoutes } from './modules/domains/routes.js'
+import { createOperationLogClientCollector } from './modules/operation-logs/client.js'
 import { createOperationLogRoutes } from './modules/operation-logs/routes.js'
 import {
   createOperationLogCleanup,
@@ -55,12 +56,17 @@ export function createApp(options: AppOptions) {
     }
   })
 
+  // 请求级来源采集器：只读取平台注入的可信来源适配器与当前请求 UA，
+  // 不持有跨请求状态；认证与后续业务模块共用同一实例（完全无状态，按调用返回快照）。
+  const operationLogClient = createOperationLogClientCollector(options.clientIdentity)
+
   const { routes, requireAuth } = createAuth(db, {
     secureCookies: secureOf,
     setupToken: options.setupToken,
     passwordIterations: options.passwordIterations,
     now: options.now,
     clientIdentity: options.clientIdentity,
+    operationLogClient,
   })
   app.route('/', routes)
   app.route('/', createDomainRoutes(db, requireAuth))

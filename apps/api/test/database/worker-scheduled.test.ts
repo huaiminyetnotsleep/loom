@@ -10,6 +10,7 @@ import { sha256Hex } from '@loom/contracts/auth'
 import type { Database, SqlValue } from '@loom/database/domains'
 import { MIGRATIONS_DDL } from '@loom/database/migration-shared'
 import {
+  clearOperationLogs,
   createD1Miniflare,
   MIGRATION_NAMES,
   readMigration,
@@ -239,6 +240,9 @@ describe('Worker scheduled operation log cleanup', () => {
       await prepareDatabase(fixtureB.db)
       const cookieA = await setupAdmin(a.binding)
       const cookieB = await setupAdmin(b.binding)
+      // 隔离初始化自动写入的 auth:setup，直接操作底层夹具数据库以免计入 binding 的删除计数。
+      await clearOperationLogs(fixtureA.db)
+      await clearOperationLogs(fixtureB.db)
 
       const nowMs = Date.now()
       const expiredAt = new Date(nowMs - OPERATION_LOG_MAX_WINDOW_MS - DAY_MS).toISOString()

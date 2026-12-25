@@ -229,16 +229,23 @@ export const emptyOperationLogClient = (): OperationLogClientFields => ({
   os_version: null,
 })
 
-const clientIpSchema = z.union([z.ipv4(), z.ipv6()]).nullable().default(null)
+/** 可信来源 IP 的合法形态（IPv4 或 IPv6）；采集与写入校验共用同一规则。 */
+export const operationLogClientIpSchema = z.union([z.ipv4(), z.ipv6()])
+
+const clientIpSchema = operationLogClientIpSchema.nullable().default(null)
+
+/** 版本号文本上限（数字与点，1–4 段、每段最多 6 位数字）。 */
+export const OPERATION_LOG_VERSION_MAX_LENGTH = 32
+
+/** 判断版本号是否符合可存储的封闭格式（与写入契约和数据库长度约束一致）。 */
+export const isOperationLogVersion = (value: string): boolean =>
+  value.length <= OPERATION_LOG_VERSION_MAX_LENGTH && /^\d{1,6}(\.\d{1,6}){0,3}$/.test(value)
 
 const versionSchema = z
   .string()
   .trim()
-  .max(32, '版本号最多 32 个字符')
-  .refine(
-    (value) => value === '' || /^\d{1,6}(\.\d{1,6}){0,3}$/.test(value),
-    '版本号只能由 1–4 段数字组成',
-  )
+  .max(OPERATION_LOG_VERSION_MAX_LENGTH, '版本号最多 32 个字符')
+  .refine((value) => value === '' || isOperationLogVersion(value), '版本号只能由 1–4 段数字组成')
   .nullable()
   .default(null)
   .transform((value) => (value === '' ? null : value))

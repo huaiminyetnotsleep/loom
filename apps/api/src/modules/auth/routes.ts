@@ -1,6 +1,10 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
-import type { AuthDatabase } from '@loom/database/auth'
+import type { Database } from '@loom/database/domains'
 import { clearedSessionCookie, readSessionToken, sessionCookie } from '@loom/contracts/auth'
+import {
+  createOperationLogClientCollector,
+  type OperationLogClientCollector,
+} from '../operation-logs/client.js'
 import { createAuthService, type AuthState, type AuthServiceError } from './service.js'
 
 export interface AuthOptions {
@@ -13,6 +17,8 @@ export interface AuthOptions {
   now?: () => Date
   /** Only a platform adapter may supply a trusted client address. */
   clientIdentity?: (c: Context) => string | undefined
+  /** 请求级操作日志客户端采集器；缺省按 clientIdentity 创建，与其它业务模块共用时由 app 传入。 */
+  operationLogClient?: OperationLogClientCollector
 }
 
 /** 认证错误到 HTTP 状态码的统一映射。值需满足 Hono 的状态类型。 */
@@ -26,12 +32,14 @@ const errorStatus: Record<AuthServiceError, 400 | 401 | 403 | 409 | 429 | 503> =
   invalid_credentials: 401,
 }
 
-export function createAuth(db: AuthDatabase, options: AuthOptions) {
+export function createAuth(db: Database, options: AuthOptions) {
   const service = createAuthService(db, {
     now: options.now,
     setupToken: options.setupToken,
     passwordIterations: options.passwordIterations,
   })
+  const logClient =
+    options.operationLogClient ?? createOperationLogClientCollector(options.clientIdentity)
 
   // Cookie 安全标志按请求解析；布尔值视为所有请求相同的静态判断。
   const secureOf = (c: Context): boolean =>
@@ -53,7 +61,8 @@ export function createAuth(db: AuthDatabase, options: AuthOptions) {
 
   // 首次初始化：仅在未设置密码时可用；成功即建立会话，直接进入应用。
   routes.post('/api/auth/setup', async (c) => {
-    const result = await service.setup(await c.req.json().catch(() => null))
+    const body = await c.req.json().catch(() => null)
+    const result = await service.setup(body, logClient.fromRequest(c))
     if (!result.ok) return c.json({ error: result.error }, errorStatus[result.error])
     c.header('set-cookie', sessionCookie(result.value.token, result.value.expiresAt, secureOf(c)))
     return c.json({ ok: true }, 201)
@@ -61,7 +70,9 @@ export function createAuth(db: AuthDatabase, options: AuthOptions) {
 
   // 登录：先原子预留来源配额，再验证密码并创建会话。
   routes.post('/api/auth/login', async (c) => {
-    const result = await service.login(await c.req.json().catch(() => null), identityOf(c))
+    const body = await c.req.json().catch(() => null)
+    const identity = identityOf(c)
+    const result = await service.login(body, identity, logClient.fromTrustedAddress(c, identity))
     if (!result.ok) return c.json({ error: result.error }, errorStatus[result.error])
     c.header('set-cookie', sessionCookie(result.value.token, result.value.expiresAt, secureOf(c)))
     return c.json({ ok: true })
@@ -69,7 +80,7 @@ export function createAuth(db: AuthDatabase, options: AuthOptions) {
 
   // 登出：删除服务端会话并清除 Cookie；未携带会话时同样返回成功（幂等）。
   routes.post('/api/auth/logout', async (c) => {
-    await service.logout(tokenOf(c))
+    await service.logout(tokenOf(c), logClient.fromRequest(c))
     c.header('set-cookie', clearedSessionCookie(secureOf(c)))
     return c.json({ ok: true })
   })

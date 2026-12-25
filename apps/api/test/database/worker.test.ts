@@ -85,7 +85,87 @@ it('runs shared repository code and per-source login limits in a real local Work
       expect((await login('203.0.113.10', 'wrong-password')).status).toBe(401)
     }
     expect((await login('203.0.113.10', PASSWORD)).status).toBe(429)
-    expect((await login('198.51.100.20', PASSWORD)).status).toBe(200)
+    const finalLogin = await postJson(
+      '/api/auth/login',
+      { password: PASSWORD },
+      {
+        'cf-connecting-ip': '198.51.100.20',
+        'user-agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      },
+    )
+    expect(finalLogin.status).toBe(200)
+
+    // Worker 在响应返回前等待日志写入完成：初始化、同源登录、5 次密码失败与另一来源成功共 8 条。
+    const logsResponse = await mf.dispatchFetch(
+      'http://localhost/api/operation-logs?module=auth&range=7d',
+      { headers: { cookie } },
+    )
+    expect(logsResponse.status).toBe(200)
+    const logsBody = (await logsResponse.json()) as {
+      total: number
+      logs: Array<{
+        id: number
+        action: string
+        result: string
+        reason_code: string | null
+        client_ip: string | null
+        device_type: string | null
+        browser: string | null
+        browser_version: string | null
+      }>
+    }
+    expect(logsBody.total).toBe(8)
+    expect(logsBody.logs[0]).toMatchObject({
+      id: 8,
+      action: 'login',
+      result: 'success',
+      reason_code: null,
+      client_ip: '198.51.100.20',
+      device_type: 'desktop',
+      browser: 'chrome',
+      browser_version: '131.0.0.0',
+    })
+    expect(
+      logsBody.logs.slice(1, 6).map((log) => ({
+        action: log.action,
+        result: log.result,
+        reason_code: log.reason_code,
+        client_ip: log.client_ip,
+      })),
+    ).toEqual(
+      Array.from({ length: 5 }, () => ({
+        action: 'login',
+        result: 'failure',
+        reason_code: 'invalid_credentials',
+        client_ip: '203.0.113.10',
+      })),
+    )
+    expect(logsBody.logs[6]).toMatchObject({
+      id: 2,
+      action: 'login',
+      result: 'success',
+      client_ip: '192.0.2.44',
+    })
+    expect(logsBody.logs[7]).toMatchObject({
+      id: 1,
+      action: 'setup',
+      result: 'success',
+      // 本地 Miniflare 自动为未显式指定来源的请求注入 CF-Connecting-IP: 127.0.0.1。
+      client_ip: '127.0.0.1',
+    })
+    const detailResponse = await mf.dispatchFetch('http://localhost/api/operation-logs/1', {
+      headers: { cookie },
+    })
+    expect(detailResponse.status).toBe(200)
+    expect(await detailResponse.json()).toMatchObject({
+      id: 1,
+      module: 'auth',
+      action: 'setup',
+      result: 'success',
+      client_ip: '127.0.0.1',
+      targets: null,
+    })
 
     // 缺少 D1 binding 时应明确失败，而不是以“健康”状态继续运行。
     const withoutDb = new Miniflare(

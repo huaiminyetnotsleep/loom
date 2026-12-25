@@ -15,6 +15,7 @@ import {
 } from '../../src/modules/operation-logs/service.js'
 import {
   applyFixtureMigrations,
+  clearOperationLogs,
   cookieOf,
   d1Fixture,
   post,
@@ -102,6 +103,8 @@ const setupApp = async (
     password: PASSWORD,
   })
   expect(setup.status).toBe(201)
+  // 隔离测试前置的初始化日志，保持本文件只验证显式写入记录与查询行为的基线。
+  await clearOperationLogs(fixture.db)
   return { fixture, app, cookie: cookieOf(setup) }
 }
 
@@ -208,6 +211,8 @@ for (const [name, createFixture] of [
       })
       expect(setup.status).toBe(201)
       const cookie = cookieOf(setup)
+      // 初始化成功会写一条 auth:setup；清掉前置事件并重置编号，保持本用例空日志基线。
+      await clearOperationLogs(fixture.db)
 
       const empty = await app.request('/api/operation-logs', { headers: { cookie } })
       expect(empty.status).toBe(200)

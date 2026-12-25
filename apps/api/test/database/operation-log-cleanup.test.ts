@@ -16,6 +16,7 @@ import {
 } from '../../src/modules/operation-logs/service.js'
 import {
   applyFixtureMigrations,
+  clearOperationLogs,
   cookieOf,
   d1Fixture,
   post,
@@ -84,6 +85,8 @@ const setupApp = async (
   })
   const setup = await post(app, '/api/auth/setup', { setupToken: SETUP_TOKEN, password: PASSWORD })
   expect(setup.status).toBe(201)
+  // 隔离初始化自动写入的 auth:setup，避免与本文件显式构造的清理数据混淆。
+  await clearOperationLogs(db)
   return { app, cookie: cookieOf(setup) }
 }
 

@@ -80,9 +80,17 @@ export function auth(db: AuthDatabase) {
       return rows.length === 1
     },
 
-    /** 删除指定会话（登出）。 */
-    async deleteSession(tokenHash: string): Promise<void> {
-      await db.run('DELETE FROM auth_session WHERE token_hash = ?', [tokenHash])
+    /**
+     * 删除指定会话（登出），保持原有删除行为（过期行也照常删除）；
+     * 以 `RETURNING expires_at` 返回被删行的到期时间，行不存在（重复或无效退出）返回 null。
+     * 单条语句在 Node SQLite 与 D1 上口径一致，不依赖 `changes`。
+     */
+    async deleteSession(tokenHash: string): Promise<string | null> {
+      const rows = await db.all<{ expires_at: string }>(
+        'DELETE FROM auth_session WHERE token_hash = ? RETURNING expires_at',
+        [tokenHash],
+      )
+      return rows[0]?.expires_at ?? null
     },
   }
 }

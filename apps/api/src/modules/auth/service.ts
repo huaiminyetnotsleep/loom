@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { auth, type AuthDatabase } from '@loom/database/auth'
+import { auth } from '@loom/database/auth'
+import type { Database } from '@loom/database/domains'
 import {
   PASSWORD_MIN_LENGTH,
   SETUP_TOKEN_MIN_LENGTH,
@@ -11,6 +12,12 @@ import {
   verifyPassword,
   type AuthState,
 } from '@loom/contracts/auth'
+import {
+  emptyOperationLogClient,
+  type OperationLogClientFields,
+  type OperationLogReasonCode,
+} from '@loom/contracts/operation-logs'
+import { createOperationLogService } from '../operation-logs/service.js'
 
 export type { AuthState }
 
@@ -42,16 +49,47 @@ export type AuthServiceError =
 
 export type AuthServiceResult<T> = { ok: true; value: T } | { ok: false; error: AuthServiceError }
 
+const clientFieldsOf = (client: OperationLogClientFields) => ({
+  client_ip: client.client_ip,
+  device_type: client.device_type,
+  browser: client.browser,
+  browser_version: client.browser_version,
+  os: client.os,
+  os_version: client.os_version,
+})
+
 /**
  * 认证业务服务：初始化、登录、登出与会话校验。
- * `now` 用于限速窗口与过期清理；可信来源由路由层提取后作为 login 参数传入。
+ * `now` 用于限速窗口、日志时间与过期清理；可信来源由路由层提取后作为 login 参数传入，
+ * 日志用的完整客户端快照由路由层按请求采集后传入（不保存请求或身份到全局）。
  */
 export function createAuthService(
-  db: AuthDatabase,
+  db: Database,
   options: { now?: () => Date; setupToken?: string; passwordIterations?: number } = {},
 ) {
   const repo = auth(db)
   const now = options.now ?? (() => new Date())
+  const operationLog = createOperationLogService(db, { now })
+
+  /**
+   * 业务结果确认后记录一条认证事件并等待写入完成（Worker 请求生命周期内可靠落库）。
+   * 写入口自身捕获校验/存储/时钟异常并输出固定告警返回 false；日志失败不改变认证结果，
+   * 这里不重复告警。调用方只传封闭字段，绝不传请求体、令牌、Cookie 或原始 UA。
+   */
+  const recordAuthEvent = async (
+    action: 'setup' | 'login' | 'logout',
+    result: 'success' | 'failure',
+    client: OperationLogClientFields,
+    reason_code?: Extract<OperationLogReasonCode, 'invalid_credentials'>,
+  ): Promise<void> => {
+    await operationLog.record({
+      module: 'auth',
+      action,
+      result,
+      ...(reason_code === undefined ? {} : { reason_code }),
+      ...clientFieldsOf(client),
+    })
+  }
 
   const startSession = async (): Promise<AuthSession> => {
     const token = newSessionToken()
@@ -75,8 +113,14 @@ export function createAuthService(
     /** 校验会话令牌；无令牌视为未认证。 */
     isAuthenticated,
 
-    /** 首次初始化：仅在未设置密码时可用；须先通过初始化令牌校验，成功即建立会话。 */
-    async setup(body: unknown): Promise<AuthServiceResult<AuthSession>> {
+    /**
+     * 首次初始化：仅在未设置密码时可用；须先通过初始化令牌校验，成功即建立会话。
+     * 仅首次成功记录一条 setup 事件（不额外记登录）；失败、令牌错误与畸形输入不记录。
+     */
+    async setup(
+      body: unknown,
+      client: OperationLogClientFields = emptyOperationLogClient(),
+    ): Promise<AuthServiceResult<AuthSession>> {
       if (await repo.getUser()) return { ok: false, error: 'already_setup' }
       const expected = options.setupToken
       // 服务端未配置令牌，或配置值过短不可接受：拒绝初始化并说明原因。
@@ -102,11 +146,20 @@ export function createAuthService(
         },
         now().toISOString(),
       )
-      return { ok: true, value: await startSession() }
+      const session = await startSession()
+      await recordAuthEvent('setup', 'success', client)
+      return { ok: true, value: session }
     },
 
-    /** 登录：先原子预留来源配额，再验证密码并创建会话。 */
-    async login(body: unknown, identity?: string): Promise<AuthServiceResult<AuthSession>> {
+    /**
+     * 登录：先原子预留来源配额，再验证密码并创建会话。
+     * 仅在登录成功或实际密码校验失败时各记一条；畸形输入、未初始化与限流 429 不记录。
+     */
+    async login(
+      body: unknown,
+      identity?: string,
+      client: OperationLogClientFields = emptyOperationLogClient(),
+    ): Promise<AuthServiceResult<AuthSession>> {
       const parsed = authLoginSchema.safeParse(body)
       if (!parsed.success) return { ok: false, error: 'invalid_input' }
       const user = await repo.getUser()
@@ -121,17 +174,37 @@ export function createAuthService(
         hash: user.password_hash,
         iterations: user.password_iterations,
       })
-      if (!valid) return { ok: false, error: 'invalid_credentials' }
+      if (!valid) {
+        await recordAuthEvent('login', 'failure', client, 'invalid_credentials')
+        return { ok: false, error: 'invalid_credentials' }
+      }
       const [, session] = await Promise.all([
         repo.deleteExpiredSessions(current.toISOString()),
         startSession(),
       ])
+      await recordAuthEvent('login', 'success', client)
       return { ok: true, value: session }
     },
 
-    /** 登出：删除当前令牌对应会话；无令牌时同样视为成功（幂等）。 */
-    async logout(token: string | undefined): Promise<void> {
-      if (token) await repo.deleteSession(await sha256Hex(token))
+    /**
+     * 登出：删除当前令牌对应会话；无令牌时同样视为成功（幂等）。
+     * 只有确实撤销了尚未过期的有效会话才记录一条 logout 事件；重复、无效或过期会话不记录。
+     */
+    async logout(
+      token: string | undefined,
+      client: OperationLogClientFields = emptyOperationLogClient(),
+    ): Promise<void> {
+      if (!token) return
+      const expiresAt = await repo.deleteSession(await sha256Hex(token))
+      if (expiresAt === null) return
+      let current: string
+      try {
+        current = now().toISOString()
+      } catch {
+        // 时钟异常只影响能否判定会话是否有效，不改变已完成的退出结果。
+        return
+      }
+      if (expiresAt > current) await recordAuthEvent('logout', 'success', client)
     },
 
     /** 创建新会话：生成随机令牌、记录哈希并返回原文与到期时间。 */

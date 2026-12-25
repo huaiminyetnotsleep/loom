@@ -1,6 +1,6 @@
-# 操作日志（基础设施、只读查询与过期清理）
+# 操作日志（基础设施、认证采集与只读查询）
 
-本阶段实现操作日志的数据库表、共享写入契约、服务端安全写入口、受保护的只读查询 API 与 30×24 小时过期清理；认证/业务写入点的接入、设备与 IP 采集和前端界面由后续任务完成。当前业务路由不会自动产生日志。
+本阶段实现操作日志的数据库表、共享写入契约、服务端安全写入口、请求级客户端来源采集、认证事件接入、受保护的只读查询 API 与 30×24 小时过期清理；域名 / 站点 / 账号业务写入点的接入与前端界面由后续任务完成。目前只有认证事件会自动产生日志。
 
 ## 存储与安全边界
 
@@ -11,9 +11,36 @@
 - 目标快照：单对象事件用 `object_id` 与 `object_name`（账号只有编号，`object_name` 恒为 null；认证事件没有对象）。批量删除与站点账号名单用 `targets` 数组：域名/站点目标为 `{ type, id, name }`（域名名称须符合规范化域名格式，站点名称为去首尾空格后 1–50 字符），账号目标为 `{ type: 'account', id, change: 'added' | 'removed' }`。`targets` 只要出现就必须是非空数组（`[]` 一律拒绝），因此任何合法写入都能在列表与详情回读。
 - 客户端信息全部可空：`client_ip`（可信 IPv4/IPv6）、`device_type`、`browser`、`browser_version`、`os`、`os_version`。版本只接受 1–4 段数字（如 `131.0.6778.86`），无法识别时为 null；没有浏览器/系统类型时不能带对应版本。原始 UA 没有存储列。
 
+## 认证事件（已接入）
+
+认证服务在确认业务结果后，通过同一个安全写入口（`record`）记录封闭字段，并等待写入完成（保证 Worker 请求生命周期内落库；写日志失败不改变认证结果）：
+
+| 触发               | 事件                                                 | 说明                                                                            |
+| ------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 首次初始化成功     | `auth` / `setup` / `success`                         | 仅首次成功记录一条，不额外记录登录                                              |
+| 登录成功           | `auth` / `login` / `success`                         | 创建新会话后记录                                                                |
+| 实际密码校验失败   | `auth` / `login` / `failure` / `invalid_credentials` | 仅密码校验失败；响应体仍只有 `{ error: 'invalid_credentials' }`，不泄露更多信息 |
+| 有效会话被退出撤销 | `auth` / `logout` / `success`                        | 仅当对应会话行存在、尚未过期并被删除时记录一次                                  |
+
+以下情况不记录：初始化失败（`already_setup`、`invalid_setup_token`、`setup_token_unconfigured`、`invalid_input`）、登录畸形输入 / 未初始化 / 被限流拦截的 `429 locked_out`、未认证或只读请求（含 `/api/auth/state`、业务资源读取与操作日志读取）、跨站 Origin 拒绝、重复 / 无效 / 已过期令牌的退出，以及查询参数或业务校验失败。认证事件不带对象编号、对象名称、目标快照或变更字段；不记录登录名、密码、令牌、Cookie、请求体或原始异常。会话删除语句改用 `DELETE … RETURNING expires_at`：保持原有删除行为（过期行同样删除），同时精确判断是否确实撤销了有效会话。
+
+## 客户端来源采集（请求级，后续业务模块直接复用）
+
+- 采集器在 `apps/api/src/modules/operation-logs/client.ts`：`createOperationLogClientCollector(clientIdentity)` 在 `createApp` 内创建一次并传给认证路由（域名 / 站点 / 账号路由可复用同一实例）。采集器不保存请求、身份或 UA 状态；每次调用返回一份普通字段快照（`OperationLogClientFields`），由路由传给服务层，不存在跨请求可变全局。
+- 路由按需调用 `fromRequest(c)`；登录路由已为限速取得可信来源时用 `fromTrustedAddress(c, identity)` 复用同一结果，避免重复调用平台适配器。平台适配器抛错或返回缺失 / 非法地址只把 `client_ip` 降级为 null，事件仍按其余字段记录；登录限速来源的原有取值与错误行为不变。
+- `client_ip` 只来自 `AppOptions.clientIdentity`：Node/Docker 的 `nodeAppOptions`（直连时取连接远端地址；仅在 `LOOM_TRUST_PROXY=1` 时取 `X-Forwarded-For` 最后一项，开关语义与提示不变），Worker 取 Cloudflare 边缘覆盖的 `CF-Connecting-IP`。采集器自身不读取 `X-Forwarded-For`、`X-Real-IP` 等任意转发头；未配置平台适配器时 `client_ip` 恒为 null。地址去除首尾空白后按共享契约的 IPv4/IPv6 校验，非法、超长（>45 字符）或带端口 / 括号 / 多值等一律降级为 null。
+- 设备信息来自客户端自报的 `User-Agent`，只输出封闭枚举与版本，不保存原始 UA，不调用外部查询或缓存：
+  - 缺失、空白、含控制字符、超过 1024 个字符或无法识别时，设备类型 / 浏览器 / 系统及版本全部为 null（事件仍记录）。
+  - `device_type`：爬虫与自动化客户端（如 Googlebot、bingbot、HeadlessChrome）记 `bot` 且不推断浏览器 / 系统；iPad、平板标记或未带 `Mobile` 的 Android 记 `tablet`；iPhone/iPod、带 `Mobile` 的 Android、Windows Phone 等记 `mobile`；Windows NT、Macintosh、X11、Linux、CrOS 记 `desktop`；其余仅能识别浏览器或系统时记 `other`，无法识别时 null。
+  - `browser` 按顺序识别 Edge（`Edg/`、`EdgA/`、`EdgiOS/`、旧 `Edge/`）、Opera（`OPR/`、`OPiOS/`、`OPT/`、旧 `Opera/`）、Samsung Internet、已知的其它浏览器 / 应用内 WebView（Vivaldi、YaBrowser、UCBrowser、微信 / Line / Facebook / Instagram 等）→ `other`、Firefox（含 `FxiOS/`）、Chrome（含 `CriOS/`）、Safari（仅 Apple 平台的 `Version/` + `Safari/`）；其余仅带 WebKit / Gecko 标记的记 `other`。先识别派生浏览器，避免把内嵌 Chrome / Safari 标记误判为 Chrome / Safari；Safari 版本取 `Version/`，Chrome / Edge / Opera / Firefox / Samsung 取各自产品标记版本。
+  - `os`：iOS（`iPhone`/`iPad`/`iPod`，版本取 `OS x_y`）、Android（版本取 `Android x`）、ChromeOS（版本取 `CrOS <架构> <版本>`）、Windows（`Windows NT x.y`）、macOS（`Mac OS X 10_15_7` 归一为 `10.15.7`）、Linux（无版本）；Windows Phone 与 BSD / Solaris 等记 `other`。不做 UA 之外的推断（例如 iPadOS 桌面模式伪装成 Macintosh 时按 macOS 记录）。
+  - 版本必须是 1–4 段、每段最多 6 位数字且总长不超过 32（与写入契约和数据库约束一致），否则该版本记为 null；有版本时必有对应浏览器或系统类型。
+  - 解析只在请求内做有界正则匹配，输入长度上限 1024 字符。
+
 ## 写入约定（后续业务接入使用）
 
 - 共享契约在 `@loom/contracts/operation-logs`：`operationLogEventSchema` 校验封闭类型、动作与结果/原因码矩阵、对象与目标规则、字段名白名单。可用 `emptyOperationLogClient()` 作为尚未采集客户端信息时的全空占位。
+- 域名 / 站点 / 账号模块接入时直接复用请求级采集器：路由在请求内调用一次 `operationLogClient.fromRequest(c)` 取得普通客户端快照，随业务参数传给服务层（不要把 `Context`、请求对象、令牌或原始 UA 传进服务，也不要存到模块级变量）；服务层确认业务结果后调用 `record({ ...event, ...client })` 并等待完成。只对契约列出的真实成功 / 失败 / 部分完成事件写入；未认证、只读、校验失败、限流或没有实际变化的操作不写，不在中间件或通用路由上给所有请求打点。`record` 的返回值和固定告警由入口统一处理，调用点不改变业务结果、不重复告警或记录错误。
 - 共用安全写入口：`createOperationLogService(db, { now }).record(event)`。时间由服务端生成（不接受外部时间戳）；校验失败、存储异常或时钟异常都只输出一条固定的服务端告警（不含事件载荷、原始异常或敏感数据）并返回 `false`，不抛出。后续业务接入必须先完成业务，再调用写入口；不得因为返回 `false` 把已成功的业务改成失败，也不得在接入点重复打印告警或错误（避免双报）。实际没有增减的操作不要调用写入口。
 - 动作/结果/原因码矩阵：
   - 认证：`setup`（success / failure：already_setup、invalid_setup_token、setup_token_unconfigured、invalid_input）、`login`（success / failure：invalid_credentials、locked_out、not_setup、invalid_input）、`logout`（仅 success，有效退出才记录）。
