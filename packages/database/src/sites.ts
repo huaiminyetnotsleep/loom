@@ -41,22 +41,34 @@ const withAccountCount =
 
 /** 站点表仓储。名称唯一性由列上的 NOCASE 约束兜底，服务端还会先查后插返回 409。 */
 export function sites(db: Database) {
+  interface SiteCreateInput {
+    name: string
+    url: string
+    category: string | null
+    icon_url: string | null
+    notes: string | null
+  }
   return {
-    /** 插入站点（主键自增，新建一律启用），并回读完整行返回。 */
-    async create(input: {
-      name: string
-      url: string
-      category: string | null
-      icon_url: string | null
-      notes: string | null
-    }) {
+    /**
+     * 插入站点（主键自增，新建一律启用），并回读完整行返回。
+     * `inserted` 是本次实际写入的规范化字段（含默认启用）与插入编号，供创建日志使用，
+     * 不受插入与回读之间并发修改同一行的影响。
+     */
+    async createWithInserted(
+      input: SiteCreateInput,
+    ): Promise<{ created: SiteRecord; inserted: SiteRecord }> {
       const { lastRowId } = await db.run(
         'INSERT INTO sites (name, url, category, icon_url, notes, is_active) VALUES (?, ?, ?, ?, ?, 1)',
         [input.name, input.url, input.category, input.icon_url, input.notes],
       )
-      const created = await this.get(Number(lastRowId))
+      const id = Number(lastRowId)
+      const created = await this.get(id)
       if (!created) throw new Error('Failed to read back created site')
-      return created
+      return { created, inserted: { id, ...input, is_active: true } }
+    },
+    /** 插入站点并返回回读的完整行。 */
+    async create(input: SiteCreateInput) {
+      return (await this.createWithInserted(input)).created
     },
     /** 按主键查询，不存在返回 null。 */
     async get(id: number) {
@@ -160,7 +172,7 @@ export function sites(db: Database) {
       )
       return changes
     },
-    /** 整行更新（含启用开关）；调用方负责先合并补全。 */
+    /** 整行更新（含启用开关）；调用方负责先合并补全。返回是否确实更新到行。 */
     async update(
       id: number,
       values: {
@@ -171,9 +183,9 @@ export function sites(db: Database) {
         notes: string | null
         is_active: boolean
       },
-    ) {
-      await db.run(
-        'UPDATE sites SET name = ?, url = ?, category = ?, icon_url = ?, notes = ?, is_active = ? WHERE id = ?',
+    ): Promise<boolean> {
+      const rows = await db.all<{ id: number }>(
+        'UPDATE sites SET name = ?, url = ?, category = ?, icon_url = ?, notes = ?, is_active = ? WHERE id = ? RETURNING id',
         [
           values.name,
           values.url,
@@ -184,10 +196,15 @@ export function sites(db: Database) {
           id,
         ],
       )
+      return rows.length > 0
     },
-    /** 按主键删除。 */
-    async delete(id: number) {
-      await db.run('DELETE FROM sites WHERE id = ?', [id])
+    /** 按主键删除并返回实际删除的行（含当时名称）；不存在时返回 null。 */
+    async delete(id: number): Promise<{ id: number; name: string } | null> {
+      const rows = await db.all<{ id: number; name: string }>(
+        'DELETE FROM sites WHERE id = ? RETURNING id, name',
+        [id],
+      )
+      return rows[0] ?? null
     },
     /**
      * 整批删除：目标条目（id + 名称、网址快照）整体绑定为一个 JSON 数组参数
@@ -196,13 +213,17 @@ export function sites(db: Database) {
      * 两个门槛都是整批级别：目标 id 必须全部存在（计数相等），且每条记录的
      * 名称与网址必须与快照逐字一致（名称用 BINARY 比较，不受列上 NOCASE 影响，
      * 大小写不同的改名同样视为已变化）。任一门槛不成立时整批一行都不删——
-     * 用 RETURNING 取回实际删除的行来计数，等于条目数说明全部删除，0 说明
-     * 快照过期或记录已变化，不可能出现只删掉一部分。
+     * 用 RETURNING 取回实际删除的行（编号与当时名称）来计数与记录目标快照，
+     * 等于条目数说明全部删除，空数组说明快照过期或记录已变化，不可能出现只删掉
+     * 一部分。
      * 不用 meta.changes：D1 会把触发器与外键连带改动的行计入 changes（
      * sites 上的删除触发器会连带更新账号的 site_ids），Node 不会，行数会对不上。
      */
-    async deleteBatch(itemsJson: string, count: number): Promise<number> {
-      const rows = await db.all<{ id: number }>(
+    async deleteBatch(
+      itemsJson: string,
+      count: number,
+    ): Promise<Array<{ id: number; name: string }>> {
+      return db.all<{ id: number; name: string }>(
         `DELETE FROM sites
          WHERE id IN (
              SELECT CAST(json_extract(je.value, '$.id') AS INTEGER) FROM json_each(?) AS je
@@ -218,10 +239,9 @@ export function sites(db: Database) {
              WHERE s.name <> (json_extract(je.value, '$.name') COLLATE BINARY)
                 OR s.url <> json_extract(je.value, '$.url')
            )
-         RETURNING id`,
+         RETURNING id, name`,
         [itemsJson, itemsJson, count, itemsJson],
       )
-      return rows.length
     },
   }
 }

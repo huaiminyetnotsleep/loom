@@ -17,7 +17,7 @@ import {
   type OperationLogClientFields,
   type OperationLogReasonCode,
 } from '@loom/contracts/operation-logs'
-import { createOperationLogService } from '../operation-logs/service.js'
+import { clientFieldsOf, createOperationLogService } from '../operation-logs/service.js'
 
 export type { AuthState }
 
@@ -48,15 +48,6 @@ export type AuthServiceError =
   | 'invalid_credentials'
 
 export type AuthServiceResult<T> = { ok: true; value: T } | { ok: false; error: AuthServiceError }
-
-const clientFieldsOf = (client: OperationLogClientFields) => ({
-  client_ip: client.client_ip,
-  device_type: client.device_type,
-  browser: client.browser,
-  browser_version: client.browser_version,
-  os: client.os,
-  os_version: client.os_version,
-})
 
 /**
  * 认证业务服务：初始化、登录、登出与会话校验。

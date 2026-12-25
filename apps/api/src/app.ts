@@ -69,9 +69,9 @@ export function createApp(options: AppOptions) {
     operationLogClient,
   })
   app.route('/', routes)
-  app.route('/', createDomainRoutes(db, requireAuth))
-  app.route('/', createSiteRoutes(db, requireAuth, options.now))
-  app.route('/', createAccountRoutes(db, requireAuth, options.now))
+  app.route('/', createDomainRoutes(db, requireAuth, { operationLogClient, now: options.now }))
+  app.route('/', createSiteRoutes(db, requireAuth, { operationLogClient, now: options.now }))
+  app.route('/', createAccountRoutes(db, requireAuth, { operationLogClient, now: options.now }))
   app.route(
     '/',
     createOperationLogRoutes(

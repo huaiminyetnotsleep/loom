@@ -102,8 +102,14 @@ export function accounts(db: Database) {
      * site_ids 的存在性门槛与写入在同一条 INSERT 里：任一编号不存在时 SELECT
      * 不产出行，整条语句一行都不写（RETURNING 也无行），返回 null 由服务层
      * 映射为 400；请求未带 site_ids 时按空数组处理，门槛对空数组恒成立。
+     * `inserted` 是本次实际写入的规范化字段与插入编号，供创建日志使用，
+     * 不受插入与回读之间并发修改同一行的影响。
      */
-    async create(input: AccountInput, now: string): Promise<AccountRecord | null> {
+    async createWithInserted(
+      input: AccountInput,
+      now: string,
+    ): Promise<{ created: AccountRecord; inserted: Omit<AccountRecord, 'sites'> } | null> {
+      const siteIds = input.site_ids ?? []
       const rows = await db.all<{ id: number }>(
         `INSERT INTO accounts (name, identifier, email, tags, site_ids, password_location, notes, is_active, created_at, updated_at)
          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
@@ -114,19 +120,39 @@ export function accounts(db: Database) {
           input.identifier,
           input.email,
           JSON.stringify(input.tags),
-          JSON.stringify(input.site_ids ?? []),
+          JSON.stringify(siteIds),
           input.password_location,
           input.notes,
           input.is_active ? 1 : 0,
           now,
           now,
-          JSON.stringify(input.site_ids ?? []),
+          JSON.stringify(siteIds),
         ],
       )
       if (rows.length === 0) return null
-      const created = await this.get(rows[0].id)
+      const id = rows[0].id
+      const created = await this.get(id)
       if (!created) throw new Error('Failed to read back created account')
-      return created
+      return {
+        created,
+        inserted: {
+          id,
+          name: input.name ?? null,
+          identifier: input.identifier,
+          email: input.email ?? null,
+          tags: input.tags,
+          site_ids: siteIds,
+          password_location: input.password_location ?? null,
+          notes: input.notes ?? null,
+          is_active: input.is_active,
+          created_at: now,
+          updated_at: now,
+        },
+      }
+    },
+    /** 插入账号并返回回读的完整记录；存在性门槛不成立时返回 null。 */
+    async create(input: AccountInput, now: string): Promise<AccountRecord | null> {
+      return (await this.createWithInserted(input, now))?.created ?? null
     },
 
     /** 按主键查询带站点引用的记录，不存在返回 null。 */
@@ -281,7 +307,8 @@ export function accounts(db: Database) {
     /**
      * 站点账号名单的预检查读取：名单编号中真实存在的账号（名称、登录账号、
      * 当前站点数、是否已挂目标站点）。服务层据此给出存在性与 ACCOUNT_SITES_MAX
-     * 上限的明确 400 文案；正确性不依赖它，由 setSiteAccounts 的语句门槛兜底。
+     * 上限的明确 400 文案；正确性不依赖它，由 removeSiteAccounts / addSiteAccounts
+     * 的语句门槛兜底。
      */
     async rosterAccounts(rosterJson: string, siteId: number): Promise<RosterAccountRow[]> {
       return db.all<RosterAccountRow>(
@@ -295,41 +322,51 @@ export function accounts(db: Database) {
     },
 
     /**
-     * 站点账号名单写入：两条按集合条件的单条 UPDATE（先移除后添加），SQLite 与
-     * D1 都按单语句原子执行，不逐个账号发 UPDATE，不使用事务；名单以单个 JSON
-     * 数组参数绑定（json_each 展开，参数不随条数增长）。
-     * - 移除：名单外、当前挂着该站点的账号，用 json_each 重建数组去掉该站点
-     *   （与迁移 0014 的删除触发器同一写法，剩余编号保持原顺序；全移空时
-     *   json_group_array 返回 '[]'）。
-     * - 添加：名单内、尚未挂该站点的账号，用 json_insert '$[#]' 追加到末尾
-     *   （CAST 让存储值不随驱动把 JS 数字绑成 REAL 还是 INTEGER 而变化，始终
-     *   是 JSON 整数）。WHERE 与写入同语句带四道门槛，正确性不依赖先查后写：
-     *   编号在名单里（名单外的编号匹配不到行，即账号真实存在）、站点仍存在
-     *   （并发删除时一个悬空编号都不写）、站点数小于 ACCOUNT_SITES_MAX（并发
-     *   增长时跳过而不是写超限）、尚未挂该站点（重复请求幂等，不产生重复元素）。
-     * 两条语句之间失败（进程中断、驱动出错）会留下「已移除未添加」的中间状态，
-     * 名单比预期短；两条语句都按集合条件幂等，重试同一请求即收敛到正确结果。
-     * updated_at 只落在被真正改动的账号上。
+     * 站点账号名单写入的两步之一（先移除）：名单外、当前挂着该站点的账号，用
+     * json_each 重建数组去掉该站点（与迁移 0014 的删除触发器同一写法，剩余编号
+     * 保持原顺序；全移空时 json_group_array 返回 '[]'）。单条 UPDATE 原子执行，
+     * 不逐个账号发 UPDATE、不使用事务；名单以单个 JSON 数组参数绑定（json_each
+     * 展开，参数不随条数增长）。用 RETURNING 取回本语句实际改动的账号编号，
+     * 不受 D1 连带计数影响，供服务层记录真实名单变化。
      */
-    async setSiteAccounts(siteId: number, rosterJson: string, now: string): Promise<void> {
-      await db.run(
+    async removeSiteAccounts(siteId: number, rosterJson: string, now: string): Promise<number[]> {
+      const rows = await db.all<{ id: number }>(
         `UPDATE accounts
          SET site_ids = (SELECT json_group_array(je.value) FROM json_each(accounts.site_ids) AS je WHERE je.value <> ?),
              updated_at = ?
          WHERE EXISTS (SELECT 1 FROM json_each(accounts.site_ids) AS je WHERE je.value = ?)
-           AND id NOT IN (SELECT value FROM json_each(?))`,
+           AND id NOT IN (SELECT value FROM json_each(?))
+         RETURNING id`,
         [siteId, now, siteId, rosterJson],
       )
-      await db.run(
+      return rows.map((row) => row.id)
+    },
+
+    /**
+     * 站点账号名单写入的两步之二（后添加）：名单内、尚未挂该站点的账号，用
+     * json_insert '$[#]' 追加到末尾（CAST 让存储值不随驱动把 JS 数字绑成 REAL 还是
+     * INTEGER 而变化，始终是 JSON 整数）。WHERE 与写入同语句带四道门槛，正确性不
+     * 依赖先查后写：编号在名单里（名单外的编号匹配不到行，即账号真实存在）、站点
+     * 仍存在（并发删除时一个悬空编号都不写）、站点数小于 ACCOUNT_SITES_MAX（并发
+     * 增长时跳过而不是写超限）、尚未挂该站点（重复请求幂等，不产生重复元素）。
+     * 用 RETURNING 取回本语句实际改动的账号编号，供服务层记录真实名单变化；
+     * 两条语句之间失败（进程中断、驱动出错）会留下「已移除未添加」的中间状态，
+     * 名单比预期短；两条语句都按集合条件幂等，重试同一请求即收敛到正确结果。
+     * updated_at 只落在被真正改动的账号上。
+     */
+    async addSiteAccounts(siteId: number, rosterJson: string, now: string): Promise<number[]> {
+      const rows = await db.all<{ id: number }>(
         `UPDATE accounts
          SET site_ids = json_insert(accounts.site_ids, '$[#]', CAST(? AS INTEGER)),
              updated_at = ?
          WHERE id IN (SELECT value FROM json_each(?))
            AND EXISTS (SELECT 1 FROM sites WHERE sites.id = ?)
            AND json_array_length(accounts.site_ids) < ?
-           AND NOT EXISTS (SELECT 1 FROM json_each(accounts.site_ids) AS je WHERE je.value = ?)`,
+           AND NOT EXISTS (SELECT 1 FROM json_each(accounts.site_ids) AS je WHERE je.value = ?)
+         RETURNING id`,
         [siteId, now, rosterJson, siteId, ACCOUNT_SITES_MAX, siteId],
       )
+      return rows.map((row) => row.id)
     },
 
     /** 当前挂着某站点的账号编号（升序返回）；写入后供服务层核对实际名单。 */

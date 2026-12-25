@@ -17,12 +17,52 @@ import {
   type SiteRecord,
 } from '@loom/contracts/sites'
 import {
+  emptyOperationLogClient,
+  OPERATION_LOG_TOGGLE_DIRECTIONS,
+  type OperationLogClientFields,
+  type OperationLogTarget,
+} from '@loom/contracts/operation-logs'
+import { clientFieldsOf, createOperationLogService } from '../operation-logs/service.js'
+import {
   hasDuplicateIds,
   parseId,
   zodIssues,
   type ServiceIssues,
   type ServiceResult,
 } from '../shared/service-result.js'
+
+/** 新建站点时实际有值的字段名（按白名单顺序；不记录任何字段值）。 */
+const siteCreateChangedFields = (record: SiteRecord): string[] => {
+  const fields = ['name', 'url']
+  if (record.category !== null) fields.push('category')
+  if (record.icon_url !== null) fields.push('icon_url')
+  if (record.notes !== null) fields.push('notes')
+  if (!record.is_active) fields.push('is_active')
+  return fields
+}
+
+/** 更新站点时按规范化后的前后实际值比较，返回变更字段名（按白名单顺序）。 */
+const siteChangedFields = (before: SiteRecord, after: SiteRecord): string[] => {
+  const fields: string[] = []
+  if (after.name !== before.name) fields.push('name')
+  if (after.url !== before.url) fields.push('url')
+  if (after.category !== before.category) fields.push('category')
+  if (after.icon_url !== before.icon_url) fields.push('icon_url')
+  if (after.notes !== before.notes) fields.push('notes')
+  if (after.is_active !== before.is_active) fields.push('is_active')
+  return fields
+}
+
+/** 站点账号名单的实际增减目标：先列已移除（编号升序），再列已添加（编号升序）。 */
+const accountChangeTargets = (removed: readonly number[], added: readonly number[]) => {
+  const sortedRemoved = [...removed].sort((a, b) => a - b)
+  const sortedAdded = [...added].sort((a, b) => a - b)
+  const targets: OperationLogTarget[] = [
+    ...sortedRemoved.map((id): OperationLogTarget => ({ type: 'account', id, change: 'removed' })),
+    ...sortedAdded.map((id): OperationLogTarget => ({ type: 'account', id, change: 'added' })),
+  ]
+  return targets
+}
 
 export type SiteServiceError =
   | 'invalid_input'
@@ -62,6 +102,7 @@ const isPermutationOf = (a: readonly number[], b: readonly number[]) => {
 export function createSiteService(db: Database, now: () => Date = () => new Date()) {
   const repo = sites(db)
   const accountRepo = accounts(db)
+  const operationLog = createOperationLogService(db, { now })
 
   return {
     /** 按查询参数筛选、搜索并分页；`total` 为筛选后总数，每页默认 20 条。 */
@@ -82,20 +123,38 @@ export function createSiteService(db: Database, now: () => Date = () => new Date
     },
 
     /** 新建站点：先整体校验，再按名称查重（NOCASE），最后写入；新建一律启用。 */
-    async create(body: unknown): Promise<SiteServiceResult<SiteRecord>> {
+    async create(
+      body: unknown,
+      client: OperationLogClientFields = emptyOperationLogClient(),
+    ): Promise<SiteServiceResult<SiteRecord>> {
       const parsed = siteCreateSchema.safeParse(body)
       if (!parsed.success)
         return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
       if (await repo.findByName(parsed.data.name)) return { ok: false, error: 'duplicate_name' }
-      const created = await repo.create(parsed.data)
+      const { created, inserted } = await repo.createWithInserted(parsed.data)
+      // 创建日志只取本次实际插入的规范化数据与插入编号，不从插入后的整行回读推断。
+      await operationLog.record({
+        module: 'sites',
+        action: 'create',
+        result: 'success',
+        object_id: inserted.id,
+        object_name: inserted.name,
+        changed_fields: siteCreateChangedFields(inserted),
+        ...clientFieldsOf(client),
+      })
       return { ok: true, value: created }
     },
 
     /**
      * 部分更新：先校验 ID，再校验请求体，最后读取现有记录。
      * 某字段未带（undefined）沿用原值，带 null 清空；名称变了才查重。
+     * 仅实际只改启用状态时记为 toggle_active，其余实际变更记为一次 update。
      */
-    async patch(rawId: string, body: unknown): Promise<SiteServiceResult<SiteRecord>> {
+    async patch(
+      rawId: string,
+      body: unknown,
+      client: OperationLogClientFields = emptyOperationLogClient(),
+    ): Promise<SiteServiceResult<SiteRecord>> {
       const id = parseId(rawId)
       if (id === null) return { ok: false, error: 'invalid_id' }
       const parsed = sitePatchSchema.safeParse(body)
@@ -116,16 +175,52 @@ export function createSiteService(db: Database, now: () => Date = () => new Date
         const conflict = await repo.findByName(merged.name)
         if (conflict && conflict.id !== id) return { ok: false, error: 'duplicate_name' }
       }
-      await repo.update(id, merged)
-      return { ok: true, value: { id, ...merged } }
+      const updated = await repo.update(id, merged)
+      const result: SiteRecord = { id, ...merged }
+      if (updated) {
+        const changedFields = siteChangedFields(existing, result)
+        if (changedFields.length > 0) {
+          const onlyToggle = changedFields.length === 1 && changedFields[0] === 'is_active'
+          await operationLog.record({
+            module: 'sites',
+            action: onlyToggle ? 'toggle_active' : 'update',
+            result: 'success',
+            object_id: id,
+            object_name: result.name,
+            changed_fields: onlyToggle
+              ? [
+                  'is_active',
+                  result.is_active
+                    ? OPERATION_LOG_TOGGLE_DIRECTIONS[0]
+                    : OPERATION_LOG_TOGGLE_DIRECTIONS[1],
+                ]
+              : changedFields,
+            ...clientFieldsOf(client),
+          })
+        }
+      }
+      return { ok: true, value: result }
     },
 
     /** 删除站点；不存在时返回 not_found。 */
-    async remove(rawId: string): Promise<SiteServiceResult<undefined>> {
+    async remove(
+      rawId: string,
+      client: OperationLogClientFields = emptyOperationLogClient(),
+    ): Promise<SiteServiceResult<undefined>> {
       const id = parseId(rawId)
       if (id === null) return { ok: false, error: 'invalid_id' }
       if (!(await repo.get(id))) return { ok: false, error: 'not_found' }
-      await repo.delete(id)
+      const deleted = await repo.delete(id)
+      if (deleted !== null) {
+        await operationLog.record({
+          module: 'sites',
+          action: 'delete',
+          result: 'success',
+          object_id: deleted.id,
+          object_name: deleted.name,
+          ...clientFieldsOf(client),
+        })
+      }
       return { ok: true, value: undefined }
     },
 
@@ -138,7 +233,10 @@ export function createSiteService(db: Database, now: () => Date = () => new Date
      * 超过 D1 单字符串上限（见 SITE_BATCH_DELETE_MAX_JSON_BYTES）时整批不执行，
      * 返回 batch_too_large——线上 D1 会因超限失败，本地数据库复现不了。
      */
-    async batchDelete(body: unknown): Promise<SiteServiceResult<SiteBatchDeleteResultDto>> {
+    async batchDelete(
+      body: unknown,
+      client: OperationLogClientFields = emptyOperationLogClient(),
+    ): Promise<SiteServiceResult<SiteBatchDeleteResultDto>> {
       const parsed = siteBatchDeleteSchema.safeParse(body)
       if (!parsed.success)
         return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
@@ -153,8 +251,24 @@ export function createSiteService(db: Database, now: () => Date = () => new Date
       if (new TextEncoder().encode(itemsJson).length > SITE_BATCH_DELETE_MAX_JSON_BYTES)
         return { ok: false, error: 'batch_too_large' }
       const deleted = await repo.deleteBatch(itemsJson, siteIds.length)
-      if (deleted !== siteIds.length) return { ok: false, error: 'batch_conflict' }
-      return { ok: true, value: { deletedCount: deleted } }
+      if (deleted.length !== siteIds.length) return { ok: false, error: 'batch_conflict' }
+      const deletedNameById = new Map(deleted.map((row) => [row.id, row.name]))
+      const targets: OperationLogTarget[] = []
+      for (const item of siteIds) {
+        const name = deletedNameById.get(item.id)
+        if (name === undefined) break
+        targets.push({ type: 'site', id: item.id, name })
+      }
+      if (targets.length === siteIds.length) {
+        await operationLog.record({
+          module: 'sites',
+          action: 'batch_delete',
+          result: 'success',
+          targets,
+          ...clientFieldsOf(client),
+        })
+      }
+      return { ok: true, value: { deletedCount: deleted.length } }
     },
 
     /**
@@ -167,14 +281,19 @@ export function createSiteService(db: Database, now: () => Date = () => new Date
      * 名单，与预期不一致（并发改动账号、站点被并发删除）返回 400，不留下
      * 半套名单的 200 响应。
      */
-    async setAccounts(rawId: string, body: unknown): Promise<SiteServiceResult<SiteAccountsDto>> {
+    async setAccounts(
+      rawId: string,
+      body: unknown,
+      client: OperationLogClientFields = emptyOperationLogClient(),
+    ): Promise<SiteServiceResult<SiteAccountsDto>> {
       const id = parseId(rawId)
       if (id === null) return { ok: false, error: 'invalid_id' }
       const parsed = siteAccountsSetSchema.safeParse(body)
       if (!parsed.success)
         return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
       const { account_ids: accountIds } = parsed.data
-      if (!(await repo.get(id))) return { ok: false, error: 'not_found' }
+      const site = await repo.get(id)
+      if (!site) return { ok: false, error: 'not_found' }
 
       const rosterJson = JSON.stringify(accountIds)
       const roster = await accountRepo.rosterAccounts(rosterJson, id)
@@ -192,17 +311,58 @@ export function createSiteService(db: Database, now: () => Date = () => new Date
       }
       if (issues.length > 0) return { ok: false, error: 'invalid_input', issues }
 
-      await accountRepo.setSiteAccounts(id, rosterJson, now().toISOString())
-      const actual = await accountRepo.accountIdsOfSite(id)
+      const recordSetAccounts = async (
+        result: 'success' | 'partial',
+        removed: readonly number[],
+        added: readonly number[],
+        reasonCode?: 'partial_completion' | 'internal_error',
+      ) => {
+        try {
+          const targets = accountChangeTargets(removed, added)
+          if (targets.length === 0) return
+          await operationLog.record({
+            module: 'sites',
+            action: 'set_accounts',
+            result,
+            ...(reasonCode === undefined ? {} : { reason_code: reasonCode }),
+            object_id: site.id,
+            object_name: site.name,
+            targets,
+            ...clientFieldsOf(client),
+          })
+        } catch {
+          // 记录日志时的任何意外都不得改变或掩盖业务结果与业务异常。
+        }
+      }
+
+      const stamp = now().toISOString()
+      let removed: number[] = []
+      let added: number[] = []
+      try {
+        removed = await accountRepo.removeSiteAccounts(id, rosterJson, stamp)
+        added = await accountRepo.addSiteAccounts(id, rosterJson, stamp)
+      } catch (error) {
+        await recordSetAccounts('partial', removed, added, 'internal_error')
+        throw error
+      }
+      let actual: number[]
+      try {
+        actual = await accountRepo.accountIdsOfSite(id)
+      } catch (error) {
+        await recordSetAccounts('partial', removed, added, 'internal_error')
+        throw error
+      }
       const actualSorted = [...actual].sort((a, b) => a - b)
       const expectedSorted = [...accountIds].sort((a, b) => a - b)
       if (!sameIds(actualSorted, expectedSorted)) {
+        await recordSetAccounts('partial', removed, added, 'partial_completion')
         return {
           ok: false,
           error: 'invalid_input',
           issues: [{ path: 'account_ids', message: '部分账号未能按名单设置，请重试' }],
         }
       }
+      await recordSetAccounts('success', removed, added)
       return { ok: true, value: { accountIds } }
     },
 

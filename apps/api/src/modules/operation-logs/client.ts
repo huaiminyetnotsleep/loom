@@ -20,9 +20,12 @@ const hasControlCharacter = (value: string): boolean => {
   return false
 }
 
-/** 只接受平台可信适配器给出的合法 IPv4/IPv6；缺失、超长或非法值一律降级为 null。 */
-export function parseOperationLogClientIp(raw: string | undefined): string | null {
-  if (raw === undefined) return null
+/**
+ * 只接受平台可信适配器给出的合法 IPv4/IPv6；缺失、运行时非字符串、超长或非法值
+ * 一律安全降级为 null，不抛出、也不影响调用方的原始限速来源值。
+ */
+export function parseOperationLogClientIp(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
   const candidate = raw.trim()
   if (candidate.length === 0 || candidate.length > 45) return null
   const parsed = operationLogClientIpSchema.safeParse(candidate)

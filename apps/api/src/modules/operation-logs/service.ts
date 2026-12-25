@@ -6,6 +6,7 @@ import {
   OPERATION_LOG_RANGE_DAYS,
   operationLogEventSchema,
   operationLogListQuerySchema,
+  type OperationLogClientFields,
   type OperationLogDetailDto,
   type OperationLogListDto,
   type OperationLogRange,
@@ -30,6 +31,16 @@ export const OPERATION_LOG_CLEANUP_MAX_BATCHES = 20
 
 /** 读访问兜底的最小触发间隔：同一控制器内至少间隔 1 小时。 */
 export const OPERATION_LOG_CLEANUP_ACCESS_MIN_INTERVAL_MS = 60 * 60 * 1000
+
+/** 只取客户端快照的封闭字段写入事件，避免调用方传入的额外键进入日志。 */
+export const clientFieldsOf = (client: OperationLogClientFields) => ({
+  client_ip: client.client_ip,
+  device_type: client.device_type,
+  browser: client.browser,
+  browser_version: client.browser_version,
+  os: client.os,
+  os_version: client.os_version,
+})
 
 /** 详情 ID 仅接受无前导零的十进制正整数，且必须落在安全整数范围内。 */
 const parseOperationLogId = (raw: string): number | null => {

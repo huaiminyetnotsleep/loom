@@ -96,7 +96,8 @@ it('runs shared repository code and per-source login limits in a real local Work
     )
     expect(finalLogin.status).toBe(200)
 
-    // Worker 在响应返回前等待日志写入完成：初始化、同源登录、5 次密码失败与另一来源成功共 8 条。
+    // Worker 在响应返回前等待日志写入完成：账号创建的日志占 id 2，认证事件仍有 8 条
+    // （初始化、同源登录、5 次密码失败与另一来源成功）。
     const logsResponse = await mf.dispatchFetch(
       'http://localhost/api/operation-logs?module=auth&range=7d',
       { headers: { cookie } },
@@ -117,7 +118,7 @@ it('runs shared repository code and per-source login limits in a real local Work
     }
     expect(logsBody.total).toBe(8)
     expect(logsBody.logs[0]).toMatchObject({
-      id: 8,
+      id: 9,
       action: 'login',
       result: 'success',
       reason_code: null,
@@ -142,7 +143,7 @@ it('runs shared repository code and per-source login limits in a real local Work
       })),
     )
     expect(logsBody.logs[6]).toMatchObject({
-      id: 2,
+      id: 3,
       action: 'login',
       result: 'success',
       client_ip: '192.0.2.44',
@@ -153,6 +154,20 @@ it('runs shared repository code and per-source login limits in a real local Work
       result: 'success',
       // 本地 Miniflare 自动为未显式指定来源的请求注入 CF-Connecting-IP: 127.0.0.1。
       client_ip: '127.0.0.1',
+    })
+    const accountLogResponse = await mf.dispatchFetch('http://localhost/api/operation-logs/2', {
+      headers: { cookie },
+    })
+    expect(accountLogResponse.status).toBe(200)
+    expect(await accountLogResponse.json()).toMatchObject({
+      id: 2,
+      module: 'accounts',
+      action: 'create',
+      result: 'success',
+      object_id: 1,
+      object_name: null,
+      changed_fields: ['identifier'],
+      targets: null,
     })
     const detailResponse = await mf.dispatchFetch('http://localhost/api/operation-logs/1', {
       headers: { cookie },

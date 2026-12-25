@@ -13,9 +13,16 @@ import {
   type DomainCurrency,
   type DomainDto,
   type DomainListDto,
+  type DomainRecord,
   type DomainSitesDto,
   type DomainTagsDto,
 } from '@loom/contracts/domains'
+import {
+  emptyOperationLogClient,
+  type OperationLogClientFields,
+  type OperationLogTarget,
+} from '@loom/contracts/operation-logs'
+import { clientFieldsOf, createOperationLogService } from '../operation-logs/service.js'
 import {
   hasDuplicateIds,
   parseId,
@@ -23,6 +30,52 @@ import {
   type ServiceIssues,
   type ServiceResult,
 } from '../shared/service-result.js'
+
+/** 两个字符串数组逐位相等（长度不同直接不等）。 */
+const sameStringList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((value, index) => value === b[index])
+
+/** 新建域名时实际有值的字段名（按白名单顺序；不记录任何字段值）。 */
+const domainCreateChangedFields = (record: DomainRecord): string[] => {
+  const fields = ['name', 'expires_on']
+  if (record.notes !== null) fields.push('notes')
+  if (record.tags.length > 0) fields.push('tags')
+  if (record.registered_on !== null) fields.push('registered_on')
+  if (record.registrar_site_id !== null) fields.push('registrar_site_id')
+  if (record.registrar_account_id !== null) fields.push('registrar_account_id')
+  if (record.dns_site_id !== null) fields.push('dns_site_id')
+  if (record.dns_account_id !== null) fields.push('dns_account_id')
+  if (record.is_free) fields.push('is_free')
+  if (record.purchase_amount !== null) fields.push('purchase_amount')
+  if (record.purchase_currency !== null) fields.push('purchase_currency')
+  if (record.renewal_amount !== null) fields.push('renewal_amount')
+  if (record.renewal_currency !== null) fields.push('renewal_currency')
+  return fields
+}
+
+/**
+ * 更新域名时按规范化后的前后实际值比较，返回变更字段名（按白名单顺序）。
+ * after 必须是本请求合并并实际写入的规范化快照，而不是写入后的回读整行。
+ */
+const domainChangedFields = (before: DomainRecord, after: Omit<DomainRecord, 'id'>): string[] => {
+  const fields: string[] = []
+  if (after.name !== before.name) fields.push('name')
+  if (after.expires_on !== before.expires_on) fields.push('expires_on')
+  if (after.notes !== before.notes) fields.push('notes')
+  if (!sameStringList(after.tags, before.tags)) fields.push('tags')
+  if (after.registered_on !== before.registered_on) fields.push('registered_on')
+  if (after.registrar_site_id !== before.registrar_site_id) fields.push('registrar_site_id')
+  if (after.registrar_account_id !== before.registrar_account_id)
+    fields.push('registrar_account_id')
+  if (after.dns_site_id !== before.dns_site_id) fields.push('dns_site_id')
+  if (after.dns_account_id !== before.dns_account_id) fields.push('dns_account_id')
+  if (after.is_free !== before.is_free) fields.push('is_free')
+  if (after.purchase_amount !== before.purchase_amount) fields.push('purchase_amount')
+  if (after.purchase_currency !== before.purchase_currency) fields.push('purchase_currency')
+  if (after.renewal_amount !== before.renewal_amount) fields.push('renewal_amount')
+  if (after.renewal_currency !== before.renewal_currency) fields.push('renewal_currency')
+  return fields
+}
 
 export type DomainServiceError =
   'invalid_input' | 'invalid_id' | 'not_found' | 'duplicate_name' | 'batch_conflict'
@@ -119,10 +172,11 @@ const mergeOptional = <T>(current: T, incoming: T | undefined): T =>
 /**
  * 域名业务服务：校验不通过时返回带错误码的结果，不抛出业务异常。
  */
-export function createDomainService(db: Database) {
+export function createDomainService(db: Database, now: () => Date = () => new Date()) {
   const repo = domains(db)
   // 只读账号仓储：按编号读取账号挂的站点编号，供搭配规则的归属判断。
   const accountRepo = accounts(db)
+  const operationLog = createOperationLogService(db, { now })
 
   /**
    * 搭配规则：注册商、DNS 两组各自判断，返回第一处不满足的明细（先注册商后
@@ -230,7 +284,10 @@ export function createDomainService(db: Database) {
      * 核对两组关联的搭配规则，最后写入；未提供 tags 时按空列表保存，未提供或为
      * null 的关联都存 null，is_free 缺省为 false。
      */
-    async create(body: unknown): Promise<DomainServiceResult<DomainDto>> {
+    async create(
+      body: unknown,
+      client: OperationLogClientFields = emptyOperationLogClient(),
+    ): Promise<DomainServiceResult<DomainDto>> {
       const parsed = domainCreateSchema.safeParse(body)
       if (!parsed.success)
         return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
@@ -253,8 +310,22 @@ export function createDomainService(db: Database) {
         dns_account_id: parsed.data.dns_account_id ?? null,
         ...pricing.value,
       }
-      const result = await checkLinksAndWrite(values, () => repo.create(values))
-      return result.ok ? { ok: true, value: toDomainDto(result.value) } : result
+      const result = await checkLinksAndWrite(values, () => repo.createWithInserted(values))
+      if (!result.ok) return result
+      const created = toDomainDto(result.value.created)
+      // 创建日志只取本次实际插入的规范化数据与插入编号，不从插入后的整行回读推断；
+      // 另一请求在插入与回读之间改名或改备注不得算到本次创建。
+      const inserted = result.value.inserted
+      await operationLog.record({
+        module: 'domains',
+        action: 'create',
+        result: 'success',
+        object_id: inserted.id,
+        object_name: inserted.name,
+        changed_fields: domainCreateChangedFields(inserted),
+        ...clientFieldsOf(client),
+      })
+      return { ok: true, value: created }
     },
 
     /**
@@ -263,7 +334,11 @@ export function createDomainService(db: Database) {
      * 合并后先按最终状态归一/校验费用跨字段规则，再核对唯一性与两组关联的搭配
      * 规则，最后整行写入。
      */
-    async patch(rawId: string, body: unknown): Promise<DomainServiceResult<DomainDto>> {
+    async patch(
+      rawId: string,
+      body: unknown,
+      client: OperationLogClientFields = emptyOperationLogClient(),
+    ): Promise<DomainServiceResult<DomainDto>> {
       const id = parseId(rawId)
       if (id === null) return { ok: false, error: 'invalid_id' }
       const parsed = domainPatchSchema.safeParse(body)
@@ -306,15 +381,44 @@ export function createDomainService(db: Database) {
       const result = await checkLinksAndWrite(merged, () => repo.update(id, merged))
       if (!result.ok) return result
       if (result.value === null) return { ok: false, error: 'not_found' }
-      return { ok: true, value: toDomainDto(result.value) }
+      const updated = toDomainDto(result.value)
+      // 日志只归因本请求实际写入的规范化快照（existing → merged），不使用更新后
+      // 回读整行：另一请求在 UPDATE 与回读之间修改的字段或名称不得算到本请求。
+      const changedFields = domainChangedFields(existing, merged)
+      if (changedFields.length > 0) {
+        await operationLog.record({
+          module: 'domains',
+          action: 'update',
+          result: 'success',
+          object_id: id,
+          object_name: merged.name,
+          changed_fields: changedFields,
+          ...clientFieldsOf(client),
+        })
+      }
+      return { ok: true, value: updated }
     },
 
     /** 删除域名；不存在时返回 not_found。 */
-    async remove(rawId: string): Promise<DomainServiceResult<undefined>> {
+    async remove(
+      rawId: string,
+      client: OperationLogClientFields = emptyOperationLogClient(),
+    ): Promise<DomainServiceResult<undefined>> {
       const id = parseId(rawId)
       if (id === null) return { ok: false, error: 'invalid_id' }
-      if (!(await repo.get(id))) return { ok: false, error: 'not_found' }
-      await repo.delete(id)
+      const existing = await repo.get(id)
+      if (!existing) return { ok: false, error: 'not_found' }
+      const deleted = await repo.delete(id)
+      if (deleted !== null) {
+        await operationLog.record({
+          module: 'domains',
+          action: 'delete',
+          result: 'success',
+          object_id: deleted.id,
+          object_name: deleted.name,
+          ...clientFieldsOf(client),
+        })
+      }
       return { ok: true, value: undefined }
     },
 
@@ -328,7 +432,10 @@ export function createDomainService(db: Database) {
      * 明显低于 D1 单字符串 2 MB 上限，与站点不同、无需字节兜底（站点网址上限
      * 2,000 字符，最坏载荷可能超限）。
      */
-    async batchDelete(body: unknown): Promise<DomainServiceResult<DomainBatchDeleteResultDto>> {
+    async batchDelete(
+      body: unknown,
+      client: OperationLogClientFields = emptyOperationLogClient(),
+    ): Promise<DomainServiceResult<DomainBatchDeleteResultDto>> {
       const parsed = domainBatchDeleteSchema.safeParse(body)
       if (!parsed.success)
         return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
@@ -341,8 +448,24 @@ export function createDomainService(db: Database) {
         }
       const itemsJson = JSON.stringify(domainIds)
       const deleted = await repo.deleteBatch(itemsJson, domainIds.length)
-      if (deleted !== domainIds.length) return { ok: false, error: 'batch_conflict' }
-      return { ok: true, value: { deletedCount: deleted } }
+      if (deleted.length !== domainIds.length) return { ok: false, error: 'batch_conflict' }
+      const deletedNameById = new Map(deleted.map((row) => [row.id, row.name]))
+      const targets: OperationLogTarget[] = []
+      for (const item of domainIds) {
+        const name = deletedNameById.get(item.id)
+        if (name === undefined) break
+        targets.push({ type: 'domain', id: item.id, name })
+      }
+      if (targets.length === domainIds.length) {
+        await operationLog.record({
+          module: 'domains',
+          action: 'batch_delete',
+          result: 'success',
+          targets,
+          ...clientFieldsOf(client),
+        })
+      }
+      return { ok: true, value: { deletedCount: deleted.length } }
     },
 
     /** 全部标签及使用数量；按名称排序，供筛选界面展示。 */

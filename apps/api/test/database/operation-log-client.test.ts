@@ -58,6 +58,10 @@ describe('operation log client IP parsing', () => {
     ]) {
       expect(parseOperationLogClientIp(raw), JSON.stringify(raw)).toBeNull()
     }
+    // 运行时非字符串（适配器或边界传错类型）同样安全降级，不抛异常。
+    for (const raw of [null, 123, true, {}, ['203.0.113.7'], new String('203.0.113.7')]) {
+      expect(parseOperationLogClientIp(raw), String(raw)).toBeNull()
+    }
   })
 })
 
@@ -332,5 +336,23 @@ describe('operation log client collector', () => {
     })
     const invalid = createOperationLogClientCollector(() => 'not-an-ip')
     expect(invalid.fromRequest(context).client_ip).toBeNull()
+  })
+
+  it('degrades runtime non-string adapter values to null without throwing', async () => {
+    const nonStringIdentity = (() => 123) as unknown as () => string | undefined
+    const collector = createOperationLogClientCollector(nonStringIdentity)
+    const context = await probe({
+      'user-agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    })
+    expect(collector.fromRequest(context)).toEqual({
+      client_ip: null,
+      device_type: 'desktop',
+      browser: 'chrome',
+      browser_version: '131.0.0.0',
+      os: 'windows',
+      os_version: '10.0',
+    })
+    expect(collector.fromTrustedAddress(context, 123 as unknown as string).client_ip).toBeNull()
   })
 })

@@ -282,9 +282,50 @@ describe('operation log event contract', () => {
       object_name: 'site',
       changed_fields: ['is_active'],
     }
+    // 旧记录可读；新记录可带受限方向标识（仅 toggle_active）。
     expect(isValid(toggle)).toBe(true)
+    expect(isValid({ ...toggle, changed_fields: ['is_active', 'is_active:enabled'] })).toBe(true)
+    expect(isValid({ ...toggle, changed_fields: ['is_active', 'is_active:disabled'] })).toBe(true)
+    expect(
+      isValid({
+        module: 'accounts',
+        action: 'toggle_active',
+        result: 'success',
+        object_id: 1,
+        changed_fields: ['is_active', 'is_active:enabled'],
+      }),
+    ).toBe(true)
     expect(isValid({ ...toggle, changed_fields: ['name'] })).toBe(false)
     expect(isValid({ ...toggle, changed_fields: ['is_active', 'name'] })).toBe(false)
+    expect(isValid({ ...toggle, changed_fields: ['is_active:enabled'] })).toBe(false)
+    expect(
+      isValid({
+        ...toggle,
+        changed_fields: ['is_active', 'is_active:enabled', 'is_active:disabled'],
+      }),
+    ).toBe(false)
+    expect(isValid({ ...toggle, changed_fields: ['is_active:enabled', 'is_active'] })).toBe(false)
+    expect(isValid({ ...toggle, changed_fields: ['is_active', 'is_active:unknown'] })).toBe(false)
+    expect(
+      isValid({
+        module: 'sites',
+        action: 'update',
+        result: 'success',
+        object_id: 1,
+        object_name: 'site',
+        changed_fields: ['is_active', 'is_active:enabled'],
+      }),
+    ).toBe(false)
+    expect(
+      isValid({
+        module: 'sites',
+        action: 'create',
+        result: 'success',
+        object_id: 1,
+        object_name: 'site',
+        changed_fields: ['name', 'url', 'is_active:disabled'],
+      }),
+    ).toBe(false)
 
     const remove = {
       module: 'domains',
@@ -479,6 +520,117 @@ describe('operation log event contract', () => {
     ).toBe(false)
   })
 
+  it('validates account site-association targets and their restricted placement', () => {
+    const accountSiteUpdate = {
+      module: 'accounts',
+      action: 'update',
+      result: 'success',
+      object_id: 1,
+      changed_fields: ['site_ids'],
+      targets: [
+        { type: 'site', id: 2, change: 'removed' },
+        { type: 'site', id: 3, change: 'added' },
+      ],
+    }
+    expect(isValid(accountSiteUpdate)).toBe(true)
+    expect(isValid({ ...accountSiteUpdate, changed_fields: ['name', 'site_ids'] })).toBe(true)
+    expect(parseOperationLogTargets(JSON.stringify(accountSiteUpdate.targets))).toEqual(
+      accountSiteUpdate.targets,
+    )
+
+    // 必须随 site_ids 变更出现、非空、唯一且严格只有编号与方向。
+    expect(isValid({ ...accountSiteUpdate, changed_fields: ['name'] })).toBe(false)
+    expect(isValid({ ...accountSiteUpdate, targets: [] })).toBe(false)
+    expect(
+      isValid({ ...accountSiteUpdate, targets: [{ type: 'site', id: 2, name: 'site' }] }),
+    ).toBe(false)
+    expect(
+      isValid({
+        ...accountSiteUpdate,
+        targets: [{ type: 'site', id: 2, change: 'added', name: 'site' }],
+      }),
+    ).toBe(false)
+    expect(
+      isValid({
+        ...accountSiteUpdate,
+        targets: [{ type: 'site', id: 2, change: 'added', identifier: 'login' }],
+      }),
+    ).toBe(false)
+    expect(
+      isValid({ ...accountSiteUpdate, targets: [{ type: 'site', id: 2, change: 'moved' }] }),
+    ).toBe(false)
+    expect(
+      isValid({ ...accountSiteUpdate, targets: [{ type: 'account', id: 2, change: 'added' }] }),
+    ).toBe(false)
+    expect(
+      isValid({
+        ...accountSiteUpdate,
+        targets: [{ type: 'domain', id: 2, name: 'example.com' }],
+      }),
+    ).toBe(false)
+    expect(
+      isValid({
+        ...accountSiteUpdate,
+        targets: [
+          { type: 'site', id: 2, change: 'added' },
+          { type: 'site', id: 2, change: 'removed' },
+        ],
+      }),
+    ).toBe(false)
+
+    // 失败、其它动作或其它模块不得携带这类目标。
+    expect(
+      isValid({
+        ...accountSiteUpdate,
+        result: 'failure',
+        reason_code: 'invalid_input',
+      }),
+    ).toBe(false)
+    expect(
+      isValid({
+        ...accountSiteUpdate,
+        action: 'create',
+        changed_fields: ['site_ids'],
+      }),
+    ).toBe(false)
+    expect(
+      isValid({
+        ...accountSiteUpdate,
+        action: 'toggle_active',
+        changed_fields: ['is_active'],
+      }),
+    ).toBe(false)
+    expect(
+      isValid({
+        module: 'sites',
+        action: 'update',
+        result: 'success',
+        object_id: 1,
+        object_name: 'site',
+        changed_fields: ['name'],
+        targets: [{ type: 'site', id: 2, change: 'added' }],
+      }),
+    ).toBe(false)
+
+    // 批量删除只接受带名称快照的同类型目标，拒绝站点增减目标。
+    const siteBatch = {
+      module: 'sites',
+      action: 'batch_delete',
+      result: 'success',
+      targets: [{ type: 'site', id: 1, name: 'site' }],
+    }
+    expect(isValid(siteBatch)).toBe(true)
+    expect(isValid({ ...siteBatch, targets: [{ type: 'site', id: 1, change: 'removed' }] })).toBe(
+      false,
+    )
+    expect(
+      isValid({
+        ...siteBatch,
+        targets: [{ type: 'site', id: 1, name: 'site', change: 'removed' }],
+      }),
+    ).toBe(false)
+  })
+
   it('keeps batch delete at 1000 targets while bounding roster changes by storable bytes', () => {
     const batch = {
       module: 'domains',
@@ -533,6 +685,11 @@ describe('operation log event contract', () => {
     ).toBe(false)
 
     expect(parseOperationLogTargets(JSON.stringify(domainBatch(1)))).toEqual(domainBatch(1))
+    const siteChanges = [
+      { type: 'site', id: 2, change: 'removed' },
+      { type: 'site', id: 3, change: 'added' },
+    ]
+    expect(parseOperationLogTargets(JSON.stringify(siteChanges))).toEqual(siteChanges)
     for (const raw of [
       'not-json',
       '[]',
@@ -540,6 +697,9 @@ describe('operation log event contract', () => {
       '[{"type":"domain","id":1}]',
       '[{"type":"account","id":1}]',
       '[{"type":"account","id":1,"change":"added"},{"type":"account","id":1,"change":"removed"}]',
+      '[{"type":"site","id":1}]',
+      '[{"type":"site","id":1,"name":"site","change":"added"}]',
+      '[{"type":"site","id":1,"change":"added"},{"type":"site","id":1,"change":"removed"}]',
     ]) {
       expect(() => parseOperationLogTargets(raw)).toThrow()
     }
@@ -547,6 +707,14 @@ describe('operation log event contract', () => {
       'name',
       'notes',
     ])
+    for (const module of ['sites', 'accounts'] as const) {
+      expect(
+        parseOperationLogChangedFields(module, JSON.stringify(['is_active', 'is_active:enabled'])),
+      ).toEqual(['is_active', 'is_active:enabled'])
+      expect(parseOperationLogChangedFields(module, JSON.stringify(['is_active']))).toEqual([
+        'is_active',
+      ])
+    }
     for (const [module, raw] of [
       ['domains', JSON.stringify(['url'])],
       ['sites', JSON.stringify(['expires_on'])],
@@ -555,6 +723,12 @@ describe('operation log event contract', () => {
       ['domains', '[]'],
       ['domains', 'not-json'],
       ['sites', JSON.stringify(['name', 1])],
+      ['domains', JSON.stringify(['is_active:enabled'])],
+      ['auth', JSON.stringify(['is_active:enabled'])],
+      ['sites', JSON.stringify(['is_active:enabled'])],
+      ['sites', JSON.stringify(['is_active', 'is_active:enabled', 'is_active:disabled'])],
+      ['accounts', JSON.stringify(['is_active:enabled', 'is_active'])],
+      ['sites', JSON.stringify(['name', 'is_active:enabled'])],
     ] as const) {
       expect(() => parseOperationLogChangedFields(module, raw)).toThrow()
     }

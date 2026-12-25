@@ -330,19 +330,25 @@ for (const [name, createFixture] of [
       const { alpha, beta, a1, a2, a3 } = await setupRoster()
 
       // 包一层共享 Database：添加语句（json_insert）第一次执行时抛错，
-      // 确定性复现两条语句之间失败；其余语句原样透传。
+      // 确定性复现两条语句之间失败；写入可能经 run 或 all 通道（RETURNING），
+      // 两个通道都拦截，其余语句原样透传。
       let armed = true
       let intercepted = false
+      const maybeFail = (sql: string) => {
+        if (!armed || !sql.includes('json_insert')) return
+        armed = false
+        intercepted = true
+        throw new Error('simulated failure between the two statements')
+      }
       const proxy: Database = {
         run: async (sql, parameters) => {
-          if (armed && sql.includes('json_insert')) {
-            armed = false
-            intercepted = true
-            throw new Error('simulated failure between the two statements')
-          }
+          maybeFail(sql)
           return fixture.db.run(sql, parameters)
         },
-        all: <T>(sql: string, parameters?: SqlValue[]) => fixture.db.all<T>(sql, parameters),
+        all: async <T>(sql: string, parameters?: SqlValue[]) => {
+          maybeFail(sql)
+          return fixture.db.all<T>(sql, parameters)
+        },
       }
       const sabotagedApp = createApp({ db: proxy, secureCookies: false, setupToken })
 
@@ -373,19 +379,25 @@ for (const [name, createFixture] of [
       const { alpha, beta, a1, a2, a3 } = await setupRoster()
 
       // 包一层共享 Database：名单写入的第一条语句执行前删掉该站点，
-      // 确定性复现「预检查通过、写入时站点已被并发删除」的时序。
+      // 确定性复现「预检查通过、写入时站点已被并发删除」的时序；写入可能经
+      // run 或 all 通道（RETURNING），两个通道都拦截。
       let armed = true
       let intercepted = false
+      const maybeDeleteSite = async (sql: string) => {
+        if (!armed || !sql.includes('UPDATE accounts')) return
+        armed = false
+        intercepted = true
+        await fixture.db.run('DELETE FROM sites WHERE id = ?', [alpha.id])
+      }
       const proxy: Database = {
         run: async (sql, parameters) => {
-          if (armed && sql.includes('UPDATE accounts')) {
-            armed = false
-            intercepted = true
-            await fixture.db.run('DELETE FROM sites WHERE id = ?', [alpha.id])
-          }
+          await maybeDeleteSite(sql)
           return fixture.db.run(sql, parameters)
         },
-        all: <T>(sql: string, parameters?: SqlValue[]) => fixture.db.all<T>(sql, parameters),
+        all: async <T>(sql: string, parameters?: SqlValue[]) => {
+          await maybeDeleteSite(sql)
+          return fixture.db.all<T>(sql, parameters)
+        },
       }
       const sabotagedApp = createApp({ db: proxy, secureCookies: false, setupToken })
 

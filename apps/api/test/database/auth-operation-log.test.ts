@@ -901,5 +901,69 @@ for (const [name, createFixture] of [
       expect(JSON.stringify(wrongBody)).not.toContain('SQLITE_IOERR')
       expect(await countLogs(fixture.db)).toBe(0)
     }, 20000)
+
+    it('degrades runtime non-string trusted identity for logs without affecting login rate limits', async () => {
+      fixture = await createFixture()
+      await applyFixtureMigrations(fixture.db)
+      const app = makeApp(fixture.db, {
+        clientIdentity: (() => 123) as unknown as (c: Context) => string | undefined,
+      })
+      const setup = await post(
+        app,
+        '/api/auth/setup',
+        { setupToken: SETUP_TOKEN, password: PASSWORD },
+        undefined,
+        { 'user-agent': DESKTOP_CHROME_UA },
+      )
+      expect(setup.status).toBe(201)
+
+      // 原认证限流仍按适配器给出的来源值分源：同一非字符串来源 5 次失败后锁定。
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const failure = await post(
+          app,
+          '/api/auth/login',
+          { password: 'wrong-password' },
+          undefined,
+          { 'user-agent': DESKTOP_CHROME_UA },
+        )
+        expect(failure.status).toBe(401)
+        expect(await failure.json()).toEqual({ error: 'invalid_credentials' })
+      }
+      const locked = await post(app, '/api/auth/login', { password: PASSWORD }, undefined, {
+        'user-agent': DESKTOP_CHROME_UA,
+      })
+      expect(locked.status).toBe(429)
+      expect(await locked.json()).toEqual({ error: 'locked_out' })
+
+      // 另一个非字符串来源不受前一来源的锁影响，仍可正常登录。
+      const otherApp = makeApp(fixture.db, {
+        clientIdentity: (() => 456) as unknown as (c: Context) => string | undefined,
+      })
+      const otherLogin = await post(
+        otherApp,
+        '/api/auth/login',
+        { password: PASSWORD },
+        undefined,
+        { 'user-agent': DESKTOP_CHROME_UA },
+      )
+      expect(otherLogin.status).toBe(200)
+
+      const rows = await fixture.db.all<{
+        module: string
+        action: string
+        result: string
+        client_ip: string | null
+      }>('SELECT module, action, result, client_ip FROM operation_log ORDER BY id')
+      expect(rows).toHaveLength(7)
+      expect(rows.map((row) => [row.action, row.result])).toEqual([
+        ['setup', 'success'],
+        ...Array.from({ length: 5 }, () => ['login', 'failure']),
+        ['login', 'success'],
+      ])
+      for (const row of rows) {
+        expect(row.module).toBe('auth')
+        expect(row.client_ip).toBeNull()
+      }
+    }, 20000)
   })
 }

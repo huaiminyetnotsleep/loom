@@ -1217,14 +1217,28 @@ for (const [name, createFixture] of [
       expect((await app.request(`/api/accounts/${account.id}`, deleteOptions)).status).toBe(204)
 
       const list = await listLogs(app, cookie)
-      expect(list.total).toBe(3)
+      expect(list.total).toBe(9)
+      const historicalLogs = list.logs.filter((log) =>
+        [at(-3000), at(-2000), at(-1000)].includes(log.occurred_at),
+      )
+      expect(historicalLogs.map((log) => log.object_name)).toEqual([
+        null,
+        'keep-site',
+        'keep-history.example',
+      ])
       expect(list.logs.map((log) => log.object_name)).toEqual([
+        null,
+        'keep-site',
+        'keep-history.example',
+        null,
+        'keep-site',
+        'keep-history.example',
         null,
         'keep-site',
         'keep-history.example',
       ])
 
-      const domainLog = list.logs.find((log) => log.module === 'domains')
+      const domainLog = historicalLogs.find((log) => log.module === 'domains')
       if (!domainLog) throw new Error('missing domain log')
       const domainDetailResponse = await getDetail(app, cookie, domainLog.id)
       expect(domainDetailResponse.status).toBe(200)
@@ -1233,7 +1247,7 @@ for (const [name, createFixture] of [
       expect(domainDetail.object_name).toBe('keep-history.example')
       expect(domainDetail.changed_fields).toEqual(['name', 'expires_on'])
 
-      const accountLog = list.logs.find((log) => log.module === 'accounts')
+      const accountLog = historicalLogs.find((log) => log.module === 'accounts')
       if (!accountLog) throw new Error('missing account log')
       expect(accountLog.object_id).toBe(account.id)
       expect(accountLog.object_name).toBeNull()

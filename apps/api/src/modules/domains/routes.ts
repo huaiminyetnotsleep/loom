@@ -1,16 +1,28 @@
 import { Hono, type MiddlewareHandler } from 'hono'
 import type { Database } from '@loom/database/domains'
+import type { OperationLogClientCollector } from '../operation-logs/client.js'
 import { createFailure } from '../shared/failure.js'
 import { createDomainService, type DomainServiceError } from './service.js'
 
-export function createDomainRoutes(db: Database, requireAuth: MiddlewareHandler) {
+export interface DomainRouteOptions {
+  /** 请求级操作日志客户端采集器（与其它模块共用同一无状态实例）。 */
+  operationLogClient: OperationLogClientCollector
+  now?: () => Date
+}
+
+export function createDomainRoutes(
+  db: Database,
+  requireAuth: MiddlewareHandler,
+  options: DomainRouteOptions,
+) {
   const routes = new Hono()
   // 守卫与被保护路由同居一处；新增业务路径自动纳入保护。
   routes.use('/api/domains', requireAuth)
   routes.use('/api/domains/*', requireAuth)
   routes.use('/api/tags', requireAuth)
   routes.use('/api/domain-sites', requireAuth)
-  const service = createDomainService(db)
+  const service = createDomainService(db, options.now)
+  const logClient = options.operationLogClient
   const failure = createFailure<DomainServiceError>({
     invalid_input: 400,
     invalid_id: 400,
@@ -34,25 +46,35 @@ export function createDomainRoutes(db: Database, requireAuth: MiddlewareHandler)
 
   // 新建域名。名称由 Zod 契约规范化（小写、去空格），重复返回 409。
   routes.post('/api/domains', async (c) => {
-    const result = await service.create(await c.req.json().catch(() => null))
+    const result = await service.create(
+      await c.req.json().catch(() => null),
+      logClient.fromRequest(c),
+    )
     return result.ok ? c.json(result.value, 201) : failure(result)
   })
 
   // 部分更新：未提供的字段沿用现有值；改名时预检查唯一性。
   routes.patch('/api/domains/:id', async (c) => {
-    const result = await service.patch(c.req.param('id'), await c.req.json().catch(() => null))
+    const result = await service.patch(
+      c.req.param('id'),
+      await c.req.json().catch(() => null),
+      logClient.fromRequest(c),
+    )
     return result.ok ? c.json(result.value) : failure(result)
   })
 
   // 删除域名；不存在返回 404，成功返回 204。
   routes.delete('/api/domains/:id', async (c) => {
-    const result = await service.remove(c.req.param('id'))
+    const result = await service.remove(c.req.param('id'), logClient.fromRequest(c))
     return result.ok ? c.body(null, 204) : failure(result)
   })
 
   // 批量删除：一次请求整批原子删除；快照过期或记录已变化时整批不删并返回 409。
   routes.post('/api/domains/batch-delete', async (c) => {
-    const result = await service.batchDelete(await c.req.json().catch(() => null))
+    const result = await service.batchDelete(
+      await c.req.json().catch(() => null),
+      logClient.fromRequest(c),
+    )
     return result.ok ? c.json(result.value) : failure(result)
   })
 

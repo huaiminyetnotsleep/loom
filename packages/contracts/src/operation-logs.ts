@@ -113,6 +113,14 @@ export const OPERATION_LOG_CHANGED_FIELDS = {
 } as const satisfies Record<OperationLogModule, readonly string[]>
 
 /**
+ * 仅启停（toggle_active）成功事件可用的方向标识：追加在 is_active 之后，
+ * 用来区分启用与停用；不是字段值存储通道。旧记录可以只有 ['is_active']，
+ * 缺方向时不得根据当前实体状态推断。
+ */
+export const OPERATION_LOG_TOGGLE_DIRECTIONS = ['is_active:enabled', 'is_active:disabled'] as const
+export type OperationLogToggleDirection = (typeof OPERATION_LOG_TOGGLE_DIRECTIONS)[number]
+
+/**
  * 批量删除单条事件最多携带的目标数（1–1000，与批量删除业务上限一致）。
  * 站点账号名单的实际增减不套用该数量上限，改按下面的可存储有效载荷字节边界约束。
  */
@@ -141,11 +149,16 @@ const domainNameSnapshotSchema = targetNameSchema(DOMAIN_NAME_MAX_LENGTH, '域�
   '域名快照格式无效',
 )
 
+const targetChangeSchema = z.enum(['added', 'removed'], '目标变化只接受 added 或 removed')
+
 /**
- * 批量操作的目标快照：域名 / 站点带编号与当时名称；账号只有编号
- * （不保存登录名、名称或邮箱），并以 `change` 标明新增或移除。
+ * 目标快照的封闭联合：
+ * - 批量删除：域名 / 站点带编号与当时名称（`domain` / `site` + `name`）；
+ * - 站点账号名单：账号编号 + 增减方向（`account` + `change`，不保存登录名或名称）；
+ * - 账号侧修改关联站点：站点编号 + 增减方向（`site` + `change`，不保存站点名称）。
+ * 带 `name` 与带 `change` 的 `site` 目标互斥，未知键与混合键一律拒绝。
  */
-export const operationLogTargetSchema = z.discriminatedUnion('type', [
+export const operationLogTargetSchema = z.union([
   z
     .object({
       type: z.literal('domain'),
@@ -162,9 +175,16 @@ export const operationLogTargetSchema = z.discriminatedUnion('type', [
     .strict(),
   z
     .object({
+      type: z.literal('site'),
+      id: targetIdSchema,
+      change: targetChangeSchema,
+    })
+    .strict(),
+  z
+    .object({
       type: z.literal('account'),
       id: targetIdSchema,
-      change: z.enum(['added', 'removed'], '账号名单变化只接受 added 或 removed'),
+      change: targetChangeSchema,
     })
     .strict(),
 ])
@@ -200,8 +220,24 @@ export function parseOperationLogChangedFields(module: OperationLogModule, raw: 
   if (
     !Array.isArray(parsed) ||
     parsed.length === 0 ||
-    parsed.some((item) => typeof item !== 'string' || !allowed.includes(item))
+    !parsed.every((item): item is string => typeof item === 'string')
   )
+    throw new Error('Corrupted operation_log changed_fields')
+  const directionMarker = (item: string) =>
+    (OPERATION_LOG_TOGGLE_DIRECTIONS as readonly string[]).includes(item)
+  const directionIndex = parsed.findIndex(directionMarker)
+  if (directionIndex !== -1) {
+    // 方向标识只允许出现在站点 / 账号的 [is_active, 方向] 固定形状里。
+    if (
+      (module !== 'sites' && module !== 'accounts') ||
+      parsed.length !== 2 ||
+      parsed[0] !== 'is_active' ||
+      directionIndex !== 1
+    )
+      throw new Error('Corrupted operation_log changed_fields')
+    return parsed
+  }
+  if (parsed.some((item) => !allowed.includes(item)))
     throw new Error('Corrupted operation_log changed_fields')
   return parsed
 }
@@ -455,7 +491,7 @@ export const operationLogEventSchema = operationLogEventBaseSchema.superRefine((
     } else {
       const ids = new Set<number>()
       for (const target of event.targets) {
-        if (target.type === 'account' || target.type !== expectedType) {
+        if (target.type === 'account' || target.type !== expectedType || 'change' in target) {
           fail('targets', '目标快照类型与模块不一致')
           break
         }
@@ -499,7 +535,29 @@ export const operationLogEventSchema = operationLogEventBaseSchema.superRefine((
   }
 
   // 其余动作均为单对象事件：create / update / delete / toggle_active。
-  if (event.targets !== null) fail('targets', '单对象事件不记录目标快照')
+  // 仅账号 update 成功且 site_ids 变化时可携带账号关联的站点增减目标。
+  if (event.targets !== null) {
+    const accountSiteTargetsAllowed =
+      event.module === 'accounts' && event.action === 'update' && event.result === 'success'
+    if (!accountSiteTargetsAllowed) {
+      fail('targets', '单对象事件不记录目标快照')
+    } else {
+      if (event.changed_fields === null || !event.changed_fields.includes('site_ids'))
+        fail('targets', '账号关联目标只能随 site_ids 变更记录')
+      const targetIds = new Set<number>()
+      for (const target of event.targets) {
+        if (target.type !== 'site' || !('change' in target)) {
+          fail('targets', '账号关联目标只能是带方向的站点编号')
+          break
+        }
+        if (targetIds.has(target.id)) {
+          fail('targets', '目标快照中编号不能重复')
+          break
+        }
+        targetIds.add(target.id)
+      }
+    }
+  }
   if (event.module === 'accounts' && event.object_name !== null)
     fail('object_name', '账号只记录编号，不记录名称')
   if (
@@ -528,8 +586,16 @@ export const operationLogEventSchema = operationLogEventBaseSchema.superRefine((
     } else if (event.changed_fields === null) {
       fail('changed_fields', '成功事件必须记录变更字段')
     } else if (event.action === 'toggle_active') {
-      if (event.changed_fields.length !== 1 || event.changed_fields[0] !== 'is_active')
-        fail('changed_fields', '启停事件只能记录 is_active 字段')
+      const legacyShape =
+        event.changed_fields.length === 1 && event.changed_fields[0] === 'is_active'
+      const directedShape =
+        event.changed_fields.length === 2 &&
+        event.changed_fields[0] === 'is_active' &&
+        (OPERATION_LOG_TOGGLE_DIRECTIONS as readonly string[]).includes(
+          event.changed_fields[1] ?? '',
+        )
+      if (!legacyShape && !directedShape)
+        fail('changed_fields', '启停事件只能记录 is_active 与受限方向标识')
     } else {
       const allowed = OPERATION_LOG_CHANGED_FIELDS[event.module] as readonly string[]
       if (event.changed_fields.some((field) => !allowed.includes(field)))
