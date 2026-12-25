@@ -50,6 +50,7 @@ describe('D1 运行时迁移执行器', () => {
         'domains',
         'login_rate_limit',
         'loom_migrations',
+        'operation_log',
         'sites',
       ])
       const history = await db.all<{ name: string; checksum: string }>(

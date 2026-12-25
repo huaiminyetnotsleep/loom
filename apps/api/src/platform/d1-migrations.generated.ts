@@ -25,6 +25,9 @@ import m0022 from '../../../../packages/database/migrations/0022_domain_purchase
 import m0023 from '../../../../packages/database/migrations/0023_domain_purchase_currency.sql'
 import m0024 from '../../../../packages/database/migrations/0024_domain_renewal_amount.sql'
 import m0025 from '../../../../packages/database/migrations/0025_domain_renewal_currency.sql'
+import m0026 from '../../../../packages/database/migrations/0026_operation_log.sql'
+import m0027 from '../../../../packages/database/migrations/0027_operation_log_occurred_at_index.sql'
+import m0028 from '../../../../packages/database/migrations/0028_operation_log_module_index.sql'
 
 export const D1_MIGRATIONS: Migration[] = [
   { name: '0001_domains.sql', sql: m0001 },
@@ -52,4 +55,7 @@ export const D1_MIGRATIONS: Migration[] = [
   { name: '0023_domain_purchase_currency.sql', sql: m0023 },
   { name: '0024_domain_renewal_amount.sql', sql: m0024 },
   { name: '0025_domain_renewal_currency.sql', sql: m0025 },
+  { name: '0026_operation_log.sql', sql: m0026 },
+  { name: '0027_operation_log_occurred_at_index.sql', sql: m0027 },
+  { name: '0028_operation_log_module_index.sql', sql: m0028 },
 ]

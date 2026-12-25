@@ -3,6 +3,7 @@ import { domains, type Database } from '@loom/database/domains'
 import { createAccountRoutes } from './modules/accounts/routes.js'
 import { createAuth } from './modules/auth/routes.js'
 import { createDomainRoutes } from './modules/domains/routes.js'
+import { createOperationLogRoutes } from './modules/operation-logs/routes.js'
 import { createSiteRoutes } from './modules/sites/routes.js'
 
 export interface AppOptions {
@@ -59,6 +60,7 @@ export function createApp(options: AppOptions) {
   app.route('/', createDomainRoutes(db, requireAuth))
   app.route('/', createSiteRoutes(db, requireAuth, options.now))
   app.route('/', createAccountRoutes(db, requireAuth, options.now))
+  app.route('/', createOperationLogRoutes(db, requireAuth, options.now))
 
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404))
   return app

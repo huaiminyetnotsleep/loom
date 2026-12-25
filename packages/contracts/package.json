@@ -7,7 +7,8 @@
     "./sites": "./src/sites.ts",
     "./accounts": "./src/accounts.ts",
     "./auth": "./src/auth.ts",
-    "./tags": "./src/tags.ts"
+    "./tags": "./src/tags.ts",
+    "./operation-logs": "./src/operation-logs.ts"
   },
   "dependencies": {
     "zod": "^4.0.0"

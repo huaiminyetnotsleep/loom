@@ -9,10 +9,17 @@ export const escapeLike = (value: string) =>
 /**
  * 分页列表 SQL：一条语句同时返回当前页与筛选后总数，保证快照一致。
  * 超出最后一页时 page 为空，LEFT JOIN 会留下一行 id 为 NULL 的记录用于携带 total。
- * `table`、`where`、`orderBy` 均由仓储用常量拼出，不接收用户输入。
+ * `table`、`where`、`orderBy`、`selectColumns` 均由仓储用常量拼出，不接收用户输入。
+ * `selectColumns` 只控制 filtered 与 page 投影的列，WHERE 仍可引用底层表的其它列
+ * （例如大 JSON 列只参与筛选、不进入分页结果与临时结果集）。
  */
-export function paginatedSelectSql(table: string, where: string, orderBy: string): string {
-  return `WITH filtered AS (SELECT * FROM ${table}${where}),
+export function paginatedSelectSql(
+  table: string,
+  where: string,
+  orderBy: string,
+  selectColumns = '*',
+): string {
+  return `WITH filtered AS (SELECT ${selectColumns} FROM ${table}${where}),
           page AS (SELECT * FROM filtered ORDER BY ${orderBy} LIMIT ? OFFSET ?)
         SELECT page.*, counts.total FROM (SELECT COUNT(*) AS total FROM filtered) AS counts
         LEFT JOIN page ON 1 = 1 ORDER BY ${orderBy}`

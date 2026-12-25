@@ -28,7 +28,7 @@ async function checkUpgrade(
   )
 
   // 全量迁移补齐剩余迁移，重复执行无副作用。
-  expect(await migrate(migrations)).toEqual(PRICING_MIGRATIONS)
+  expect(await migrate(migrations)).toEqual(MIGRATION_NAMES.slice(index))
   expect(await migrate(migrations)).toEqual([])
 
   // 旧数据原样保留，新列取默认值：is_free 为 0，四个金额/币种为 NULL。

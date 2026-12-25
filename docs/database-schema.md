@@ -102,6 +102,37 @@
 
 按可信来源键保存固定窗口内的尝试次数与窗口起点。验证密码前通过单条原子 SQL 预留额度，成功和失败的尝试都计数；窗口为 15 分钟、每来源 5 次。Node 直连使用连接地址，Worker 使用 Cloudflare 覆盖的 `CF-Connecting-IP`；无法识别可信来源时使用共享保守桶（例如本地 `wrangler dev` 或未配置可信代理的反向代理），此时不同客户端无法保证互不影响。旧的单行 `login_attempt` 表已由迁移 `0007` 删除。
 
+## operation_log — 操作日志
+
+| 字段            | 类型    | 约束                                          | 说明                                                                                                                                                                                                                                             |
+| --------------- | ------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| id              | INTEGER | PRIMARY KEY（自增）                           | 主键                                                                                                                                                                                                                                             |
+| occurred_at     | TEXT    | NOT NULL，长度必须为 24                       | 服务端生成的 ISO UTC 时间戳（迁移 0026）                                                                                                                                                                                                         |
+| module          | TEXT    | NOT NULL，`auth`/`domains`/`sites`/`accounts` | 模块                                                                                                                                                                                                                                             |
+| action          | TEXT    | NOT NULL，封闭枚举                            | `setup`/`login`/`logout`/`create`/`update`/`delete`/`toggle_active`/`batch_delete`/`set_accounts`                                                                                                                                                |
+| result          | TEXT    | NOT NULL，`success`/`failure`/`partial`       | 结果；`partial` 仅用于站点账号名单部分完成                                                                                                                                                                                                       |
+| reason_code     | TEXT    | 可空，封闭枚举                                | 失败/部分完成的固定原因码；成功事件必须为空                                                                                                                                                                                                      |
+| client_ip       | TEXT    | 可空，长度 2–45                               | 可信来源 IP（IPv4/IPv6），不保存原始 UA                                                                                                                                                                                                          |
+| device_type     | TEXT    | 可空，封闭枚举                                | `desktop`/`mobile`/`tablet`/`bot`/`other`                                                                                                                                                                                                        |
+| browser         | TEXT    | 可空，封闭枚举                                | `chrome`/`edge`/`firefox`/`safari`/`opera`/`samsung`/`other`                                                                                                                                                                                     |
+| browser_version | TEXT    | 可空，长度 1–32                               | 可识别的浏览器版本（数字与点）；有版本时 `browser` 必须非空                                                                                                                                                                                      |
+| os              | TEXT    | 可空，封闭枚举                                | `windows`/`macos`/`linux`/`ios`/`android`/`chromeos`/`other`                                                                                                                                                                                     |
+| os_version      | TEXT    | 可空，长度 1–32                               | 可识别的操作系统版本；有版本时 `os` 必须非空                                                                                                                                                                                                     |
+| object_id       | INTEGER | 可空，正整数且为安全整数                      | 单对象事件的编号                                                                                                                                                                                                                                 |
+| object_name     | TEXT    | 可空，去空格非空且 ≤ 253                      | 域名/站点当时名称快照；账号只记录编号，此列恒为空                                                                                                                                                                                                |
+| changed_fields  | TEXT    | 可空，`json_valid` 且为数组                   | 变更字段名 JSON 数组（只记字段名，不存值）                                                                                                                                                                                                       |
+| targets         | TEXT    | 可空，非空时 `json_valid` 且为数组            | 目标快照 JSON 数组。批量删除为域名/站点 `{type,id,name}`，1–1000 项；站点账号名单为账号 `{type:'account',id,change}`，记录实际增减，不设 1000 项上限，受 `OPERATION_LOG_TARGETS_MAX_BYTES`（1,000,000 UTF-8 字节）约束；空数组 `[]` 不是合法写入 |
+
+设计要点：
+
+- 不建业务外键：域名、站点、账号被删除后历史仍按当时编号与名称快照可读；日志写入失败不会让已成功的业务失败（写入口不抛错、返回 false）。
+- 共享契约 `packages/contracts/src/operation-logs.ts` 与数据库 CHECK 的分工：数据库 CHECK 只做列级结构兜底——封闭枚举的取值、`result` 与 `reason_code` 的空值搭配、`changed_fields`/`targets` 是合法 JSON 数组、编号为正的安全整数、文本长度上限、浏览器/系统版本须有对应类型；跨字段规则全部由写入口的共享契约校验，包括模块与动作矩阵、结果与原因码策略、对象快照按动作必填、`changed_fields` 字段名白名单，以及 `targets` 的类型、编号唯一性、`change` 方向、非空、批量删除 1–1000 项和可存储字节上限。数据库 CHECK 不校验这些语义规则，也不拦截 `targets = '[]'`；所有合法写入都经写入口，读取解析使用同一组不变式与字节边界，保证合法写入都能在列表与详情回读。
+- 写入口 `record` 在契约校验失败或存储/时钟异常时只输出一条固定的服务端告警（不含载荷、原始异常或敏感数据）并返回 false，不抛出；后续业务接入不得因为写日志失败改变已成功的业务结果，也不得在接入点重复告警。
+- 不保存请求体、原始异常、密码、令牌、Cookie、登录名、邮箱、密码库位置、备注内容或原始 User-Agent。
+- D1 单行 / 字符串上限为 2,000,000 字节；`targets` 的 UTF-8 字节上限取 1,000,000 字节，为同行其它列留出余量。超出边界的名单变化在写入口被拒绝（返回 false 并告警），不截断、不拆成多条事件，也不影响已成功的业务。
+- 索引：`idx_operation_log_occurred_at_id (occurred_at DESC, id DESC)` 支持时间窗口与最新优先排序（迁移 0027）；`idx_operation_log_module_occurred_at_id (module, occurred_at DESC, id DESC)` 支持按模块筛选（迁移 0028）。
+- 查询限制最近 30×24 小时（默认最近 7×24 小时）；列表投影显式排除 `targets` 大字段，只实时计算 `json_array_length(targets)` 作为目标数量，详情再读取完整快照。筛选与排序语义见[操作日志](operation-log.md)。
+
 ## loom_migrations / d1_migrations — 迁移历史
 
 - `loom_migrations`：Node 侧执行器使用（`name` + SHA-256 `checksum`），由 [node-migrations.ts](../packages/database/src/node-migrations.ts) 创建。

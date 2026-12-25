@@ -1,0 +1,21 @@
+CREATE TABLE operation_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  occurred_at TEXT NOT NULL CHECK (length(occurred_at) = 24),
+  module TEXT NOT NULL CHECK (module IN ('auth', 'domains', 'sites', 'accounts')),
+  action TEXT NOT NULL CHECK (action IN ('setup', 'login', 'logout', 'create', 'update', 'delete', 'toggle_active', 'batch_delete', 'set_accounts')),
+  result TEXT NOT NULL CHECK (result IN ('success', 'failure', 'partial')),
+  reason_code TEXT CHECK (reason_code IS NULL OR reason_code IN ('invalid_input', 'invalid_id', 'not_found', 'duplicate_name', 'batch_conflict', 'batch_too_large', 'already_setup', 'invalid_setup_token', 'setup_token_unconfigured', 'not_setup', 'locked_out', 'invalid_credentials', 'partial_completion', 'internal_error')),
+  client_ip TEXT CHECK (client_ip IS NULL OR length(client_ip) BETWEEN 2 AND 45),
+  device_type TEXT CHECK (device_type IS NULL OR device_type IN ('desktop', 'mobile', 'tablet', 'bot', 'other')),
+  browser TEXT CHECK (browser IS NULL OR browser IN ('chrome', 'edge', 'firefox', 'safari', 'opera', 'samsung', 'other')),
+  browser_version TEXT CHECK (browser_version IS NULL OR length(browser_version) BETWEEN 1 AND 32),
+  os TEXT CHECK (os IS NULL OR os IN ('windows', 'macos', 'linux', 'ios', 'android', 'chromeos', 'other')),
+  os_version TEXT CHECK (os_version IS NULL OR length(os_version) BETWEEN 1 AND 32),
+  object_id INTEGER CHECK (object_id IS NULL OR (object_id > 0 AND object_id <= 9007199254740991)),
+  object_name TEXT CHECK (object_name IS NULL OR (length(trim(object_name)) > 0 AND length(object_name) <= 253)),
+  changed_fields TEXT CHECK (changed_fields IS NULL OR (json_valid(changed_fields) AND json_type(changed_fields) = 'array')),
+  targets TEXT CHECK (targets IS NULL OR (json_valid(targets) AND json_type(targets) = 'array')),
+  CHECK ((result = 'success' AND reason_code IS NULL) OR (result <> 'success' AND reason_code IS NOT NULL)),
+  CHECK (browser_version IS NULL OR browser IS NOT NULL),
+  CHECK (os_version IS NULL OR os IS NOT NULL)
+);
