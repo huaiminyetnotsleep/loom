@@ -1,7 +1,5 @@
-import { useEffect, useLayoutEffect } from 'react'
 import { create } from 'zustand'
-
-const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
+import { useIsomorphicLayoutEffect } from '@/lib/use-isomorphic-layout-effect'
 
 export interface GlobalLoadingOptions {
   /** 实底全屏遮罩（如首次鉴权启动），直到整轮加载结束才退出。 */

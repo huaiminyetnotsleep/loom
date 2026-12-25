@@ -48,16 +48,15 @@ export const TABLE_STICKY_HEAD_CLASS =
  * 列体背景必须完全不透明：默认页面背景色，选中行用与行一致的 muted，悬停或
  * 行菜单展开时用与 `bg-muted/50` 盖在背景上等价的 sRGB 合成色（纯色、无透明度），
  * 滚动到下面的中间列内容不会透出来；因此数据行 tr 需带 `group/row`。
- * 左边缘分隔线画在 ::before 上，不占列宽。
  * 单元格本身也画一条底边线在 ::after 上：表格折叠边框模式下，行上的 border-b
  * 会被不透明、层级更高的固定单元格盖住，做法与表头一致；最后一行不画，
  * 与 `TableBody` 的 `[&_tr:last-child]:border-0` 对应。
+ * 左侧不额外画纵向分割线，保持表格通透简洁。
  * 数据行 tr 带 `transition-colors`，固定单元格在 lg 及以上加同样的颜色过渡，
  * 悬停/展开时背景与行一起渐变。
  * 外侧滚动容器需配合同宽度的 `scroll-padding-right`，避免 Tab 滚动时控件停在固定列下面。
  */
-const TABLE_STICKY_ACTIONS_PIN_CLASS =
-  "lg:right-0 lg:before:pointer-events-none lg:before:absolute lg:before:inset-y-0 lg:before:left-0 lg:before:w-px lg:before:bg-border lg:before:content-['']"
+const TABLE_STICKY_ACTIONS_PIN_CLASS = 'lg:right-0'
 
 const TABLE_STICKY_ACTIONS_CELL_AFTER_CLASS =
   "lg:after:pointer-events-none lg:after:absolute lg:after:inset-x-0 lg:after:bottom-0 lg:after:h-px lg:after:bg-border lg:after:content-[''] lg:group-last/row:after:hidden"
@@ -83,7 +82,7 @@ export function tableStickyActionsHeadClass(size: TableStickyActionsSize): strin
   return `${TABLE_STICKY_HEAD_CLASS} ${TABLE_STICKY_ACTIONS_PIN_CLASS} ${TABLE_STICKY_ACTIONS_SIZES[size].widthClass}`
 }
 
-/** 固定操作列列体：右侧固定、完全不透明、左边缘分隔线 + 同一宽度（lg 及以上）。 */
+/** 固定操作列列体：右侧固定、完全不透明 + 同一宽度（lg 及以上）。 */
 export function tableStickyActionsCellClass(size: TableStickyActionsSize): string {
   return `${TABLE_STICKY_ACTIONS_CELL_CLASS} ${TABLE_STICKY_ACTIONS_SIZES[size].widthClass}`
 }
@@ -102,3 +101,21 @@ export function tableFillsViewport(input: {
 }): boolean {
   return input.tableView && !input.isError && (input.loading || (input.total ?? 0) > 0)
 }
+
+/**
+ * 表格行内悬停/聚焦时显现的辅助控件（行内复制按钮等）：静止时隐藏以降低视觉噪声，
+ * 保留键盘焦点与触屏可见；行元素需带 `group/row`。
+ */
+export const TABLE_ROW_REVEAL_CLASS =
+  'transition-opacity duration-150 [@media(hover:hover)]:opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100'
+
+/**
+ * 表格行内 ghost 操作按钮的颜色基串：静止时淡显（50% 的 muted 前景），悬停所在行变实、
+ * 直接悬停/聚焦加重；行元素需带 `group/row`。destructive 变体用 `cn` 在基串上
+ * 把 hover/focus 的颜色类换成对应 destructive 类，其余部分保持一致。
+ */
+export const TABLE_ROW_ACTION_CLASS =
+  'text-muted-foreground/50 transition-colors group-hover/row:text-muted-foreground hover:text-foreground focus-visible:text-foreground'
+
+/** 表格空值占位「—」的文字样式：不可选中、低对比度，避免被当作内容复制或喧宾夺主。 */
+export const TABLE_EMPTY_VALUE_CLASS = 'select-none text-muted-foreground/30'

@@ -217,7 +217,7 @@ describe('SiteCategoryGroups', () => {
     expect(filtered).toContain('清除筛选')
     expect(filtered).not.toContain('还没有站点')
     expect(empty).toContain('还没有站点')
-    expect(empty).toContain('点击「新建站点」添加第一个站点')
+    expect(empty).toContain('添加第一个站点以集中管理入口与关联账号')
     expect(empty).not.toContain('清除筛选')
     expect(empty).not.toContain('aria-label="分类导航"')
   })

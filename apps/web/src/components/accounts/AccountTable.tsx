@@ -13,16 +13,17 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { NotesDialog } from '@/components/shared/NotesDialog'
-import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
+import { TableChips, TABLE_CHIP_VISIBLE_CLASS } from '@/components/shared/TableChips'
 import { SkeletonText, type TableColumnDef } from '@/components/shared/TableSkeleton'
 import {
+  TABLE_EMPTY_VALUE_CLASS,
+  TABLE_ROW_ACTION_CLASS,
+  TABLE_ROW_REVEAL_CLASS,
   TABLE_STICKY_HEAD_CLASS,
   tableStickyActionsCellClass,
   tableStickyActionsHeadClass,
   tableStickyActionsScrollPaddingClass,
 } from '@/components/shared/list-layout'
-import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 import { AccountEmptyState } from './AccountEmptyState'
 import { AccountActiveSwitch } from './AccountActiveSwitch'
 import { AccountCopyButton } from './AccountCopyButton'
@@ -32,7 +33,7 @@ import { accountDisplayLabel, accountRowLabel } from './account-label'
 
 /**
  * 账号表格的列定义：真实表头、表体单元格和加载骨架共用这一份列顺序与宽度类。
- * 各 placeholder 里的文字是不可见的典型内容，只用来撑出列宽和行高；修改时保持典型长度。
+ * 标签与备注收敛进右侧详情抽屉，主表精简为 6 列。
  */
 export const ACCOUNT_TABLE_COLUMNS: readonly TableColumnDef[] = [
   {
@@ -41,12 +42,12 @@ export const ACCOUNT_TABLE_COLUMNS: readonly TableColumnDef[] = [
     cellClassName: 'min-w-44 whitespace-normal',
     placeholder: (
       <div className="flex min-w-0 flex-col">
-        <SkeletonText className="w-fit max-w-32 truncate font-medium">用户-账号</SkeletonText>
+        <SkeletonText className="w-fit max-w-44 truncate font-medium">用户-账号</SkeletonText>
         <div className="flex items-center gap-0.5">
-          <Skeleton className="size-6 shrink-0" />
-          <SkeletonText className="min-w-0 w-fit max-w-32 truncate font-mono text-xs text-muted-foreground">
+          <SkeletonText className="min-w-0 w-fit max-w-44 truncate font-mono text-xs text-muted-foreground">
             user-account
           </SkeletonText>
+          <Skeleton className="size-6 shrink-0" />
         </div>
       </div>
     ),
@@ -55,10 +56,10 @@ export const ACCOUNT_TABLE_COLUMNS: readonly TableColumnDef[] = [
     key: 'email',
     label: '绑定邮箱',
     headClassName: 'min-w-32',
-    cellClassName: 'min-w-32 max-w-56 whitespace-normal',
+    cellClassName: 'min-w-32 max-w-56 whitespace-nowrap',
     placeholder: (
       <div className="flex items-center gap-0.5">
-        <span className="-mx-1 inline-flex max-w-32 items-center justify-start gap-0 rounded-lg border border-transparent px-1 py-0.5 font-mono text-sm font-normal">
+        <span className="-mx-1 inline-flex max-w-44 items-center justify-start gap-0 rounded-lg border border-transparent px-1 py-0.5 font-mono text-sm font-normal">
           <SkeletonText className="min-w-0 truncate">user@example.com</SkeletonText>
         </span>
         <Skeleton className="size-6 shrink-0" />
@@ -68,37 +69,15 @@ export const ACCOUNT_TABLE_COLUMNS: readonly TableColumnDef[] = [
   {
     key: 'sites',
     label: '站点',
-    headClassName: 'min-w-24',
-    cellClassName: 'min-w-24 max-w-56 whitespace-normal',
+    headClassName: 'min-w-28 whitespace-nowrap',
+    cellClassName: 'min-w-28 max-w-56 whitespace-nowrap',
     placeholder: (
-      <div className="flex min-w-0 flex-wrap gap-1">
-        <SkeletonText
-          className="max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
-          barClassName="rounded"
-        >
+      <div className="flex min-w-0 flex-nowrap items-center gap-1">
+        <SkeletonText className={TABLE_CHIP_VISIBLE_CLASS} barClassName="rounded-md">
           域名-注册商
         </SkeletonText>
-        <SkeletonText
-          className="max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
-          barClassName="rounded"
-        >
+        <SkeletonText className={TABLE_CHIP_VISIBLE_CLASS} barClassName="rounded-md">
           域名-DNS
-        </SkeletonText>
-      </div>
-    ),
-  },
-  {
-    key: 'tags',
-    label: '标签',
-    headClassName: 'min-w-24',
-    cellClassName: 'min-w-24 max-w-56 whitespace-normal',
-    placeholder: (
-      <div className="flex min-w-0 flex-wrap gap-1">
-        <SkeletonText
-          className="max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
-          barClassName="rounded"
-        >
-          标签
         </SkeletonText>
       </div>
     ),
@@ -106,27 +85,10 @@ export const ACCOUNT_TABLE_COLUMNS: readonly TableColumnDef[] = [
   {
     key: 'passwordLocation',
     label: '密码库位置',
-    headClassName: 'min-w-20',
-    cellClassName: 'min-w-20 max-w-56 whitespace-normal',
+    headClassName: 'min-w-28 whitespace-nowrap',
+    cellClassName: 'min-w-28 max-w-64 whitespace-nowrap',
     placeholder: (
-      <SkeletonText className="block w-fit max-w-64 break-all text-sm">密码库位置</SkeletonText>
-    ),
-  },
-  {
-    key: 'notes',
-    label: '备注',
-    headClassName: 'w-[30%]',
-    cellClassName: 'w-[30%] max-w-64 whitespace-normal',
-    placeholder: (
-      <div className="-mx-1.5 -my-1 block w-full max-w-64 rounded-md px-1.5 py-1 text-left text-muted-foreground">
-        <SkeletonText
-          className="block w-full"
-          contentClassName="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap"
-          barClassName="top-0 translate-y-0"
-        >
-          登录用账号
-        </SkeletonText>
-      </div>
+      <SkeletonText className="block w-fit max-w-64 truncate text-sm">密码库位置</SkeletonText>
     ),
   },
   {
@@ -150,42 +112,34 @@ export const ACCOUNT_TABLE_COLUMNS: readonly TableColumnDef[] = [
   },
 ]
 
-// 真实表格按列取宽度类；表头宽度类来自同一份列定义。
 const [
   identifierColumn,
   emailColumn,
   sitesColumn,
-  tagsColumn,
   passwordLocationColumn,
-  notesColumn,
   statusColumn,
   actionsColumn,
 ] = ACCOUNT_TABLE_COLUMNS
 
 export interface AccountTableProps {
   accounts: AccountRow[]
-  /** 有筛选条件但无结果时为 true，空状态文案随之变化。 */
   filtered?: boolean
   onClearFilters?: () => void
-  /** 切换一行账号的启用状态；请求由页面统一发出。 */
+  onCreate?: () => void
   onToggleActive: (account: AccountRow) => void
-  /** 启用开关请求进行中的账号 id；对应的开关忽略重复触发并显示为不可用。 */
   togglingIds: ReadonlySet<number>
-  /** 打开一行的编辑弹窗；弹窗由页面统一管理。 */
   onEdit: (account: AccountRow) => void
-  /** 以该行为模板打开新建表单（“以此新建”）。 */
   onCreateFrom: (account: AccountRow) => void
-  /** 打开一行的删除确认；确认对话框由页面统一管理。 */
   onDelete: (account: AccountRow) => void
-  /** 点击绑定邮箱把账号列表筛选到该邮箱；由页面统一写入筛选并移动焦点。 */
   onEmailFilter: (email: string) => void
-  /** 触发按钮断开或不可见时的焦点兜底，通常是页面顶部的稳定控件。 */
+  /** 点击行主体打开右侧详情抽屉；提供时整行呈现可点击手型，账号名称另为可聚焦详情按钮。 */
+  onView?: (account: AccountRow, anchor?: HTMLElement | null) => void
+  /** 当前正在详情抽屉中查看的账号 id；用于柔和突出对应行。 */
+  activeId?: number | null
   fallbackFocusRef?: RefObject<HTMLButtonElement | null>
-  /** 表格视图当前是否可见（lg 及以上）；断点切换时用于关闭残留菜单。 */
   viewVisible?: boolean
 }
 
-/** 账号表格的一行：复制、启停、编辑与更多操作都直接挂在这一行上。 */
 function AccountTableRow({
   account,
   togglingIds,
@@ -194,7 +148,8 @@ function AccountTableRow({
   onCreateFrom,
   onDelete,
   onEmailFilter,
-  openNotes,
+  onView,
+  active,
   viewVisible,
   fallbackFocusRef,
 }: {
@@ -205,7 +160,8 @@ function AccountTableRow({
   onCreateFrom: (account: AccountRow) => void
   onDelete: (account: AccountRow) => void
   onEmailFilter: (email: string) => void
-  openNotes: (event: React.MouseEvent<HTMLButtonElement>, account: AccountRow) => void
+  onView?: (account: AccountRow, anchor?: HTMLElement | null) => void
+  active?: boolean
   viewVisible: boolean
   fallbackFocusRef?: RefObject<HTMLButtonElement | null>
 }) {
@@ -214,119 +170,113 @@ function AccountTableRow({
   const toggling = togglingIds.has(account.id)
 
   return (
-    <TableRow key={account.id} data-account-row={account.id} className="group/row">
+    <TableRow
+      data-account-row={account.id}
+      data-active={active || undefined}
+      className={cn('group/row', onView && 'cursor-pointer', active && 'bg-accent/55')}
+      onClick={(event) => onView?.(account, event.currentTarget)}
+    >
       <TableCell className={identifierColumn.cellClassName}>
         <div className="flex min-w-0 flex-col">
-          {displayName && (
-            <span className="max-w-32 truncate font-medium" title={displayName}>
-              {displayName}
-            </span>
-          )}
+          {displayName &&
+            (onView ? (
+              <button
+                type="button"
+                data-dialog-opener=""
+                aria-label={`查看 ${rowLabel} 详情`}
+                title={displayName}
+                className="max-w-44 cursor-pointer truncate rounded-sm text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onView(account, event.currentTarget)
+                }}
+              >
+                {displayName}
+              </button>
+            ) : (
+              <span className="max-w-44 truncate font-medium" title={displayName}>
+                {displayName}
+              </span>
+            ))}
           <div className="flex items-center gap-0.5">
-            <AccountCopyButton
-              value={account.identifier}
-              field="identifier"
-              label={`复制 ${rowLabel} 的登录账号`}
-            />
             {displayName ? (
               <span
-                className="min-w-0 max-w-32 truncate font-mono text-xs text-muted-foreground"
+                className="min-w-0 max-w-44 truncate font-mono text-xs text-muted-foreground"
                 title={account.identifier}
               >
                 {account.identifier}
               </span>
+            ) : onView ? (
+              <button
+                type="button"
+                data-dialog-opener=""
+                aria-label={`查看 ${rowLabel} 详情`}
+                className="min-w-0 cursor-pointer rounded-sm font-mono break-all text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onView(account, event.currentTarget)
+                }}
+              >
+                {account.identifier}
+              </button>
             ) : (
               <span className="min-w-0 font-mono break-all">{account.identifier}</span>
             )}
+            <AccountCopyButton
+              value={account.identifier}
+              field="identifier"
+              label={`复制 ${rowLabel} 的登录账号`}
+              className={TABLE_ROW_REVEAL_CLASS}
+            />
           </div>
         </div>
       </TableCell>
       <TableCell className={emailColumn.cellClassName}>
         {account.email ? (
-          <div className="flex items-center gap-0.5">
+          <div className="flex items-center gap-0.5" onClick={(event) => event.stopPropagation()}>
             <AccountEmailFilterButton
               email={account.email}
-              className="max-w-32 text-sm"
+              className="max-w-44 text-sm"
               onEmailFilter={onEmailFilter}
             />
             <AccountCopyButton
               value={account.email}
               field="email"
               label={`复制 ${rowLabel} 的绑定邮箱`}
+              className={TABLE_ROW_REVEAL_CLASS}
             />
           </div>
         ) : (
-          <span className="text-muted-foreground">—</span>
+          <span className={TABLE_EMPTY_VALUE_CLASS}>—</span>
         )}
       </TableCell>
       <TableCell className={sitesColumn.cellClassName}>
         {account.sites.length > 0 ? (
-          <div className="flex min-w-0 flex-wrap gap-1" aria-label={`${rowLabel} 的站点`}>
-            {account.sites.slice(0, 2).map((site) => (
-              <span
-                key={site.id}
-                title={site.name}
-                className="max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
-              >
-                {site.name}
-              </span>
-            ))}
-            {account.sites.length > 2 && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span
-                    className="rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
-                    aria-label={`${rowLabel} 还有 ${account.sites.length - 2} 个站点`}
-                  >
-                    +{account.sites.length - 2}
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent side="top" sideOffset={6}>
-                  {account.sites.map((site) => site.name).join('、')}
-                </TooltipContent>
-              </Tooltip>
-            )}
-          </div>
+          <TableChips
+            items={account.sites.map((site) => ({ key: site.id, label: site.name }))}
+            ariaLabel={`${rowLabel} 的站点`}
+            overflowLabel={(count) => `${rowLabel} 还有 ${count} 个站点`}
+          />
         ) : (
-          <span className="text-muted-foreground">—</span>
-        )}
-      </TableCell>
-      <TableCell className={tagsColumn.cellClassName}>
-        {account.tags.length > 0 ? (
-          <div className="flex min-w-0 flex-wrap gap-1" aria-label={`${rowLabel} 的标签`}>
-            {account.tags.map((tag) => (
-              <span
-                key={tag}
-                className="max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
-              >
-                {tag}
-              </span>
-            ))}
-          </div>
-        ) : (
-          <span className="text-muted-foreground">—</span>
+          <span className={TABLE_EMPTY_VALUE_CLASS}>—</span>
         )}
       </TableCell>
       <TableCell className={passwordLocationColumn.cellClassName}>
         {account.password_location ? (
-          <span className="block max-w-64 break-all text-sm">{account.password_location}</span>
+          <span
+            className="block max-w-64 truncate text-sm text-foreground/85"
+            title={account.password_location}
+          >
+            {account.password_location}
+          </span>
         ) : (
-          <span className="text-muted-foreground">—</span>
+          <span className={TABLE_EMPTY_VALUE_CLASS}>—</span>
         )}
       </TableCell>
-      <TableCell className={notesColumn.cellClassName}>
-        {account.notes ? (
-          <NotesPreviewButton
-            label={rowLabel}
-            notes={account.notes}
-            onOpen={(event) => openNotes(event, account)}
-            className="-my-1 w-full max-w-64"
-          />
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        )}
-      </TableCell>
-      <TableCell className={statusColumn.cellClassName}>
+      <TableCell
+        className={statusColumn.cellClassName}
+        onClick={(event) => event.stopPropagation()}
+      >
         <AccountActiveSwitch
           account={account}
           toggling={togglingIds.has(account.id)}
@@ -334,7 +284,10 @@ function AccountTableRow({
           label={`切换 ${rowLabel} 的启用状态`}
         />
       </TableCell>
-      <TableCell className={actionsColumn.cellClassName}>
+      <TableCell
+        className={actionsColumn.cellClassName}
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className="flex justify-end gap-1">
           <Tooltip>
             <TooltipTrigger asChild>
@@ -342,14 +295,10 @@ function AccountTableRow({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className={cn(
-                  'text-muted-foreground hover:text-foreground',
-                  toggling && 'opacity-50',
-                )}
+                className={cn(TABLE_ROW_ACTION_CLASS, toggling && 'opacity-50')}
                 aria-disabled={toggling || undefined}
                 aria-label={`编辑 ${rowLabel}`}
                 onClick={() => {
-                  // 该行启停进行中不接受编辑，保持可聚焦、不加原生 disabled。
                   if (!toggling) onEdit(account)
                 }}
               >
@@ -365,6 +314,7 @@ function AccountTableRow({
             rowLabel={rowLabel}
             onCreateFrom={onCreateFrom}
             onDelete={onDelete}
+            triggerClassName={TABLE_ROW_ACTION_CLASS}
             viewVisible={viewVisible}
             fallbackFocusRef={fallbackFocusRef}
           />
@@ -374,94 +324,77 @@ function AccountTableRow({
   )
 }
 
-/** 账号表格（桌面列表）：名称与登录账号分行展示，备注弹窗查看全文，行内提供复制、启停与更多操作。 */
+/** 账号表格（桌面列表）：精简展示 6 列，点击行打开详情抽屉查看完整标签与备注。 */
 export function AccountTable({
   accounts,
   filtered = false,
   onClearFilters,
+  onCreate,
   onToggleActive,
   togglingIds,
   onEdit,
   onCreateFrom,
   onDelete,
   onEmailFilter,
+  onView,
+  activeId = null,
   fallbackFocusRef,
   viewVisible = true,
 }: AccountTableProps) {
-  const {
-    target: notesAccount,
-    openNotes,
-    closeNotes,
-    restoreNotesFocus,
-  } = useNotesDialog<AccountRow>(fallbackFocusRef)
-
   return (
-    <>
-      {/* lg 表格视图由页面套用 list-layout 的填满高度：本容器成为滚动容器（含横向），
-          shadcn Table 自带的 table-container 不再滚动，表头 sticky 相对本容器生效。
-          不套填满布局时（空列表、加载失败）容器按内容取自然高度。 */}
-      <div
-        className={cn(
-          'overflow-hidden rounded-lg border lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-auto [&_[data-slot=table-container]]:overflow-visible',
-          tableStickyActionsScrollPaddingClass('twoActions'),
-        )}
-      >
-        <TooltipProvider delayDuration={150}>
-          <Table>
-            <TableHeader className="[&_tr]:border-b-0">
+    <div
+      className={cn(
+        'overflow-hidden rounded-lg border lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-auto [&_[data-slot=table-container]]:overflow-visible',
+        tableStickyActionsScrollPaddingClass('twoActions'),
+      )}
+    >
+      <TooltipProvider delayDuration={150}>
+        <Table>
+          <TableHeader className="[&_tr]:border-b-0">
+            <TableRow>
+              {ACCOUNT_TABLE_COLUMNS.map((column) => (
+                <TableHead
+                  key={column.key}
+                  className={cn(TABLE_STICKY_HEAD_CLASS, column.headClassName)}
+                >
+                  {column.label}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {accounts.length === 0 ? (
               <TableRow>
-                {ACCOUNT_TABLE_COLUMNS.map((column) => (
-                  <TableHead
-                    key={column.key}
-                    className={cn(TABLE_STICKY_HEAD_CLASS, column.headClassName)}
-                  >
-                    {column.label}
-                  </TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {accounts.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="whitespace-normal">
-                    <AccountEmptyState
-                      filtered={filtered}
-                      onClearFilters={onClearFilters}
-                      className="min-h-36 py-6"
-                    />
-                  </TableCell>
-                </TableRow>
-              ) : (
-                accounts.map((account) => (
-                  <AccountTableRow
-                    key={account.id}
-                    account={account}
-                    togglingIds={togglingIds}
-                    onToggleActive={onToggleActive}
-                    onEdit={onEdit}
-                    onCreateFrom={onCreateFrom}
-                    onDelete={onDelete}
-                    onEmailFilter={onEmailFilter}
-                    openNotes={openNotes}
-                    viewVisible={viewVisible}
-                    fallbackFocusRef={fallbackFocusRef}
+                <TableCell colSpan={ACCOUNT_TABLE_COLUMNS.length} className="whitespace-normal">
+                  <AccountEmptyState
+                    filtered={filtered}
+                    onClearFilters={onClearFilters}
+                    onCreate={onCreate}
+                    className="min-h-36 py-6"
                   />
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </TooltipProvider>
-      </div>
-      <NotesDialog
-        open={notesAccount !== null}
-        onOpenChange={(next) => {
-          if (!next) closeNotes()
-        }}
-        title={`备注 · ${notesAccount ? accountRowLabel(notesAccount) : ''}`}
-        description="查看该账号的完整备注"
-        content={notesAccount?.notes ?? null}
-        onCloseAutoFocus={restoreNotesFocus}
-      />
-    </>
+                </TableCell>
+              </TableRow>
+            ) : (
+              accounts.map((account) => (
+                <AccountTableRow
+                  key={account.id}
+                  account={account}
+                  togglingIds={togglingIds}
+                  onToggleActive={onToggleActive}
+                  onEdit={onEdit}
+                  onCreateFrom={onCreateFrom}
+                  onDelete={onDelete}
+                  onEmailFilter={onEmailFilter}
+                  onView={onView}
+                  active={activeId === account.id}
+                  viewVisible={viewVisible}
+                  fallbackFocusRef={fallbackFocusRef}
+                />
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </TooltipProvider>
+    </div>
   )
 }

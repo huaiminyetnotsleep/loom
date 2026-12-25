@@ -13,9 +13,7 @@ describe('SiteGroupsSkeleton', () => {
     expect(markup).toContain(SITE_CARD_GRID_CLASS)
     // 占位卡片外框对齐真实 SiteCard：ring 描边不占布局（py-4 上下 + size-10 图标 = 72px），
     // 名字、网址两行与真实行高一致（h-5 / h-4，gap-0.5）。
-    expect(markup).toContain(
-      'overflow-hidden rounded-xl bg-card px-4 py-4 shadow-xs ring-1 ring-border/60',
-    )
+    expect(markup).toContain('overflow-hidden rounded-xl bg-card px-4 py-4 ring-1 ring-border/60')
     expect(markup).not.toContain('rounded-xl border bg-card')
   })
 

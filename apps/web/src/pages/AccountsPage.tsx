@@ -5,9 +5,10 @@ import { AccountCardListSkeleton } from '@/components/accounts/AccountCardListSk
 import { AccountTable, ACCOUNT_TABLE_COLUMNS } from '@/components/accounts/AccountTable'
 import { AccountToolbar } from '@/components/accounts/AccountToolbar'
 import { AccountDeleteDialog } from '@/components/accounts/AccountDeleteDialog'
+import { AccountDetailSheet } from '@/components/accounts/AccountDetailSheet'
 import { AccountFormDialog } from '@/components/accounts/AccountFormDialog'
 import { useAccountToolbarOptions } from '@/components/accounts/use-account-toolbar-options'
-import { useAccountToggle } from '@/components/accounts/use-account-toggle'
+import { applyPatchedAccount, useAccountToggle } from '@/components/accounts/use-account-toggle'
 import {
   ACCOUNTS_DEFAULT_PAGE_SIZE,
   ACCOUNTS_PAGE_SIZE_OPTIONS,
@@ -18,6 +19,7 @@ import { Pagination } from '@/components/shared/Pagination'
 import { ListFillSkeleton } from '@/components/shared/ListFillSkeleton'
 import { QueryErrorState } from '@/components/shared/QueryErrorState'
 import { createRetryGroup } from '@/components/shared/retry-group'
+import { useDetailDialogFocus } from '@/components/shared/use-dialog-focus'
 import { useQueryRetry } from '@/components/shared/use-query-retry'
 import {
   TABLE_FILL_BODY_CLASS,
@@ -26,7 +28,6 @@ import {
   tableFillsViewport,
 } from '@/components/shared/list-layout'
 import { listPageLoading } from '@/components/shared/use-list-query'
-import { focusFirstVisible } from '@/lib/focus'
 import { cn } from '@/lib/utils'
 import { useMediaQuery } from '@/lib/use-media-query'
 
@@ -115,23 +116,41 @@ export default function AccountsPage() {
   const [formOpen, setFormOpen] = useState(false)
   // 删除确认为哪个账号打开；null 表示关闭。
   const [deleteAccount, setDeleteAccount] = useState<AccountRow | null>(null)
-  // 打开对话框时拥有焦点的元素，关闭后把焦点还给它；原元素随行删除/列表刷新消失时退回新建按钮。
-  const openerRef = useRef<HTMLElement | null>(null)
+  // 右侧详情抽屉正在查看的账号；若当前页存在最新快照则优先取之以保持启停状态同步。
+  const [detailAccount, setDetailAccount] = useState<AccountRow | null>(null)
+  const liveDetailAccount =
+    detailAccount === null
+      ? null
+      : (accounts.find((item) => item.id === detailAccount.id) ?? detailAccount)
   const createButtonRef = useRef<HTMLButtonElement | null>(null)
-  // 工具栏「邮箱」筛选下拉的触发器；点击表格/卡片里的邮箱后把焦点移到它身上。
-  const emailTriggerRef = useRef<HTMLButtonElement | null>(null)
+  // 状态驱动的对话框没有触发器，Radix 关闭后不会自动恢复焦点：打开前记下当前焦点，
+  // 关闭后归还；原元素随行删除/列表刷新消失时退回新建按钮。
+  const {
+    captureOpener,
+    closeFocusHandler,
+    handOffDetail,
+    resetDetailHandoff,
+    redirectDetailFocus,
+  } = useDetailDialogFocus(createButtonRef, {
+    detail: detailAccount !== null,
+    form: formOpen,
+    delete: deleteAccount !== null,
+  })
+  // 工具栏常驻「筛选」按钮：点击表格/详情里的邮箱后把焦点移到这里，而不是浮层里未挂载的下拉。
+  const filterTriggerRef = useRef<HTMLButtonElement | null>(null)
 
   // 点表格/卡片里的邮箱：写入邮箱筛选（reducer 归一为小写并回到第 1 页），再把焦点
-  // 移到工具栏的邮箱下拉。窄屏面板收起时触发器不可见，focus() 是空操作，焦点留在原地。
+  // 移到工具栏常驻的筛选按钮。
   const filterByEmail = (email: string) => {
     setEmail(email)
-    emailTriggerRef.current?.focus()
+    filterTriggerRef.current?.focus()
   }
 
-  const captureOpener = () => {
-    const active = document.activeElement
-    // 跨断点时原按钮可能已随视图隐藏，浏览器会把焦点挪到 body；不要把 body 当成回焦目标。
-    openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null
+  // 详情里的邮箱筛选：详情仍在焦点陷阱内，先登记关闭后改向筛选按钮，等 Radix 关闭
+  // 回调解除陷阱后再聚焦，避免提前抢焦点或被迟到的 closeAutoFocus 拉回原行。
+  const filterDetailByEmail = (email: string) => {
+    redirectDetailFocus(filterTriggerRef)
+    setEmail(email)
   }
 
   const openCreate = () => {
@@ -140,45 +159,53 @@ export default function AccountsPage() {
     setFormOpen(true)
   }
 
+  // 打开表单本身的动作不再记录 opener：详情内转编辑/以此新建时沿用列表打开详情时记下的入口。
+  const showEditForm = (account: AccountRow) => {
+    setFormAccount(account)
+    setFormOpen(true)
+  }
+
+  const showCreateFromForm = (account: AccountRow) => {
+    setFormAccount(null)
+    setFormTemplate(account)
+    setFormOpen(true)
+  }
+
+  const showDeleteDialog = (account: AccountRow) => {
+    setDeleteAccount(account)
+  }
+
   // 启停开关：请求由页面统一发出，进行中同一行忽略重复触发。
+  // PATCH 成功后用返回记录更新详情快照：筛选下该行消失后，详情仍展示新状态并可重新启用。
   const { togglingIds, toggleActive } = useAccountToggle({
     fallbackFocusRef: createButtonRef,
     activeFilter: state.active,
+    onPatched: (updated) => {
+      setDetailAccount((previous) => applyPatchedAccount(previous, updated))
+    },
   })
 
   const openEdit = (account: AccountRow) => {
     // 该行启停进行中不接受打开编辑，与表格/卡片上编辑按钮的拦截保持一致。
     if (togglingIds.has(account.id)) return
     captureOpener()
-    setFormAccount(account)
-    setFormOpen(true)
+    showEditForm(account)
   }
 
   const openCreateFrom = (account: AccountRow) => {
     captureOpener()
-    setFormAccount(null)
-    setFormTemplate(account)
-    setFormOpen(true)
+    showCreateFromForm(account)
   }
 
   const openDelete = (account: AccountRow) => {
     captureOpener()
-    setDeleteAccount(account)
+    showDeleteDialog(account)
   }
 
-  // 状态驱动的对话框没有触发器，Radix 关闭后不会自动恢复焦点，这里手动恢复。
-  const restoreFocus = (event: Event) => {
-    event.preventDefault()
-    // 跨断点后原操作按钮可能隐藏，退回新建按钮。
-    focusFirstVisible(openerRef.current, createButtonRef.current)
-  }
-
-  // 窄屏工具栏的「清除筛选」只清标签、站点、邮箱与状态，保留用户正在输入的搜索词。
-  const clearFacetFilters = () => {
-    setTag(null)
-    setSite(null)
-    setEmail(null)
-    setActive('all')
+  const openDetail = (account: AccountRow, anchor?: HTMLElement | null) => {
+    resetDetailHandoff()
+    captureOpener(anchor)
+    setDetailAccount(account)
   }
 
   return (
@@ -194,7 +221,6 @@ export default function AccountsPage() {
         onEmailChange={setEmail}
         active={state.active}
         onActiveChange={setActive}
-        onClearFilters={clearFacetFilters}
         tags={tags}
         sites={sites}
         emails={emails}
@@ -202,8 +228,7 @@ export default function AccountsPage() {
         emailsLoaded={emailsLoaded}
         onCreate={openCreate}
         createButtonRef={createButtonRef}
-        emailTriggerRef={emailTriggerRef}
-        desktopLayout={desktopLayout}
+        filterTriggerRef={filterTriggerRef}
       />
       <p role="status" aria-live="polite" className="sr-only">
         {query.data ? `共 ${total} 个账号` : ''}
@@ -231,19 +256,28 @@ export default function AccountsPage() {
           cardSkeleton={<AccountCardListSkeleton />}
         />
       ) : (
-        <div className={cn('animate-in fade-in-0 duration-200', fill && TABLE_FILL_BODY_CLASS)}>
+        <div
+          className={cn(
+            'animate-in fade-in-0 duration-200 transition-opacity',
+            query.isFetching && 'opacity-65',
+            fill && TABLE_FILL_BODY_CLASS,
+          )}
+        >
           {/* 窄于 lg（64rem）用卡片列表，lg 及以上用表格；两套视图共用同一组筛选、分页与操作回调。 */}
           <div className="lg:hidden">
             <AccountCardList
               accounts={accounts}
               filtered={filtered}
               onClearFilters={clearFilters}
+              onCreate={openCreate}
               onToggleActive={toggleActive}
               togglingIds={togglingIds}
               onEdit={openEdit}
               onCreateFrom={openCreateFrom}
               onDelete={openDelete}
               onEmailFilter={filterByEmail}
+              onView={openDetail}
+              activeId={detailAccount?.id ?? null}
               fallbackFocusRef={createButtonRef}
               viewVisible={!desktopLayout}
             />
@@ -253,12 +287,15 @@ export default function AccountsPage() {
               accounts={accounts}
               filtered={filtered}
               onClearFilters={clearFilters}
+              onCreate={openCreate}
               onToggleActive={toggleActive}
               togglingIds={togglingIds}
               onEdit={openEdit}
               onCreateFrom={openCreateFrom}
               onDelete={openDelete}
               onEmailFilter={filterByEmail}
+              onView={openDetail}
+              activeId={detailAccount?.id ?? null}
               fallbackFocusRef={createButtonRef}
               viewVisible={desktopLayout}
             />
@@ -277,6 +314,32 @@ export default function AccountsPage() {
           )}
         </div>
       )}
+      <AccountDetailSheet
+        account={liveDetailAccount}
+        onOpenChange={(next) => {
+          if (!next) setDetailAccount(null)
+        }}
+        toggling={liveDetailAccount !== null && togglingIds.has(liveDetailAccount.id)}
+        onToggleActive={toggleActive}
+        onEmailFilter={filterDetailByEmail}
+        onEdit={(account) => {
+          if (togglingIds.has(account.id)) return
+          handOffDetail()
+          setDetailAccount(null)
+          showEditForm(account)
+        }}
+        onCreateFrom={(account) => {
+          handOffDetail()
+          setDetailAccount(null)
+          showCreateFromForm(account)
+        }}
+        onDelete={(account) => {
+          handOffDetail()
+          setDetailAccount(null)
+          showDeleteDialog(account)
+        }}
+        onCloseAutoFocus={closeFocusHandler('detail')}
+      />
       <AccountFormDialog
         open={formOpen}
         onOpenChange={(next) => {
@@ -286,7 +349,7 @@ export default function AccountsPage() {
         }}
         account={formAccount}
         template={formTemplate}
-        onCloseAutoFocus={restoreFocus}
+        onCloseAutoFocus={closeFocusHandler('form')}
       />
       <AccountDeleteDialog
         account={deleteAccount}
@@ -294,7 +357,7 @@ export default function AccountsPage() {
         onOpenChange={(next) => {
           if (!next) setDeleteAccount(null)
         }}
-        onCloseAutoFocus={restoreFocus}
+        onCloseAutoFocus={closeFocusHandler('delete')}
       />
     </div>
   )

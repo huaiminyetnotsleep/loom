@@ -40,7 +40,12 @@ export function ThemeToggle() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="icon-sm" aria-label="切换主题">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted-foreground hover:text-foreground"
+          aria-label="切换主题"
+        >
           {TriggerIcon && <TriggerIcon aria-hidden="true" />}
         </Button>
       </DropdownMenuTrigger>

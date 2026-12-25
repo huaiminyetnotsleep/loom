@@ -3,14 +3,13 @@ import { CARD_LIST_GRID_CLASS } from './card-list-grid'
 
 /** 骨架卡片外框：与真实域名、账号卡片一致（rounded-2xl、ring 描边、shadow-xs）。 */
 export const CARD_SKELETON_SHELL_CLASS =
-  'min-w-0 overflow-hidden rounded-2xl bg-card shadow-xs ring-1 ring-foreground/10'
+  'min-w-0 overflow-hidden rounded-2xl bg-card shadow-xs ring-1 ring-border/75'
 
 /** 骨架卡片正文区内边距：与真实域名、账号卡片一致。 */
 export const CARD_SKELETON_BODY_CLASS = 'min-w-0 px-4 pt-3.5 pb-3'
 
-/** 骨架卡片底部操作行：与真实域名、账号卡片一致的顶边线、底色与内边距。 */
-export const CARD_SKELETON_FOOTER_CLASS =
-  'flex items-center border-t border-border/60 bg-muted/20 px-2 py-1'
+/** 骨架卡片底部操作行：与真实域名、账号卡片一致的顶边线与内边距。 */
+export const CARD_SKELETON_FOOTER_CLASS = 'flex items-center border-t border-border/60 px-2 py-1'
 
 export interface CardSkeletonGridProps {
   /** 每张占位卡片的 data-slot 标记。 */

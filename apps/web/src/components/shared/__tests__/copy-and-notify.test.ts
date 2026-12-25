@@ -56,7 +56,7 @@ describe('copyAndNotify', () => {
 
     await expect(
       copyAndNotify('x@example.com', '已复制', '复制失败', '剪贴板不可用，请重试'),
-    ).resolves.toBeUndefined()
+    ).resolves.toBe(false)
     expect(mocks.error).toHaveBeenCalledWith('复制失败', {
       description: '剪贴板不可用，请重试',
       duration: 6000,

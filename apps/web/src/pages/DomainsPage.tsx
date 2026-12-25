@@ -6,6 +6,7 @@ import { DomainBatchDeleteDialog } from '@/components/domains/DomainBatchDeleteD
 import { DomainCardList } from '@/components/domains/DomainCardList'
 import { DomainCardListSkeleton } from '@/components/domains/DomainCardListSkeleton'
 import { DomainDeleteDialog } from '@/components/domains/DomainDeleteDialog'
+import { DomainDetailSheet } from '@/components/domains/DomainDetailSheet'
 import { DomainFormDialog } from '@/components/domains/DomainFormDialog'
 import { DomainTable, DOMAIN_TABLE_COLUMNS } from '@/components/domains/DomainTable'
 import { DomainToolbar } from '@/components/domains/DomainToolbar'
@@ -27,6 +28,7 @@ import {
 } from '@/components/domains/domain-selection'
 import { useDomainList } from '@/components/domains/use-domain-list'
 import { useDomainToolbarOptions } from '@/components/domains/use-domain-toolbar-options'
+import { useDetailDialogFocus } from '@/components/shared/use-dialog-focus'
 import { Pagination } from '@/components/shared/Pagination'
 import { ListFillSkeleton } from '@/components/shared/ListFillSkeleton'
 import { QueryErrorState } from '@/components/shared/QueryErrorState'
@@ -107,9 +109,21 @@ export default function DomainsPage() {
   const [formOpen, setFormOpen] = useState(false)
   // 删除确认为哪个域名打开；null 表示关闭。
   const [deleteDomain, setDeleteDomain] = useState<DomainRow | null>(null)
-  // 打开对话框时拥有焦点的元素，关闭后把焦点还给它；原元素随行删除/列表刷新消失时退回新建按钮。
-  const openerRef = useRef<HTMLElement | null>(null)
+  // 右侧详情抽屉正在查看的域名；若当前页存在最新快照则优先取之，保存后的新数据先落进列表再回抽屉。
+  const [detailDomain, setDetailDomain] = useState<DomainRow | null>(null)
+  const liveDetailDomain =
+    detailDomain === null
+      ? null
+      : (domains.find((item) => item.id === detailDomain.id) ?? detailDomain)
   const createButtonRef = useRef<HTMLButtonElement | null>(null)
+  // 状态驱动的对话框没有触发器，Radix 关闭后不会自动恢复焦点：打开前记下当前焦点，
+  // 关闭后归还；原元素随行删除/列表刷新消失时退回新建按钮。
+  const { captureOpener, closeFocusHandler, handOffDetail, resetDetailHandoff } =
+    useDetailDialogFocus(createButtonRef, {
+      detail: detailDomain !== null,
+      form: formOpen,
+      delete: deleteDomain !== null,
+    })
 
   // 勾选状态：与查询条件（不含页码）一起保存，条件对不上时视为没有勾选，翻页保留。
   // 搜索取输入框现值（与站点页一致）：开始输入的第一个字符就让旧勾选失效，不
@@ -164,33 +178,47 @@ export default function DomainsPage() {
     setSelection((current) => removeSelected(current, id, selectionConditions))
   }
 
-  const captureOpener = () => {
-    openerRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
-  }
-
   const openCreate = () => {
     captureOpener()
     setFormDomain(null)
     setFormOpen(true)
   }
 
-  const openEdit = (domain: DomainRow) => {
-    captureOpener()
+  // 打开表单/删除确认本身的动作不再记录 opener：详情内转编辑/以此新建/删除时沿用列表打开详情时记下的入口。
+  const showEditForm = (domain: DomainRow) => {
     setFormDomain(domain)
     setFormOpen(true)
   }
 
-  const openCreateFrom = (domain: DomainRow) => {
-    captureOpener()
+  const showCreateFromForm = (domain: DomainRow) => {
     setFormDomain(null)
     setFormTemplate(domain)
     setFormOpen(true)
   }
 
+  const showDeleteDialog = (domain: DomainRow) => {
+    setDeleteDomain(domain)
+  }
+
+  const openEdit = (domain: DomainRow) => {
+    captureOpener()
+    showEditForm(domain)
+  }
+
+  const openCreateFrom = (domain: DomainRow) => {
+    captureOpener()
+    showCreateFromForm(domain)
+  }
+
   const openDelete = (domain: DomainRow) => {
     captureOpener()
-    setDeleteDomain(domain)
+    showDeleteDialog(domain)
+  }
+
+  const openDetail = (domain: DomainRow, anchor?: HTMLElement | null) => {
+    resetDetailHandoff()
+    captureOpener(anchor)
+    setDetailDomain(domain)
   }
 
   // 批量删除确认框：每次打开递增序号作为 key，重新挂载让它以当时的勾选为本轮目标。
@@ -209,13 +237,6 @@ export default function DomainsPage() {
   const restoreBatchDeleteFocus = (event: Event) => {
     event.preventDefault()
     focusFirstVisible(batchDeleteButtonRef.current, createButtonRef.current)
-  }
-
-  // 状态驱动的对话框没有触发器，Radix 关闭后不会自动恢复焦点，这里手动恢复。
-  const restoreFocus = (event: Event) => {
-    event.preventDefault()
-    // 跨断点后原操作按钮可能隐藏，退回新建按钮。
-    focusFirstVisible(openerRef.current, createButtonRef.current)
   }
 
   return (
@@ -263,15 +284,24 @@ export default function DomainsPage() {
           cardSkeleton={<DomainCardListSkeleton />}
         />
       ) : (
-        <div className={cn('animate-in fade-in-0 duration-200', fill && TABLE_FILL_BODY_CLASS)}>
+        <div
+          className={cn(
+            'animate-in fade-in-0 duration-200 transition-opacity',
+            query.isFetching && 'opacity-65',
+            fill && TABLE_FILL_BODY_CLASS,
+          )}
+        >
           <div className="lg:hidden">
             <DomainCardList
               domains={domains}
               onEdit={openEdit}
               onDelete={openDelete}
               onCreateFrom={openCreateFrom}
+              onView={openDetail}
+              activeId={detailDomain?.id ?? null}
               filtered={filtered}
               onClearFilters={clearFilters}
+              onCreate={openCreate}
             />
           </div>
           <div className={cn('hidden lg:block', fill && TABLE_FILL_SLOT_CLASS)}>
@@ -284,9 +314,11 @@ export default function DomainsPage() {
               onEdit={openEdit}
               onDelete={openDelete}
               onCreateFrom={openCreateFrom}
+              onView={openDetail}
+              activeId={detailDomain?.id ?? null}
               filtered={filtered}
               onClearFilters={clearFilters}
-              fallbackFocusRef={createButtonRef}
+              onCreate={openCreate}
             />
           </div>
           {total > 0 && (
@@ -315,6 +347,28 @@ export default function DomainsPage() {
           deleteButtonRef={batchDeleteButtonRef}
         />
       )}
+      <DomainDetailSheet
+        domain={liveDetailDomain}
+        onOpenChange={(next) => {
+          if (!next) setDetailDomain(null)
+        }}
+        onEdit={(domain) => {
+          handOffDetail()
+          setDetailDomain(null)
+          showEditForm(domain)
+        }}
+        onCreateFrom={(domain) => {
+          handOffDetail()
+          setDetailDomain(null)
+          showCreateFromForm(domain)
+        }}
+        onDelete={(domain) => {
+          handOffDetail()
+          setDetailDomain(null)
+          showDeleteDialog(domain)
+        }}
+        onCloseAutoFocus={closeFocusHandler('detail')}
+      />
       <DomainFormDialog
         open={formOpen}
         onOpenChange={(next) => {
@@ -324,10 +378,10 @@ export default function DomainsPage() {
         }}
         domain={formDomain}
         template={formTemplate}
-        onUpdated={(domain) =>
+        onUpdated={(domain) => {
           setSelection((current) => updateSelectedAfterEdit(current, domain, selectionConditions))
-        }
-        onCloseAutoFocus={restoreFocus}
+        }}
+        onCloseAutoFocus={closeFocusHandler('form')}
       />
       <DomainDeleteDialog
         domain={deleteDomain}
@@ -335,8 +389,10 @@ export default function DomainsPage() {
         onOpenChange={(next) => {
           if (!next) setDeleteDomain(null)
         }}
-        onDeleted={handleSingleDeleted}
-        onCloseAutoFocus={restoreFocus}
+        onDeleted={(id) => {
+          handleSingleDeleted(id)
+        }}
+        onCloseAutoFocus={closeFocusHandler('delete')}
       />
       <DomainBatchDeleteDialog
         key={batchDeleteSeq}

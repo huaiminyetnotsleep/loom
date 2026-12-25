@@ -9,7 +9,11 @@ import {
 } from '@/api'
 import type { AccountRow } from '@/api'
 import { ApiError } from '@/api/client'
-import { useAccountToggle, shouldRestoreToggleFocus } from '../use-account-toggle'
+import {
+  applyPatchedAccount,
+  shouldRestoreToggleFocus,
+  useAccountToggle,
+} from '../use-account-toggle'
 import { makeAccount } from './account-fixture'
 
 interface ToggleVariables {
@@ -63,14 +67,23 @@ const fallbackFocusRef: { current: HTMLElement | null } = {
   } as unknown as HTMLElement,
 }
 
-function Consumer({ activeFilter }: { activeFilter: 'all' | 'active' | 'inactive' }) {
-  captured = useAccountToggle({ fallbackFocusRef, activeFilter })
+function Consumer({
+  activeFilter,
+  onPatched,
+}: {
+  activeFilter: 'all' | 'active' | 'inactive'
+  onPatched?: (account: AccountRow) => void
+}) {
+  captured = useAccountToggle({ fallbackFocusRef, activeFilter, onPatched })
   return null
 }
 
-function renderHook(activeFilter: 'all' | 'active' | 'inactive' = 'all') {
+function renderHook(
+  activeFilter: 'all' | 'active' | 'inactive' = 'all',
+  onPatched?: (account: AccountRow) => void,
+) {
   captured = undefined
-  renderToStaticMarkup(<Consumer activeFilter={activeFilter} />)
+  renderToStaticMarkup(<Consumer activeFilter={activeFilter} onPatched={onPatched} />)
 }
 
 /** 让 document.activeElement 表现为位于某账号行内；null 表示焦点在行外（搜索框、弹窗等）。 */
@@ -251,6 +264,70 @@ describe('useAccountToggle', () => {
     renderHook('all')
     await mocks.mutation.mutationFn?.({ account, active: false })
     expect(focusSpy).not.toHaveBeenCalled()
+  })
+
+  it('reports the PATCH result so the detail snapshot can follow the new state', async () => {
+    const updated: AccountRow = { ...account, is_active: false }
+    mocks.update.mockResolvedValue(updated)
+    const onPatched = vi.fn()
+    renderHook('all', onPatched)
+
+    await mocks.mutation.mutationFn?.({ account, active: false })
+
+    expect(onPatched).toHaveBeenCalledTimes(1)
+    expect(onPatched).toHaveBeenCalledWith(updated)
+  })
+
+  it('does not report a detail update when the PATCH fails', async () => {
+    mocks.update.mockRejectedValue(new ApiError(500, 'request_failed'))
+    const onPatched = vi.fn()
+    renderHook('active', onPatched)
+
+    await expect(mocks.mutation.mutationFn?.({ account, active: false })).rejects.toThrow()
+    expect(onPatched).not.toHaveBeenCalled()
+  })
+
+  it('keeps a filtered-out detail row showing the new state and lets it be re-enabled', async () => {
+    let snapshot: AccountRow | null = account
+    const onPatched = (updated: AccountRow) => {
+      snapshot = applyPatchedAccount(snapshot, updated)
+    }
+    mocks.update.mockResolvedValueOnce({ ...account, is_active: false })
+    renderHook('active', onPatched)
+
+    await mocks.mutation.mutationFn?.({ account, active: false })
+
+    // 行从「启用」筛选结果中消失后，详情实时推导找不到该行，回退到快照。
+    const rowsAfterDisable: AccountRow[] = []
+    const liveDetail = rowsAfterDisable.find((item) => item.id === account.id) ?? snapshot
+    expect(liveDetail).toMatchObject({ id: account.id, is_active: false })
+    if (liveDetail === null) throw new Error('详情快照应保留当前账号')
+
+    // 据此重新启用：请求携带的是新状态推出的 active=true。
+    captured?.toggleActive(liveDetail)
+    expect(mocks.mutate).toHaveBeenLastCalledWith({ account: liveDetail, active: true })
+
+    mocks.update.mockResolvedValueOnce({ ...account, is_active: true })
+    await mocks.mutation.mutationFn?.({ account: liveDetail, active: true })
+    expect(snapshot).toMatchObject({ id: account.id, is_active: true })
+  })
+})
+
+describe('applyPatchedAccount', () => {
+  const other: AccountRow = { ...account, id: 2, identifier: 'other@example.com' }
+
+  it('replaces the matching snapshot with the PATCH result', () => {
+    const updated: AccountRow = { ...account, is_active: false, name: '已改名' }
+
+    expect(applyPatchedAccount(account, updated)).toBe(updated)
+  })
+
+  it('does not reopen a closed detail or overwrite another account snapshot', () => {
+    const updated: AccountRow = { ...account, is_active: false }
+
+    // 晚到的响应不能把已关闭的详情重新打开，也不能把详情串到别的账号。
+    expect(applyPatchedAccount(null, updated)).toBeNull()
+    expect(applyPatchedAccount(other, updated)).toBe(other)
   })
 })
 

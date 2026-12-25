@@ -9,10 +9,18 @@ export interface NotesPreviewButtonProps {
   onOpen: (event: MouseEvent<HTMLButtonElement>) => void
   /** 外边距与宽度随所在视图不同，由调用方注入。 */
   className: string
+  /** 最多展示行数；默认 2 行，紧凑表格可传 1 行保持行高统一。 */
+  lines?: 1 | 2
 }
 
-/** 列表行内的备注预览按钮：两行截断展示，点击打开完整备注弹窗。 */
-export function NotesPreviewButton({ label, notes, onOpen, className }: NotesPreviewButtonProps) {
+/** 列表行内的备注预览按钮：截断展示，点击打开完整备注弹窗。 */
+export function NotesPreviewButton({
+  label,
+  notes,
+  onOpen,
+  className,
+  lines = 2,
+}: NotesPreviewButtonProps) {
   return (
     <button
       type="button"
@@ -23,7 +31,14 @@ export function NotesPreviewButton({ label, notes, onOpen, className }: NotesPre
         className,
       )}
     >
-      <span className="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">{notes}</span>
+      <span
+        className={cn(
+          'text-sm wrap-anywhere whitespace-pre-wrap',
+          lines === 1 ? 'line-clamp-1' : 'line-clamp-2',
+        )}
+      >
+        {notes}
+      </span>
     </button>
   )
 }

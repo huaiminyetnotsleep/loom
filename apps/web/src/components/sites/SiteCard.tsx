@@ -79,7 +79,7 @@ export function SiteCard({
     <>
       <SiteIcon
         site={site}
-        className="size-10 rounded-xl border border-border/70 bg-background text-sm shadow-xs"
+        className="size-10 rounded-xl border border-border/50 bg-background text-sm"
       />
       <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
         <span className="min-w-0 truncate text-sm leading-5 font-medium" title={site.name}>
@@ -99,7 +99,7 @@ export function SiteCard({
   return (
     <Card
       data-site-card
-      className="group ring-border/60 min-w-0 gap-0 rounded-xl py-0 shadow-xs transition-colors duration-200 hover:bg-accent/40 hover:ring-foreground/20 focus-within:ring-foreground/20"
+      className="group ring-border/60 min-w-0 gap-0 rounded-xl py-0 shadow-none transition-colors duration-200 hover:bg-muted/45 hover:ring-border focus-within:ring-foreground/20"
     >
       <div className="flex min-w-0 items-center">
         {leadingSlot}

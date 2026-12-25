@@ -15,10 +15,13 @@ function renderSearchInput(value = '') {
 }
 
 describe('ListSearchInput', () => {
-  it('gives the outer flex item a desktop minimum width so toolbars wrap instead of squeezing it', () => {
+  it('lets the toolbar control the desktop minimum width so the search can shrink safely', () => {
     const markup = renderSearchInput()
 
-    expect(markup).toContain('class="relative w-full min-w-0 sm:min-w-48 sm:max-w-xs sm:flex-1"')
+    // 最小宽度放在 ListToolbar 的外层槽位（sm:min-w-36），搜索框自身在槽位内可收缩，
+    // 不会以固定 min-width 溢出并压到右侧的筛选/新建按钮上。
+    expect(markup).toContain('class="relative w-full min-w-0 sm:max-w-xs sm:flex-1"')
+    expect(markup).not.toContain('sm:min-w-48')
   })
 
   it('keeps the accessible label and placeholder wired to the search input', () => {

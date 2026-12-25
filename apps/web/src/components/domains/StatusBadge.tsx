@@ -2,19 +2,24 @@ import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import type { DomainRow } from '@/api'
 
-const config: Record<DomainRow['status'], { label: string; className: string }> = {
-  expired: {
-    label: '已过期',
-    className: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400',
-  },
-  expiring_soon: {
-    label: '即将到期',
-    className: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400',
-  },
-  active: {
-    label: '正常',
-    className: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400',
-  },
+/** 域名状态的中文文案，表格读屏文字与状态标签共用一份。 */
+export const DOMAIN_STATUS_LABEL: Record<DomainRow['status'], string> = {
+  expired: '已过期',
+  expiring_soon: '即将到期',
+  active: '正常',
+}
+
+/** 域名状态到主色背景类（danger/warn/ok）的映射：状态圆点与详情抽屉进度条共用一份。 */
+export const DOMAIN_STATUS_COLOR_CLASS: Record<DomainRow['status'], string> = {
+  expired: 'bg-status-danger',
+  expiring_soon: 'bg-status-warn',
+  active: 'bg-status-ok',
+}
+
+const badgeClass: Record<DomainRow['status'], string> = {
+  expired: 'bg-status-danger-soft text-status-danger',
+  expiring_soon: 'bg-status-warn-soft text-status-warn',
+  active: 'bg-status-ok-soft text-status-ok',
 }
 
 export function StatusBadge({
@@ -24,6 +29,5 @@ export function StatusBadge({
   status: DomainRow['status']
   className?: string
 }) {
-  const item = config[status]
-  return <Badge className={cn(item.className, className)}>{item.label}</Badge>
+  return <Badge className={cn(badgeClass[status], className)}>{DOMAIN_STATUS_LABEL[status]}</Badge>
 }

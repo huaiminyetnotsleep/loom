@@ -33,7 +33,7 @@ export function DomainBatchBar({ count, onDelete, onClear, deleteButtonRef }: Do
       <div
         role="region"
         aria-label="批量操作"
-        className="pointer-events-auto flex animate-in slide-in-from-bottom-2 fade-in-0 items-center gap-1.5 rounded-lg border bg-popover p-2 pl-3 shadow-lg duration-200 min-[90rem]:gap-2 min-[90rem]:pl-4"
+        className="pointer-events-auto flex animate-in slide-in-from-bottom-2 fade-in-0 items-center gap-1.5 rounded-xl border border-border/80 bg-popover/95 p-2 pl-3 shadow-lg backdrop-blur-md duration-200 min-[90rem]:gap-2 min-[90rem]:pl-4"
       >
         <p role="status" className="text-sm whitespace-nowrap text-muted-foreground">
           已选 {count} 条

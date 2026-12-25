@@ -35,6 +35,7 @@ export interface SiteCategoryGroupsProps {
   /** 有筛选条件但无结果时为 true，空状态文案随之变化。 */
   filtered?: boolean
   onClearFilters?: () => void
+  onCreate?: () => void
   onEdit: (site: SiteRow) => void
   onDelete: (site: SiteRow) => void
   /** 打开某站点的账号清单弹窗；弹窗由页面统一持有并记录触发按钮。 */
@@ -66,13 +67,15 @@ function CategoryNavButton({ item, active, variant, onSelect }: NavButtonProps) 
       aria-current={active ? 'true' : undefined}
       onClick={() => onSelect(item.id)}
       className={cn(
-        'flex items-center gap-2 rounded-lg text-sm font-normal outline-none transition-colors',
+        'flex items-center gap-2 text-sm font-normal outline-none transition-colors',
         'focus-visible:ring-2 focus-visible:ring-ring',
         // 桌面按钮同样是纵向 flex 滚动容器的子项，禁止收缩才能在分类超多时
         // 保持 32px 高度、由容器 overflow-y-auto 真正滚动。
-        variant === 'mobile' ? 'h-8 shrink-0 px-3 text-xs' : 'h-8 w-full shrink-0 px-3',
+        variant === 'mobile'
+          ? 'h-8 shrink-0 rounded-full px-3 text-xs'
+          : 'h-8 w-full shrink-0 rounded-lg px-3',
         active
-          ? 'bg-accent text-foreground'
+          ? 'bg-accent font-medium text-foreground'
           : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
       )}
     >
@@ -99,6 +102,7 @@ export function SiteCategoryGroups({
   onToggleFavorite,
   filtered = false,
   onClearFilters,
+  onCreate,
   onEdit,
   onDelete,
   onOpenAccounts,
@@ -122,7 +126,7 @@ export function SiteCategoryGroups({
   if (groups.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed bg-muted/20">
-        <SiteEmptyState filtered={filtered} onClearFilters={onClearFilters} />
+        <SiteEmptyState filtered={filtered} onClearFilters={onClearFilters} onCreate={onCreate} />
       </div>
     )
   }
@@ -141,7 +145,7 @@ export function SiteCategoryGroups({
           <nav
             aria-label="分类导航"
             ref={mobileNavRef}
-            className="flex gap-1 overflow-x-auto pb-1 lg:hidden"
+            className="flex gap-1.5 overflow-x-auto pb-1 lg:hidden"
           >
             {navItems.map((item) => (
               <CategoryNavButton

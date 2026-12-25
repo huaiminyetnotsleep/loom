@@ -69,6 +69,22 @@ const mocks = vi.hoisted(() => ({
   }[],
   retryCalls: [] as { query: unknown; scope: unknown }[],
   retryOverride: undefined as ((query: { refetch: unknown }) => RetryController) | undefined,
+  detailProps: undefined as
+    | {
+        onEmailFilter?: (email: string) => void
+        onEdit?: (account: AccountRow) => void
+        onCreateFrom?: (account: AccountRow) => void
+        onDelete?: (account: AccountRow) => void
+        onCloseAutoFocus?: (event: Event) => void
+      }
+    | undefined,
+  dialogFocus: undefined as
+    | {
+        captureOpener: ReturnType<typeof vi.fn>
+        redirectDetailFocus: ReturnType<typeof vi.fn>
+        closeFocusHandler: (layer: 'detail' | 'form' | 'delete') => (event: Event) => void
+      }
+    | undefined,
 }))
 
 function resetToolbarOptions(): ToolbarOptionsMock {
@@ -150,6 +166,39 @@ vi.mock('@/components/shared/QueryErrorState', () => ({
     )
   },
 }))
+vi.mock('@/components/accounts/AccountDetailSheet', () => ({
+  AccountDetailSheet: (props: {
+    onEmailFilter?: (email: string) => void
+    onEdit?: (account: AccountRow) => void
+    onCreateFrom?: (account: AccountRow) => void
+    onDelete?: (account: AccountRow) => void
+    onCloseAutoFocus?: (event: Event) => void
+  }) => {
+    mocks.detailProps = props
+    return null
+  },
+}))
+vi.mock('@/components/accounts/AccountFormDialog', () => ({ AccountFormDialog: () => null }))
+vi.mock('@/components/accounts/AccountDeleteDialog', () => ({ AccountDeleteDialog: () => null }))
+vi.mock('@/components/shared/use-dialog-focus', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/shared/use-dialog-focus')>()
+  return {
+    ...actual,
+    useDetailDialogFocus: (
+      ...args: Parameters<typeof actual.useDetailDialogFocus>
+    ): ReturnType<typeof actual.useDetailDialogFocus> => {
+      const result = actual.useDetailDialogFocus(...args)
+      const captureOpener = vi.fn(result.captureOpener)
+      const redirectDetailFocus = vi.fn(result.redirectDetailFocus)
+      mocks.dialogFocus = {
+        captureOpener,
+        redirectDetailFocus,
+        closeFocusHandler: result.closeFocusHandler,
+      }
+      return { ...result, captureOpener, redirectDetailFocus }
+    },
+  }
+})
 // 替身记录页面订阅的断点，并按服务端语义返回不匹配。
 vi.mock('@/lib/use-media-query', () => ({
   useMediaQuery: (query: string) => {
@@ -202,6 +251,8 @@ beforeEach(() => {
   mocks.errorStates = []
   mocks.retryCalls = []
   mocks.retryOverride = undefined
+  mocks.detailProps = undefined
+  mocks.dialogFocus = undefined
 })
 
 describe('AccountsPage list states', () => {
@@ -645,22 +696,11 @@ describe('AccountsPage responsive wiring', () => {
     expect(markup).toContain('lg:overflow-auto')
   })
 
-  it('gives the toolbar a handler that clears only the facet filters', () => {
+  it('wires the create button ref through to the toolbar', () => {
     renderPage()
 
-    expect(mocks.toolbar?.onClearFilters).toEqual(expect.any(Function))
+    // 新建按钮的 ref 仍由页面持有：对话框关闭后焦点兜底回到工具栏的新建入口。
     expect(mocks.toolbar?.createButtonRef).toBeDefined()
-
-    const clearFacetFilters = mocks.toolbar?.onClearFilters as () => void
-    clearFacetFilters()
-
-    // 只清标签、站点、邮箱与状态（reducer 会带回第 1 页），保留正在输入的搜索词；不走整页 reset。
-    expect(mocks.list.setTag).toHaveBeenCalledWith(null)
-    expect(mocks.list.setSite).toHaveBeenCalledWith(null)
-    expect(mocks.list.setEmail).toHaveBeenCalledWith(null)
-    expect(mocks.list.setActive).toHaveBeenCalledWith('all')
-    expect(mocks.list.setSearchInput).not.toHaveBeenCalled()
-    expect(mocks.list.clearFilters).not.toHaveBeenCalled()
   })
 
   it('wires the site filter through to the toolbar', () => {
@@ -670,11 +710,54 @@ describe('AccountsPage responsive wiring', () => {
     expect(mocks.toolbar?.onSiteChange).toBe(mocks.list.setSite)
   })
 
-  it('wires the email filter and its trigger ref through to the toolbar', () => {
+  it('wires the email filter and its filter trigger ref through to the toolbar', () => {
     renderPage()
 
     expect(mocks.toolbar?.email).toBeNull()
     expect(mocks.toolbar?.onEmailChange).toBe(mocks.list.setEmail)
-    expect(mocks.toolbar?.emailTriggerRef).toBeDefined()
+    expect(mocks.toolbar?.filterTriggerRef).toBeDefined()
+  })
+})
+
+describe('AccountsPage detail focus wiring', () => {
+  it('keeps the original list opener when detail switches to edit, create-from or delete', () => {
+    renderPage()
+    const captureOpener = mocks.dialogFocus?.captureOpener
+    const detail = mocks.detailProps
+    expect(captureOpener).toBeDefined()
+    expect(detail?.onEdit).toEqual(expect.any(Function))
+
+    detail?.onEdit?.(account)
+    detail?.onCreateFrom?.(account)
+    detail?.onDelete?.(account)
+
+    // 详情内按钮不覆盖列表打开详情时记下的 opener。
+    expect(captureOpener).not.toHaveBeenCalled()
+  })
+
+  it('redirects detail email filtering to the persistent filter button after the drawer closes', () => {
+    renderPage()
+    const filterTriggerRef = mocks.toolbar?.filterTriggerRef as
+      { current: HTMLButtonElement | null } | undefined
+    const filterButton = {
+      isConnected: true,
+      getClientRects: () => [{ length: 1 }],
+      focus: vi.fn(),
+    }
+    filterTriggerRef!.current = filterButton as unknown as HTMLButtonElement
+    const detail = mocks.detailProps
+
+    detail?.onEmailFilter?.('dev@example.com')
+
+    expect(mocks.list.setEmail).toHaveBeenCalledWith('dev@example.com')
+    expect(mocks.dialogFocus?.redirectDetailFocus).toHaveBeenCalledWith(filterTriggerRef)
+    // 详情抽屉还在焦点陷阱内时不提前抢焦点，等关闭回调再落到常驻筛选按钮。
+    expect(filterButton.focus).not.toHaveBeenCalled()
+
+    const event = { preventDefault: vi.fn() }
+    mocks.dialogFocus?.closeFocusHandler('detail')(event as unknown as Event)
+
+    expect(event.preventDefault).toHaveBeenCalledTimes(1)
+    expect(filterButton.focus).toHaveBeenCalledTimes(1)
   })
 })

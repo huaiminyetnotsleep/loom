@@ -5,11 +5,17 @@ export interface DomainEmptyStateProps {
   /** 为 true 表示有筛选条件但没有结果。 */
   filtered: boolean
   onClearFilters?: () => void
+  onCreate?: () => void
   className?: string
 }
 
 /** 域名列表空状态：区分「还没有域名」与「筛选无结果」。 */
-export function DomainEmptyState({ filtered, onClearFilters, className }: DomainEmptyStateProps) {
+export function DomainEmptyState({
+  filtered,
+  onClearFilters,
+  onCreate,
+  className,
+}: DomainEmptyStateProps) {
   return (
     <ListEmptyState
       filtered={filtered}
@@ -17,7 +23,9 @@ export function DomainEmptyState({ filtered, onClearFilters, className }: Domain
       className={className}
       emptyIcon={Globe}
       emptyTitle="还没有域名"
-      emptyDescription="点击右上角「新建域名」添加第一条记录"
+      emptyDescription="添加第一条域名记录以开始追踪到期时间"
+      emptyActionLabel="新建域名"
+      onEmptyAction={onCreate}
       filteredIcon={SearchX}
       filteredTitle="没有符合条件的域名"
       filteredDescription="换个关键词或状态再试试"

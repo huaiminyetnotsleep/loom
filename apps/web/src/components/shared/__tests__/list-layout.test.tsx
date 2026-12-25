@@ -104,15 +104,9 @@ describe('fill class names', () => {
       expect(cell).toContain('lg:group-data-[state=selected]/row:bg-muted')
       // 列体与行共用相同的颜色过渡节奏。
       expect(cell).toContain('lg:transition-colors')
-      // 左边缘分隔线画在 ::before 上，表头与列体都有，且不占宽度；不额外画纵向边框。
+      // 左侧不画纵向分隔线（无 ::before 与 border-l），保持表格简洁。
       for (const target of [head, cell]) {
-        expect(target).toContain('lg:before:pointer-events-none')
-        expect(target).toContain('lg:before:absolute')
-        expect(target).toContain('lg:before:inset-y-0')
-        expect(target).toContain('lg:before:left-0')
-        expect(target).toContain('lg:before:w-px')
-        expect(target).toContain('lg:before:bg-border')
-        expect(target).toContain("lg:before:content-['']")
+        expect(target).not.toContain('before:')
         expect(target).not.toContain('border-l')
       }
       // 列体自己用 ::after 画底边线，避免被折叠边框模式下的行边线丢失；最后一行不画。
@@ -127,9 +121,6 @@ describe('fill class names', () => {
       expect(cell).not.toContain('border-b')
       // 新的固定列类全部带 lg: 前缀，移动端卡片不受影响。
       for (const token of cell.split(' ')) expect(token.startsWith('lg:')).toBe(true)
-      for (const token of head.split(' ').filter((t) => t.includes('before:'))) {
-        expect(token.startsWith('lg:')).toBe(true)
-      }
       // 表头与列体、外框滚动留白三处同宽。
       expect(head).toContain(width)
       expect(cell).toContain(width)

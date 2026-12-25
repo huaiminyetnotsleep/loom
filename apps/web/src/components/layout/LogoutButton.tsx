@@ -43,8 +43,9 @@ export function LogoutButton() {
           <TooltipTrigger asChild>
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="icon-sm"
+              className="text-muted-foreground hover:text-foreground"
               aria-label="退出登录"
               onClick={() => {
                 logoutMutation.reset()

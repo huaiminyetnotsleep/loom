@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { useRef } from 'react'
 import type { Ref } from 'react'
 import type {
   DomainListOrder,
@@ -6,7 +6,6 @@ import type {
   DomainSitesDto,
   DomainTagsDto,
 } from '@loom/contracts/domains'
-import { Button } from '@/components/ui/button'
 import {
   Select,
   SelectContent,
@@ -14,16 +13,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { ListSearchInput } from '@/components/shared/ListSearchInput'
-import { ListStatusSelect } from '@/components/shared/ListStatusSelect'
 import { ListFacetSelect } from '@/components/shared/ListFacetSelect'
+import { ListFilterPopover } from '@/components/shared/ListFilterPopover'
+import { ListCreateButton, ListToolbar, ListToolbarField } from '@/components/shared/ListToolbar'
+import type { ActiveFilterChip } from '@/components/shared/ListFilterChips'
 import type { DomainStatusFilter } from './domain-list-query'
 
 const STATUS_OPTIONS: { value: DomainStatusFilter; label: string }[] = [
-  { value: 'all', label: '全部状态' },
-  { value: 'active', label: '正常' },
+  { value: 'all', label: '全部' },
   { value: 'expiring_soon', label: '即将到期' },
   { value: 'expired', label: '已过期' },
+  { value: 'active', label: '正常' },
 ]
 
 interface SortOption {
@@ -41,6 +41,8 @@ const SORT_OPTIONS: SortOption[] = [
   { label: '域名：A → Z', sort: 'name', order: 'asc' },
   { label: '域名：Z → A', sort: 'name', order: 'desc' },
 ]
+
+const DEFAULT_SORT_VALUE = sortOptionValue({ sort: 'id', order: 'asc' })
 
 export interface DomainToolbarProps {
   searchInput: string
@@ -64,7 +66,7 @@ export interface DomainToolbarProps {
   createButtonRef?: Ref<HTMLButtonElement>
 }
 
-/** 域名页工具栏：搜索、状态筛选、标签与站点筛选、排序与新建入口。 */
+/** 域名页工具栏：与站点、账号页保持一致的分段状态、搜索、筛选浮层、Chips 与新建入口。 */
 export function DomainToolbar({
   searchInput,
   onSearchChange,
@@ -82,79 +84,115 @@ export function DomainToolbar({
   onCreate,
   createButtonRef,
 }: DomainToolbarProps) {
+  const filterTriggerRef = useRef<HTMLButtonElement | null>(null)
   const sortValue = sortOptionValue({ sort, order })
+  const isCustomSort = sortValue !== DEFAULT_SORT_VALUE
+  const activeSortOption = SORT_OPTIONS.find((item) => sortOptionValue(item) === sortValue)
   const siteOptions = sites.map((item) => ({
     name: item.name,
     count: item.count,
     value: String(item.id),
   }))
+  const selectedSite = site === null ? undefined : sites.find((item) => item.id === site)
+
+  const chips: ActiveFilterChip[] = []
+  if (tag !== null) {
+    chips.push({ key: 'tag', label: '标签', value: tag, onRemove: () => onTagChange(null) })
+  }
+  if (site !== null) {
+    chips.push({
+      key: 'site',
+      label: '站点',
+      value: selectedSite ? selectedSite.name : `#${site}`,
+      onRemove: () => onSiteChange(null),
+    })
+  }
+  if (isCustomSort && activeSortOption) {
+    chips.push({
+      key: 'sort',
+      label: '排序',
+      value: activeSortOption.label,
+      onRemove: () => onSortChange('id', 'asc'),
+    })
+  }
+
+  const clearPopoverFilters = () => {
+    onTagChange(null)
+    onSiteChange(null)
+    onSortChange('id', 'asc')
+  }
 
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2">
-      <ListSearchInput
-        id="domain-search"
-        label="搜索域名或备注"
-        placeholder="搜索域名或备注"
-        value={searchInput}
-        onChange={onSearchChange}
-      />
+    <ListToolbar
+      statusOptions={STATUS_OPTIONS}
+      statusValue={status}
+      onStatusChange={onStatusChange}
+      searchId="domain-search"
+      searchLabel="搜索域名或备注"
+      searchPlaceholder="搜索域名或备注"
+      searchValue={searchInput}
+      onSearchChange={onSearchChange}
+      chips={chips}
+      onClearAll={clearPopoverFilters}
+      filterButtonRef={filterTriggerRef}
+    >
+      <ListFilterPopover
+        title="筛选与排序"
+        activeCount={chips.length}
+        onReset={clearPopoverFilters}
+        triggerRef={filterTriggerRef}
+      >
+        <ListToolbarField label="标签">
+          <ListFacetSelect
+            prefix="tag:"
+            options={tags.map((item) => ({ name: item.name, count: item.count }))}
+            value={tag}
+            onChange={onTagChange}
+            allLabel="全部标签"
+            ariaLabel="标签筛选"
+          />
+        </ListToolbarField>
 
-      <ListStatusSelect options={STATUS_OPTIONS} value={status} onChange={onStatusChange} />
+        <ListToolbarField label="站点">
+          <ListFacetSelect
+            prefix="site:"
+            options={siteOptions}
+            value={site === null ? null : String(site)}
+            onChange={(value) => onSiteChange(value === null ? null : Number(value))}
+            allLabel="全部站点"
+            ariaLabel="站点筛选"
+            missingLabel="站点（已无域名）"
+          />
+        </ListToolbarField>
 
-      {/* 标签筛选与站点筛选同为「全部 + 前缀取值」的分面下拉，共用 ListFacetSelect；
-          取值前缀与清除筛选的行为不变，候选自带数量照常显示在下拉列表里。 */}
-      <ListFacetSelect
-        prefix="tag:"
-        options={tags.map((tag) => ({ name: tag.name, count: tag.count }))}
-        value={tag}
-        onChange={onTagChange}
-        allLabel="全部标签"
-        ariaLabel="标签筛选"
-        className="sm:w-40"
-      />
-      <ListFacetSelect
-        prefix="site:"
-        options={siteOptions}
-        value={site === null ? null : String(site)}
-        onChange={(value) => onSiteChange(value === null ? null : Number(value))}
-        allLabel="全部站点"
-        ariaLabel="站点筛选"
-        missingLabel="站点（已无域名）"
-        className="sm:w-40"
-      />
-
-      <div className="flex w-full items-center gap-2 sm:contents">
-        <Select
-          value={sortValue}
-          onValueChange={(value) => {
-            const option = SORT_OPTIONS.find((item) => sortOptionValue(item) === value)
-            if (option) onSortChange(option.sort, option.order)
-          }}
-        >
-          <SelectTrigger
-            className="h-9 min-w-0 flex-1 sm:h-8 sm:w-44 sm:flex-none [&>span]:min-w-0 [&>span]:truncate"
-            aria-label="排序方式"
+        <ListToolbarField label="排序">
+          <Select
+            value={sortValue}
+            onValueChange={(value) => {
+              const option = SORT_OPTIONS.find((item) => sortOptionValue(item) === value)
+              if (option) onSortChange(option.sort, option.order)
+            }}
           >
-            <SelectValue placeholder="默认排序" />
-          </SelectTrigger>
-          <SelectContent>
-            {SORT_OPTIONS.map((option) => (
-              <SelectItem key={sortOptionValue(option)} value={sortOptionValue(option)}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <SelectTrigger
+              className="h-8 w-full [&>span]:min-w-0 [&>span]:truncate"
+              aria-label="排序方式"
+            >
+              <SelectValue placeholder="默认排序" />
+            </SelectTrigger>
+            <SelectContent>
+              {SORT_OPTIONS.map((option) => (
+                <SelectItem key={sortOptionValue(option)} value={sortOptionValue(option)}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </ListToolbarField>
+      </ListFilterPopover>
 
-        <Button
-          ref={createButtonRef}
-          className="h-9 shrink-0 touch-manipulation px-3.5 sm:ml-auto sm:h-8 sm:px-2.5"
-          onClick={onCreate}
-        >
-          <Plus aria-hidden="true" />
-          新建域名
-        </Button>
-      </div>
-    </div>
+      <ListCreateButton onClick={onCreate} buttonRef={createButtonRef}>
+        新建域名
+      </ListCreateButton>
+    </ListToolbar>
   )
 }

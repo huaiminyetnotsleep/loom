@@ -15,8 +15,11 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { NotesPreviewButton } from '@/components/shared/NotesPreviewButton'
+import { TABLE_CHIP_CLASS } from '@/components/shared/TableChips'
 import { SkeletonText, type TableColumnDef } from '@/components/shared/TableSkeleton'
 import {
+  TABLE_EMPTY_VALUE_CLASS,
+  TABLE_ROW_ACTION_CLASS,
   TABLE_STICKY_HEAD_CLASS,
   tableStickyActionsCellClass,
   tableStickyActionsHeadClass,
@@ -67,8 +70,8 @@ export const SITE_TABLE_COLUMNS: readonly TableColumnDef[] = [
     cellClassName: 'max-w-64 whitespace-normal',
     placeholder: (
       <SkeletonText
-        className="inline-block max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
-        barClassName="rounded"
+        className={cn('inline-block max-w-full break-all', TABLE_CHIP_CLASS)}
+        barClassName="rounded-md"
       >
         注册商
       </SkeletonText>
@@ -77,8 +80,8 @@ export const SITE_TABLE_COLUMNS: readonly TableColumnDef[] = [
   {
     key: 'accounts',
     label: '账号',
-    headClassName: 'whitespace-nowrap',
-    cellClassName: 'whitespace-nowrap',
+    headClassName: 'whitespace-nowrap text-right',
+    cellClassName: 'whitespace-nowrap text-right',
     placeholder: (
       <span className="-mx-1.5 inline-flex items-center rounded-md px-1.5 py-1 text-sm text-muted-foreground tabular-nums">
         <SkeletonText>1 个账号</SkeletonText>
@@ -88,13 +91,13 @@ export const SITE_TABLE_COLUMNS: readonly TableColumnDef[] = [
   {
     key: 'notes',
     label: '备注',
-    headClassName: 'w-[30%]',
-    cellClassName: 'w-[30%] max-w-64 whitespace-normal',
+    headClassName: 'w-[24%] min-w-40',
+    cellClassName: 'w-[24%] min-w-40 max-w-64 whitespace-normal',
     placeholder: (
       <div className="-mx-1.5 -my-1 block w-full max-w-64 rounded-md px-1.5 py-1 text-left text-muted-foreground">
         <SkeletonText
           className="block w-full"
-          contentClassName="line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap"
+          contentClassName="line-clamp-1 text-sm wrap-anywhere whitespace-pre-wrap"
           barClassName="top-0 translate-y-0"
         >
           常用的内部主站点
@@ -145,6 +148,7 @@ export interface SiteTableProps {
   /** 有筛选条件但无结果时为 true，空状态文案随之变化。 */
   filtered?: boolean
   onClearFilters?: () => void
+  onCreate?: () => void
   /** 已勾选的记录 id；驱动行勾选状态、表头三态与选中行样式。 */
   selectedIds: ReadonlySet<number>
   /** 勾选或取消一条记录。 */
@@ -177,6 +181,7 @@ export function SiteTable({
   sites,
   filtered = false,
   onClearFilters,
+  onCreate,
   selectedIds,
   onToggleSite,
   onTogglePage,
@@ -235,10 +240,11 @@ export function SiteTable({
           <TableBody>
             {sites.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} className="whitespace-normal">
+                <TableCell colSpan={SITE_TABLE_COLUMNS.length} className="whitespace-normal">
                   <SiteEmptyState
                     filtered={filtered}
                     onClearFilters={onClearFilters}
+                    onCreate={onCreate}
                     className="min-h-36 py-6"
                   />
                 </TableCell>
@@ -284,11 +290,11 @@ export function SiteTable({
                     </TableCell>
                     <TableCell className={categoryColumn.cellClassName}>
                       {site.category ? (
-                        <span className="inline-block max-w-full break-all rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground">
+                        <span className={cn('inline-block max-w-full break-all', TABLE_CHIP_CLASS)}>
                           {site.category}
                         </span>
                       ) : (
-                        <span className="text-muted-foreground">—</span>
+                        <span className={TABLE_EMPTY_VALUE_CLASS}>—</span>
                       )}
                     </TableCell>
                     <TableCell className={accountsColumn.cellClassName}>
@@ -302,7 +308,7 @@ export function SiteTable({
                           {site.account_count} 个账号
                         </button>
                       ) : (
-                        <span className="text-muted-foreground">—</span>
+                        <span className={TABLE_EMPTY_VALUE_CLASS}>—</span>
                       )}
                     </TableCell>
                     <TableCell className={notesColumn.cellClassName}>
@@ -310,11 +316,12 @@ export function SiteTable({
                         <NotesPreviewButton
                           label={site.name}
                           notes={site.notes}
+                          lines={1}
                           onOpen={(event) => onOpenNotes(event, site)}
                           className="-my-1 w-full max-w-64"
                         />
                       ) : (
-                        <span className="text-muted-foreground">—</span>
+                        <span className={TABLE_EMPTY_VALUE_CLASS}>—</span>
                       )}
                     </TableCell>
                     <TableCell className={statusColumn.cellClassName}>
@@ -335,9 +342,8 @@ export function SiteTable({
                               disabled={favoriteDisabled}
                               size="icon-sm"
                               className={cn(
-                                'text-muted-foreground hover:text-foreground',
-                                // 暗色下同样清晰：填充用 amber-400，描边随收藏状态切换。
-                                favorite && 'hover:text-amber-500',
+                                'transition-colors',
+                                favorite ? 'hover:text-amber-500' : TABLE_ROW_ACTION_CLASS,
                               )}
                               onToggleFavorite={onToggleFavorite}
                             />
@@ -352,7 +358,7 @@ export function SiteTable({
                               type="button"
                               variant="ghost"
                               size="icon-sm"
-                              className="text-muted-foreground hover:text-foreground"
+                              className={TABLE_ROW_ACTION_CLASS}
                               aria-label={`编辑 ${site.name}`}
                               onClick={() => onEdit(site)}
                             >
@@ -369,7 +375,10 @@ export function SiteTable({
                               type="button"
                               variant="ghost"
                               size="icon-sm"
-                              className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/20"
+                              className={cn(
+                                TABLE_ROW_ACTION_CLASS,
+                                'hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive dark:hover:bg-destructive/20',
+                              )}
                               aria-label={`删除 ${site.name}`}
                               onClick={() => onDelete(site)}
                             >

@@ -17,11 +17,11 @@ export function SidebarNav({ collapsed = false, onNavigate }: SidebarNavProps) {
         {navGroups.map((group) => (
           <div key={group.title}>
             {!collapsed && (
-              <p className="px-2.5 pt-1 pb-2 text-[11px] font-medium tracking-[0.16em] uppercase text-muted-foreground">
+              <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted-foreground/75">
                 {group.title}
               </p>
             )}
-            <ul className="flex flex-col gap-1">
+            <ul className="flex flex-col gap-0.5">
               {group.items.map((item) => {
                 const active = isActive(pathname, item.href)
                 const link = (
@@ -31,11 +31,11 @@ export function SidebarNav({ collapsed = false, onNavigate }: SidebarNavProps) {
                     aria-label={collapsed ? item.label : undefined}
                     onClick={onNavigate}
                     className={cn(
-                      'flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors',
+                      'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors',
                       collapsed && 'justify-center px-2',
                       active
-                        ? 'bg-primary/[0.08] text-foreground ring-1 ring-primary/10'
-                        : 'text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground',
+                        ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
+                        : 'text-muted-foreground hover:bg-sidebar-accent/55 hover:text-sidebar-foreground',
                     )}
                   >
                     <item.icon size={16} aria-hidden="true" />

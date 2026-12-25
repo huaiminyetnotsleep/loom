@@ -73,6 +73,18 @@ const mocks = vi.hoisted(() => ({
   // 「有勾选」种子：开启后首次新建勾选状态时预置一条已选记录。
   seedSelection: { enabled: false },
   seedItem: { id: 1, name: 'seed.example' },
+  detailProps: undefined as
+    | {
+        onEdit?: (domain: { id: number }) => void
+        onCreateFrom?: (domain: { id: number }) => void
+        onDelete?: (domain: { id: number }) => void
+      }
+    | undefined,
+  dialogFocus: undefined as
+    | {
+        captureOpener: ReturnType<typeof vi.fn>
+      }
+    | undefined,
 }))
 
 vi.mock('@tanstack/react-query', () => ({
@@ -160,6 +172,30 @@ vi.mock('@/components/domains/DomainToolbar', () => ({
     return <div data-stub="domain-toolbar">TOOLBAR</div>
   },
 }))
+vi.mock('@/components/domains/DomainDetailSheet', () => ({
+  DomainDetailSheet: (props: {
+    onEdit?: (domain: { id: number }) => void
+    onCreateFrom?: (domain: { id: number }) => void
+    onDelete?: (domain: { id: number }) => void
+  }) => {
+    mocks.detailProps = props
+    return null
+  },
+}))
+vi.mock('@/components/shared/use-dialog-focus', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/shared/use-dialog-focus')>()
+  return {
+    ...actual,
+    useDetailDialogFocus: (
+      ...args: Parameters<typeof actual.useDetailDialogFocus>
+    ): ReturnType<typeof actual.useDetailDialogFocus> => {
+      const result = actual.useDetailDialogFocus(...args)
+      const captureOpener = vi.fn(result.captureOpener)
+      mocks.dialogFocus = { captureOpener }
+      return { ...result, captureOpener }
+    },
+  }
+})
 vi.mock('@/components/domains/DomainFormDialog', () => ({ DomainFormDialog: () => null }))
 vi.mock('@/components/domains/DomainDeleteDialog', () => ({ DomainDeleteDialog: () => null }))
 // 操作栏渲染成一段文本标记，供断言它在标记里相对表格的位置。
@@ -233,6 +269,8 @@ beforeEach(() => {
   mocks.toolbar = undefined
   mocks.errorStates = []
   mocks.seedSelection.enabled = false
+  mocks.detailProps = undefined
+  mocks.dialogFocus = undefined
 })
 
 describe('DomainsPage list states', () => {
@@ -755,5 +793,21 @@ describe('DomainsPage batch bar placement', () => {
     mocks.query.isPending = true
     mocks.query.isSuccess = false
     expect(renderPage()).toContain('BATCH_BAR')
+  })
+})
+
+describe('DomainsPage detail focus wiring', () => {
+  it('keeps the original list opener when detail switches to edit, create-from or delete', () => {
+    renderPage()
+    const captureOpener = mocks.dialogFocus?.captureOpener
+    const detail = mocks.detailProps
+    expect(captureOpener).toBeDefined()
+    expect(detail?.onEdit).toEqual(expect.any(Function))
+
+    detail?.onEdit?.(oldData.domains[0]!)
+    detail?.onCreateFrom?.(oldData.domains[0]!)
+    detail?.onDelete?.(oldData.domains[0]!)
+
+    expect(captureOpener).not.toHaveBeenCalled()
   })
 })

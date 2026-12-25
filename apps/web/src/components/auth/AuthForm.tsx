@@ -77,7 +77,7 @@ export function AuthForm({
   const actionLabel = mode === 'login' ? '登录' : '设置密码并进入'
 
   return (
-    <Card className="w-full rounded-2xl border-border/75 bg-card/85 shadow-lg shadow-black/[0.04] backdrop-blur-xl dark:bg-card/80 dark:shadow-black/30">
+    <Card className="w-full rounded-2xl border-border/60 bg-card/90 shadow-sm backdrop-blur-md dark:bg-card/85">
       <CardHeader>
         <CardTitle>{mode === 'login' ? '登录 Loom' : '设置管理员密码'}</CardTitle>
         <CardDescription>

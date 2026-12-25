@@ -1,10 +1,11 @@
-import { Plus } from 'lucide-react'
 import type { SiteCategory } from '@/api'
+import { useRef } from 'react'
 import type { Ref } from 'react'
-import { Button } from '@/components/ui/button'
-import { ListSearchInput } from '@/components/shared/ListSearchInput'
 import { ListFacetSelect } from '@/components/shared/ListFacetSelect'
-import { ACTIVE_FILTER_OPTIONS, ListStatusSelect } from '@/components/shared/ListStatusSelect'
+import { STATUS_OPTIONS } from '@/components/shared/ListStatusTabs'
+import { ListFilterPopover } from '@/components/shared/ListFilterPopover'
+import { ListCreateButton, ListToolbar, ListToolbarField } from '@/components/shared/ListToolbar'
+import type { ActiveFilterChip } from '@/components/shared/ListFilterChips'
 import type { SiteActiveFilter } from './site-list-query'
 import type { SiteView } from './site-view'
 import { SiteViewToggle } from './SiteViewToggle'
@@ -32,7 +33,7 @@ export interface SiteToolbarProps {
   desktopLayout: boolean
 }
 
-/** 站点页工具栏：搜索、分类筛选、启用筛选、桌面视图切换与新建入口。 */
+/** 站点页工具栏：与域名、账号页保持一致的分段状态、搜索、筛选浮层、Chips、视图切换与新建入口。 */
 export function SiteToolbar({
   searchInput,
   onSearchChange,
@@ -47,37 +48,54 @@ export function SiteToolbar({
   onViewChange,
   desktopLayout,
 }: SiteToolbarProps) {
+  const filterTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const chips: ActiveFilterChip[] = []
+  if (category !== null) {
+    chips.push({
+      key: 'category',
+      label: '分类',
+      value: category,
+      onRemove: () => onCategoryChange(null),
+    })
+  }
+
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2">
-      <ListSearchInput
-        id="site-search"
-        label="搜索站点名称、网址或备注"
-        placeholder="搜索站点名称、网址或备注"
-        value={searchInput}
-        onChange={onSearchChange}
-      />
-
-      <ListFacetSelect
-        prefix={CATEGORY_PREFIX}
-        options={categories}
-        value={category}
-        onChange={onCategoryChange}
-        allLabel="全部分类"
-        ariaLabel="分类筛选"
-      />
-
-      <ListStatusSelect options={ACTIVE_FILTER_OPTIONS} value={active} onChange={onActiveChange} />
+    <ListToolbar
+      statusOptions={STATUS_OPTIONS}
+      statusValue={active}
+      onStatusChange={onActiveChange}
+      searchId="site-search"
+      searchLabel="搜索站点名称、网址或备注"
+      searchPlaceholder="搜索站点名称、网址或备注"
+      searchValue={searchInput}
+      onSearchChange={onSearchChange}
+      chips={chips}
+      onClearAll={() => onCategoryChange(null)}
+      filterButtonRef={filterTriggerRef}
+    >
+      <ListFilterPopover
+        title="筛选"
+        activeCount={chips.length}
+        onReset={() => onCategoryChange(null)}
+        triggerRef={filterTriggerRef}
+      >
+        <ListToolbarField label="分类">
+          <ListFacetSelect
+            prefix={CATEGORY_PREFIX}
+            options={categories}
+            value={category}
+            onChange={onCategoryChange}
+            allLabel="全部分类"
+            ariaLabel="分类筛选"
+          />
+        </ListToolbarField>
+      </ListFilterPopover>
 
       {desktopLayout && <SiteViewToggle view={view} onViewChange={onViewChange} />}
 
-      <Button
-        ref={createButtonRef}
-        className="h-9 shrink-0 touch-manipulation px-3.5 sm:ml-auto sm:h-8 sm:px-2.5 lg:ml-0"
-        onClick={onCreate}
-      >
-        <Plus aria-hidden="true" />
+      <ListCreateButton onClick={onCreate} buttonRef={createButtonRef}>
         新建站点
-      </Button>
-    </div>
+      </ListCreateButton>
+    </ListToolbar>
   )
 }

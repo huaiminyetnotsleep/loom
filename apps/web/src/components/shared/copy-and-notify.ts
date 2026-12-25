@@ -10,7 +10,7 @@ export async function copyAndNotify(
   copiedMessage: string,
   failedMessage: string,
   failedDescription: string,
-): Promise<void> {
+): Promise<boolean> {
   let copied = false
   try {
     copied = await copyText(value)
@@ -19,4 +19,5 @@ export async function copyAndNotify(
   }
   if (copied) notifySuccess(copiedMessage)
   else notifyError(failedMessage, failedDescription)
+  return copied
 }

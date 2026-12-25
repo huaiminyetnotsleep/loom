@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { daysUntilExpiry, formatDomainDate, formatExpiryCountdown } from '../domain-expiry'
+import {
+  daysUntilExpiry,
+  expiryCycleProgress,
+  formatDomainDate,
+  formatExpiryCountdown,
+} from '../domain-expiry'
 
 describe('formatDomainDate', () => {
   it('formats ISO YYYY-MM-DD dates as YYYY/MM/DD', () => {
@@ -47,5 +52,15 @@ describe('formatExpiryCountdown', () => {
   it('describes remaining days', () => {
     expect(formatExpiryCountdown('2026-12-11', '2026-12-10')).toBe('还有 1 天到期')
     expect(formatExpiryCountdown('2027-01-09', '2026-12-10')).toBe('还有 30 天到期')
+  })
+})
+
+describe('expiryCycleProgress', () => {
+  it('computes clamped percentage progress and rejects invalid ranges', () => {
+    expect(expiryCycleProgress(null, '2027-01-01', '2026-06-01')).toBeNull()
+    expect(expiryCycleProgress('2027-01-01', '2026-01-01', '2026-06-01')).toBeNull()
+    expect(expiryCycleProgress('2026-01-01', '2026-01-11', '2026-01-06')).toBe(50)
+    expect(expiryCycleProgress('2026-01-01', '2026-01-11', '2025-12-01')).toBe(0)
+    expect(expiryCycleProgress('2026-01-01', '2026-01-11', '2026-02-01')).toBe(100)
   })
 })

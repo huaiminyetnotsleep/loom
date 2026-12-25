@@ -111,11 +111,11 @@ describe('SiteCard', () => {
     const markup = renderCard()
     const cardClass = markup.match(/data-slot="card"[^>]*class="([^"]*)"/)?.[1] ?? ''
 
-    // 静置边框走 border token（暗色为更淡的白线），hover/focus 仍以 foreground/20 适度突出。
+    // 静置边框走 border token（暗色为更淡的白线），hover/focus 适度突出，去掉多余阴影保持扁平清爽。
     expect(cardClass.split(/\s+/)).toContain('ring-border/60')
-    expect(cardClass.split(/\s+/)).toContain('hover:ring-foreground/20')
+    expect(cardClass.split(/\s+/)).toContain('hover:ring-border')
     expect(cardClass.split(/\s+/)).toContain('focus-within:ring-foreground/20')
-    expect(markup).toContain('hover:bg-accent/40')
+    expect(markup).toContain('hover:bg-muted/45')
   })
 
   it('renders icon-only edit and delete buttons with Chinese accessible names outside the link', () => {

@@ -27,7 +27,7 @@ function BrandLink({
       onClick={onNavigate}
       aria-label={collapsed ? 'Loom' : undefined}
       className={cn(
-        'flex h-(--loom-header-height) shrink-0 items-center border-b border-sidebar-border/75 text-sm font-semibold tracking-tight',
+        'flex h-(--loom-header-height) shrink-0 items-center border-b border-sidebar-border text-sm font-semibold tracking-tight',
         collapsed ? 'justify-center px-0' : 'gap-2.5 px-4',
       )}
     >
@@ -62,18 +62,18 @@ export function AppLayout() {
     // 可用高度。header 自身带 1px border-b，文档流里占 3.5rem + 1px，故另派生 --loom-header-flow。
     <div
       data-collapsed={collapsed || undefined}
-      className="min-h-dvh bg-background text-foreground [--sidebar-width:14rem] [--loom-header-height:3.5rem] [--loom-header-flow:calc(var(--loom-header-height)_+_1px)] [--loom-content-padding:1.5rem] data-[collapsed=true]:[--sidebar-width:5rem]"
+      className="min-h-dvh bg-background text-foreground [--sidebar-width:12.5rem] [--loom-header-height:3.5rem] [--loom-header-flow:calc(var(--loom-header-height)_+_1px)] [--loom-content-padding:1.5rem] data-[collapsed=true]:[--sidebar-width:4.25rem]"
     >
-      <aside className="fixed inset-y-0 left-0 hidden w-(--sidebar-width) flex-col border-r border-sidebar-border/75 bg-sidebar/90 backdrop-blur-xl transition-[width] duration-200 lg:flex">
+      <aside className="fixed inset-y-0 left-0 hidden w-(--sidebar-width) flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-200 lg:flex">
         <BrandLink collapsed={collapsed} />
-        <div className="min-h-0 flex-1 px-3 py-4">
+        <div className="min-h-0 flex-1 px-2.5 py-3.5">
           <SidebarNav collapsed={collapsed} />
         </div>
       </aside>
       <main className="transition-[padding] duration-200 lg:pl-(--sidebar-width)">
-        <header className="sticky top-0 z-20 border-b border-border/75 bg-background/85 backdrop-blur-xl">
-          <div className="flex h-(--loom-header-height) items-center justify-between gap-4 px-4 md:px-8">
-            <div className="flex min-w-0 items-center gap-2.5">
+        <header className="sticky top-0 z-20 border-b border-border bg-background/90 backdrop-blur-md">
+          <div className="flex h-(--loom-header-height) items-center justify-between gap-4 px-4 md:px-6 lg:px-8">
+            <div className="flex min-w-0 items-center gap-2">
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -98,20 +98,20 @@ export function AppLayout() {
               </Button>
               {activeItem && (
                 <>
-                  <div className="h-4 w-px shrink-0 bg-border/80" aria-hidden="true" />
+                  <div className="h-3.5 w-px shrink-0 bg-border" aria-hidden="true" />
                   <h1 className="min-w-0 truncate text-sm font-medium tracking-tight text-foreground">
                     {activeItem.label}
                   </h1>
                 </>
               )}
             </div>
-            <div className="ml-auto flex shrink-0 items-center gap-2">
+            <div className="ml-auto flex shrink-0 items-center gap-1">
               <ThemeToggle />
               <LogoutButton />
             </div>
           </div>
         </header>
-        <div className="w-full px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-8 md:py-(--loom-content-padding)">
+        <div className="w-full px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-6 md:py-(--loom-content-padding) lg:px-8">
           <Outlet />
         </div>
       </main>
@@ -119,13 +119,13 @@ export function AppLayout() {
         <SheetContent
           side="left"
           aria-describedby={undefined}
-          className="data-[side=left]:w-72 gap-0 bg-sidebar/95 p-0 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl data-[side=left]:sm:max-w-none"
+          className="data-[side=left]:w-64 gap-0 bg-sidebar p-0 pb-[env(safe-area-inset-bottom)] data-[side=left]:sm:max-w-none"
         >
           <SheetHeader className="sr-only">
             <SheetTitle>导航菜单</SheetTitle>
           </SheetHeader>
           <BrandLink onNavigate={() => setMobileNavOpen(false)} />
-          <div className="min-h-0 flex-1 px-3 py-4">
+          <div className="min-h-0 flex-1 px-2.5 py-3.5">
             <SidebarNav onNavigate={() => setMobileNavOpen(false)} />
           </div>
         </SheetContent>

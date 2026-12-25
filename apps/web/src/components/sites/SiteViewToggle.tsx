@@ -32,7 +32,7 @@ export function SiteViewToggle({ view, onViewChange }: SiteViewToggleProps) {
       <div
         role="group"
         aria-label="站点视图切换"
-        className="ml-auto inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5"
+        className="ml-auto inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg bg-muted/70 p-0.5"
       >
         {SITE_VIEW_OPTIONS.map(({ value, label, icon: Icon }) => {
           const pressed = view === value
@@ -48,7 +48,7 @@ export function SiteViewToggle({ view, onViewChange }: SiteViewToggleProps) {
                   className={cn(
                     'transition-colors',
                     pressed
-                      ? 'bg-background text-foreground shadow-xs ring-1 ring-border hover:bg-background'
+                      ? 'bg-background text-foreground shadow-xs hover:bg-background'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                   onClick={(event) => {

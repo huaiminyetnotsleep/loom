@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 
@@ -9,6 +10,9 @@ export interface ListEmptyStateProps {
   emptyIcon: LucideIcon
   emptyTitle: string
   emptyDescription: string
+  /** 提供时在「还没有内容」状态直接显示新建主操作按钮。 */
+  emptyActionLabel?: string
+  onEmptyAction?: () => void
   /** 「筛选无结果」状态的图标、标题与说明。 */
   filteredIcon: LucideIcon
   filteredTitle: string
@@ -18,12 +22,14 @@ export interface ListEmptyStateProps {
   className?: string
 }
 
-/** 列表空状态：区分「还没有内容」与「筛选无结果」，文案与图标由调用方传入。 */
+/** 列表空状态：区分「还没有内容」与「筛选无结果」，支持直接触发主操作或清除筛选。 */
 export function ListEmptyState({
   filtered,
   emptyIcon: EmptyIcon,
   emptyTitle,
   emptyDescription,
+  emptyActionLabel,
+  onEmptyAction,
   filteredIcon: FilteredIcon,
   filteredTitle,
   filteredDescription,
@@ -40,7 +46,7 @@ export function ListEmptyState({
       {filtered ? (
         <>
           <FilteredIcon aria-hidden="true" className="size-8 text-muted-foreground/50" />
-          <p className="mt-3 text-sm font-medium text-foreground/80">{filteredTitle}</p>
+          <p className="mt-3 text-sm font-medium text-foreground/85">{filteredTitle}</p>
           <p className="mt-1 text-xs text-muted-foreground">{filteredDescription}</p>
           {onClearFilters && (
             <Button
@@ -57,8 +63,14 @@ export function ListEmptyState({
       ) : (
         <>
           <EmptyIcon aria-hidden="true" className="size-8 text-muted-foreground/50" />
-          <p className="mt-3 text-sm font-medium text-foreground/80">{emptyTitle}</p>
+          <p className="mt-3 text-sm font-medium text-foreground/85">{emptyTitle}</p>
           <p className="mt-1 text-xs text-muted-foreground">{emptyDescription}</p>
+          {emptyActionLabel && onEmptyAction && (
+            <Button type="button" size="sm" className="mt-3" onClick={onEmptyAction}>
+              <Plus aria-hidden="true" />
+              {emptyActionLabel}
+            </Button>
+          )}
         </>
       )}
     </div>

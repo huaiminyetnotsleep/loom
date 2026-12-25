@@ -1,4 +1,3 @@
-import type { Ref } from 'react'
 import { cn } from '@/lib/utils'
 import { FilterableSelect } from '@/components/shared/FilterableSelect'
 import type { FilterableSelectOption } from '@/components/shared/FilterableSelect'
@@ -23,8 +22,6 @@ export interface ListFacetSelectProps {
   ariaLabel: string
   /** 当前值不在列表里时补显的名称；缺省直接显示当前值本身。 */
   missingLabel?: string
-  /** 断点切换后恢复焦点时需要定位触发器，由调用方传入。 */
-  triggerRef?: Ref<HTMLButtonElement>
   /** 触发器的额外样式；断点相关的布局类由此注入。 */
   className?: string
 }
@@ -66,7 +63,6 @@ export function ListFacetSelect({
   allLabel,
   ariaLabel,
   missingLabel,
-  triggerRef,
   className,
 }: ListFacetSelectProps) {
   const effectiveOptions = facetOptionsForValue(options, value, missingLabel)
@@ -87,11 +83,7 @@ export function ListFacetSelect({
       onValueChange={(next) => onChange(facetValueFromSelection(prefix, next))}
       placeholder={allLabel}
       ariaLabel={ariaLabel}
-      triggerRef={triggerRef}
-      className={cn(
-        'h-9 w-[calc(50%-0.25rem)] min-w-0 sm:h-8 sm:w-44 [&>span]:min-w-0 [&>span]:truncate',
-        className,
-      )}
+      className={cn('h-8 w-full min-w-0 sm:h-8 [&>span]:min-w-0 [&>span]:truncate', className)}
       contentClassName="sm:max-w-80"
     />
   )

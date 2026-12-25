@@ -8,6 +8,12 @@ const mocks = vi.hoisted(() => ({
   facets: [] as (Record<string, unknown> & { children?: ReactNode })[],
 }))
 
+vi.mock('@/components/ui/popover', () => ({
+  Popover: (props: { children?: ReactNode }) => <div>{props.children}</div>,
+  PopoverTrigger: (props: { children?: ReactNode }) => <>{props.children}</>,
+  PopoverContent: (props: { children?: ReactNode }) => <div>{props.children}</div>,
+}))
+
 vi.mock('@/components/shared/ListFacetSelect', () => ({
   ListFacetSelect: (props: Record<string, unknown> & { children?: ReactNode }) => {
     mocks.facets.push(props)

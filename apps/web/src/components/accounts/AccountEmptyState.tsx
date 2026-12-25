@@ -5,11 +5,17 @@ export interface AccountEmptyStateProps {
   /** 为 true 表示有筛选条件但没有结果。 */
   filtered: boolean
   onClearFilters?: () => void
+  onCreate?: () => void
   className?: string
 }
 
 /** 账号列表空状态：区分「还没有账号」与「筛选无结果」。 */
-export function AccountEmptyState({ filtered, onClearFilters, className }: AccountEmptyStateProps) {
+export function AccountEmptyState({
+  filtered,
+  onClearFilters,
+  onCreate,
+  className,
+}: AccountEmptyStateProps) {
   return (
     <ListEmptyState
       filtered={filtered}
@@ -17,7 +23,9 @@ export function AccountEmptyState({ filtered, onClearFilters, className }: Accou
       className={className}
       emptyIcon={KeyRound}
       emptyTitle="还没有账号"
-      emptyDescription="点击「新建账号」添加第一个账号"
+      emptyDescription="添加第一个账号以关联站点与密码库位置"
+      emptyActionLabel="新建账号"
+      onEmptyAction={onCreate}
       filteredIcon={SearchX}
       filteredTitle="没有符合条件的账号"
       filteredDescription="换个关键词、标签或状态再试试"

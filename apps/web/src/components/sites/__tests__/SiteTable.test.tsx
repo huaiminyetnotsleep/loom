@@ -63,9 +63,9 @@ describe('SiteTable', () => {
     const markup = renderTable()
 
     expect(markup).toContain('家庭服务')
-    expect(markup).toContain('bg-secondary')
+    expect(markup).toContain('bg-muted')
     expect(markup).toContain('aria-label="查看 Home NAS 的完整备注"')
-    expect(markup).toContain('line-clamp-2')
+    expect(markup).toContain('line-clamp-1')
     expect(markup).toContain('wrap-anywhere')
   })
 
@@ -211,7 +211,7 @@ describe('SiteTable', () => {
     expect(filtered).toContain('清除筛选')
     expect(filtered).not.toContain('还没有站点')
     expect(empty).toContain('还没有站点')
-    expect(empty).toContain('点击「新建站点」添加第一个站点')
+    expect(empty).toContain('添加第一个站点以集中管理入口与关联账号')
     expect(empty).not.toContain('清除筛选')
   })
 
@@ -351,17 +351,7 @@ describe('SiteTable', () => {
     expect(opsHead).toContain('sticky top-0 z-10')
     expect(opsHead).toContain('lg:right-0')
     expect(opsHead).toContain('lg:w-[108px]')
-    for (const separator of [
-      'lg:before:pointer-events-none',
-      'lg:before:absolute',
-      'lg:before:inset-y-0',
-      'lg:before:left-0',
-      'lg:before:w-px',
-      'lg:before:bg-border',
-      'lg:before:content-[&#x27;&#x27;]',
-    ]) {
-      expect(opsHead).toContain(separator)
-    }
+    expect(opsHead).not.toContain('before:')
 
     // 列体同样右侧固定、完全不透明；层级 z-[1] 低于表头 z-10。
     expect(markup.match(/<td[^>]*lg:sticky[^>]*>/g)).toHaveLength(1)
@@ -377,18 +367,8 @@ describe('SiteTable', () => {
       'lg:group-has-aria-expanded/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))]',
     )
     expect(opsCell).toContain('lg:group-data-[state=selected]/row:bg-muted')
-    // 左边缘分隔线走伪元素，不占列宽。
-    for (const separator of [
-      'lg:before:pointer-events-none',
-      'lg:before:absolute',
-      'lg:before:inset-y-0',
-      'lg:before:left-0',
-      'lg:before:w-px',
-      'lg:before:bg-border',
-      'lg:before:content-[&#x27;&#x27;]',
-    ]) {
-      expect(opsCell).toContain(separator)
-    }
+    // 操作列左侧不画纵向分隔线。
+    expect(opsCell).not.toContain('before:')
     expect(opsCell).not.toContain('border-l')
     // 底边线同样画在 ::after 上（与表头一致），最后一行不画。
     for (const line of [
@@ -417,7 +397,8 @@ describe('SiteTable', () => {
     const opsCellTokens = opsCellClass.split(' ').filter(Boolean)
     expect(opsCellTokens.filter((token) => token.startsWith('lg:')).length).toBeGreaterThan(0)
     expect(opsCellTokens.filter((token) => !token.startsWith('lg:'))).toEqual([
-      'p-2',
+      'px-2',
+      'py-2.5',
       'align-middle',
       'whitespace-nowrap',
       '[&amp;:has([role=checkbox])]:pr-0',
@@ -427,11 +408,6 @@ describe('SiteTable', () => {
     expect(opsHeadTokens).toContain('lg:right-0')
     expect(opsHeadTokens).not.toContain('right-0')
     expect(opsHeadTokens).not.toContain('w-[108px]')
-    expect(
-      opsHeadTokens
-        .filter((token) => token.includes('before:'))
-        .every((token) => token.startsWith('lg:')),
-    ).toBe(true)
 
     // 行需要带命名 group，列体的悬停/选中/展开背景才会跟随行状态。
     const rowTag = markup.match(/<tr[^>]*data-state="selected"[^>]*>/)?.[0] ?? ''
@@ -462,9 +438,9 @@ describe('SiteTable', () => {
     for (const content of ['域名-注册商', 'https://platform.pages.example', '注册商', '1 个账号']) {
       expect(body).toContain(`<span class="invisible">${content}</span>`)
     }
-    // 备注按两行截断的典型内容撑高。
+    // 备注按单行截断的典型内容撑高。
     expect(body).toContain(
-      '<span class="invisible line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">常用的内部主站点</span>',
+      '<span class="invisible line-clamp-1 text-sm wrap-anywhere whitespace-pre-wrap">常用的内部主站点</span>',
     )
     // 状态列用开关尺寸的占位条，操作列三个按钮方块。
     expect(body).toContain('h-[18.4px] w-8 shrink-0 rounded-full')

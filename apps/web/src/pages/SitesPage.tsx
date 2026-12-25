@@ -63,7 +63,7 @@ import { useSiteToolbarOptions } from '@/components/sites/use-site-toolbar-optio
 import { useSiteView } from '@/components/sites/use-site-view'
 import { toggleSiteFavorite } from '@/components/sites/site-favorite-toggle'
 import { usePendingIds } from '@/components/sites/use-pending-ids'
-import { isUsableDialogOpener, shouldRestoreLayoutFocus } from '@/components/sites/site-focus'
+import { shouldRestoreLayoutFocus } from '@/components/sites/site-focus'
 import { NotesDialog } from '@/components/shared/NotesDialog'
 import { Pagination } from '@/components/shared/Pagination'
 import { ListFillSkeleton } from '@/components/shared/ListFillSkeleton'
@@ -76,6 +76,7 @@ import {
   TABLE_FILL_SLOT_CLASS,
   tableFillsViewport,
 } from '@/components/shared/list-layout'
+import { useDialogFocus } from '@/components/shared/use-dialog-focus'
 import { useNotesDialog } from '@/components/shared/use-notes-dialog'
 import { listPageLoading, searchDebouncePending } from '@/components/shared/use-list-query'
 import { focusFirstVisible } from '@/lib/focus'
@@ -167,9 +168,10 @@ export default function SitesPage() {
   const [formOpen, setFormOpen] = useState(false)
   // 删除确认为哪个站点打开；null 表示关闭。
   const [deleteSite, setDeleteSite] = useState<SiteRow | null>(null)
-  // 打开对话框时拥有焦点的元素，关闭后把焦点还给它；原元素随行删除/列表刷新消失时退回新建按钮。
-  const openerRef = useRef<HTMLElement | null>(null)
   const createButtonRef = useRef<HTMLButtonElement | null>(null)
+  // 状态驱动的对话框没有触发器，Radix 关闭后不会自动恢复焦点：打开前记下当前焦点，
+  // 关闭后归还；原元素随行删除/列表刷新消失时退回新建按钮。
+  const { captureOpener, restoreFocus } = useDialogFocus(createButtonRef)
 
   // 批量删除确认框：每次打开递增序号作为 key，重新挂载让它以当时的勾选为本轮快照。
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
@@ -267,11 +269,6 @@ export default function SitesPage() {
     }
   })
 
-  const captureOpener = () => {
-    const activeElement = document.activeElement
-    openerRef.current = isUsableDialogOpener(activeElement) ? activeElement : null
-  }
-
   const openCreate = () => {
     captureOpener()
     setFormSite(null)
@@ -287,13 +284,6 @@ export default function SitesPage() {
   const openDelete = (site: SiteRow) => {
     captureOpener()
     setDeleteSite(site)
-  }
-
-  // 状态驱动的对话框没有触发器，Radix 关闭后不会自动恢复焦点，这里手动恢复。
-  const restoreFocus = (event: Event) => {
-    event.preventDefault()
-    // 跨断点后原操作按钮可能隐藏，退回新建按钮。
-    focusFirstVisible(openerRef.current, createButtonRef.current)
   }
 
   // ---- 表格多选与批量删除 ----
@@ -598,7 +588,12 @@ export default function SitesPage() {
           // 卡片视图加载骨架：分类分组的样子，没有分页占位。
           <SiteGroupsSkeleton />
         ) : (
-          <div className="animate-in fade-in-0 duration-200">
+          <div
+            className={cn(
+              'animate-in fade-in-0 duration-200 transition-opacity',
+              cardQuery.isFetching && 'opacity-65',
+            )}
+          >
             <SiteCategoryGroups
               sites={cardSites}
               favoriteIds={favoriteSiteIds}
@@ -610,6 +605,7 @@ export default function SitesPage() {
               onToggleFavorite={handleToggleFavorite}
               filtered={filtered}
               onClearFilters={clearFilters}
+              onCreate={openCreate}
               onEdit={openEdit}
               onDelete={openDelete}
               onOpenAccounts={openAccounts}
@@ -620,12 +616,19 @@ export default function SitesPage() {
         // 表格视图加载骨架：只在桌面出现，没有窄屏卡片占位。
         <ListFillSkeleton columns={SITE_TABLE_COLUMNS} />
       ) : (
-        <div className={cn('animate-in fade-in-0 duration-200', fill && TABLE_FILL_BODY_CLASS)}>
+        <div
+          className={cn(
+            'animate-in fade-in-0 duration-200 transition-opacity',
+            query.isFetching && 'opacity-65',
+            fill && TABLE_FILL_BODY_CLASS,
+          )}
+        >
           <div className={cn(fill && TABLE_FILL_SLOT_CLASS)}>
             <SiteTable
               sites={sites}
               filtered={filtered}
               onClearFilters={clearFilters}
+              onCreate={openCreate}
               selectedIds={selectedIds}
               onToggleSite={handleToggleSite}
               onTogglePage={handleTogglePage}

@@ -22,15 +22,6 @@ export function shouldRestoreLayoutFocus({
   return lastFocused !== null && !lastFocused.isConnected
 }
 
-/** 对话框关闭后的回焦目标：body 不是有效控件，不能把它记成 opener。 */
-export function isUsableDialogOpener(activeElement: unknown): activeElement is HTMLElement {
-  return (
-    typeof HTMLElement !== 'undefined' &&
-    activeElement instanceof HTMLElement &&
-    activeElement !== document.body
-  )
-}
-
 /**
  * 取消常用后是否需要把焦点移到同站点仍存留的星标：只有原星标真的随常用分组卡片
  * 卸载（节点已断开）、焦点因此掉回 body 时才恢复；星标仍挂载（普通卡片、表格行）、

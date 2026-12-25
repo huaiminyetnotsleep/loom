@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  isUsableDialogOpener,
-  shouldRestoreFavoriteStarFocus,
-  shouldRestoreLayoutFocus,
-} from '../site-focus'
+import { shouldRestoreFavoriteStarFocus, shouldRestoreLayoutFocus } from '../site-focus'
 
 const disconnected = { isConnected: false }
 const connected = { isConnected: true }
@@ -57,24 +53,6 @@ describe('shouldRestoreLayoutFocus', () => {
         lastFocused: disconnected,
       }),
     ).toBe(false)
-  })
-})
-
-describe('isUsableDialogOpener', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  it('排除 body 和非 HTMLElement，只把真实页面控件当作回焦目标', () => {
-    class FakeHTMLElement {}
-    const body = new FakeHTMLElement()
-    vi.stubGlobal('HTMLElement', FakeHTMLElement)
-    vi.stubGlobal('document', { body })
-
-    expect(isUsableDialogOpener(new FakeHTMLElement())).toBe(true)
-    expect(isUsableDialogOpener(body)).toBe(false)
-    expect(isUsableDialogOpener(null)).toBe(false)
-    expect(isUsableDialogOpener({ focus() {} })).toBe(false)
   })
 })
 

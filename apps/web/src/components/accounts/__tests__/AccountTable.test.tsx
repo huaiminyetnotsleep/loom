@@ -88,21 +88,16 @@ describe('accountDisplayLabel', () => {
 })
 
 describe('AccountTable columns', () => {
-  it('renders the eight columns in order, with actions last', () => {
+  it('renders the six streamlined columns in order, with actions last', () => {
     const markup = renderTable()
 
-    const headerOrder = [
-      '账号',
-      '绑定邮箱',
-      '站点',
-      '标签',
-      '密码库位置',
-      '备注',
-      '状态',
-      '操作',
-    ].map((label) => markup.indexOf(`${label}</th>`))
+    const headerOrder = ['账号', '绑定邮箱', '站点', '密码库位置', '状态', '操作'].map((label) =>
+      markup.indexOf(`${label}</th>`),
+    )
     expect(headerOrder.every((idx) => idx >= 0)).toBe(true)
     expect([...headerOrder].sort((a, b) => a - b)).toEqual(headerOrder)
+    expect(markup).not.toContain('标签</th>')
+    expect(markup).not.toContain('备注</th>')
   })
 
   it('offers copy, the active switch, editing and a more menu in every row', () => {
@@ -152,27 +147,27 @@ describe('AccountTable account cell', () => {
     expect(markup).not.toContain('truncate font-mono text-xs')
   })
 
-  it('places the copy button before the identifier on the second line, keeping the name first', () => {
+  it('places the copy button after the identifier on the second line, keeping the name first', () => {
     const markup = renderTable()
 
     const name = markup.indexOf('title="GitHub 工作号"')
-    const copy = markup.indexOf('aria-label="复制 GitHub 工作号 的登录账号"')
     const identifier = markup.indexOf('>007-Dev@example.com</span>')
+    const copy = markup.indexOf('aria-label="复制 GitHub 工作号 的登录账号"')
     expect(name).toBeGreaterThan(-1)
-    expect(copy).toBeGreaterThan(-1)
     expect(identifier).toBeGreaterThan(-1)
-    expect(name).toBeLessThan(copy)
-    expect(copy).toBeLessThan(identifier)
+    expect(copy).toBeGreaterThan(-1)
+    expect(name).toBeLessThan(identifier)
+    expect(identifier).toBeLessThan(copy)
   })
 
-  it('places the copy button before the identifier on a single line when there is no name', () => {
+  it('places the copy button after the identifier on a single line when there is no name', () => {
     const markup = renderTable({}, { ...account, name: null, identifier: '007-Dev' })
 
-    const copy = markup.indexOf('aria-label="复制 007-Dev 的登录账号"')
     const identifier = markup.indexOf('>007-Dev</span>')
-    expect(copy).toBeGreaterThan(-1)
+    const copy = markup.indexOf('aria-label="复制 007-Dev 的登录账号"')
     expect(identifier).toBeGreaterThan(-1)
-    expect(copy).toBeLessThan(identifier)
+    expect(copy).toBeGreaterThan(-1)
+    expect(identifier).toBeLessThan(copy)
     expect(markup).not.toContain('title="GitHub 工作号"')
   })
 })
@@ -239,11 +234,10 @@ describe('AccountTable optional columns', () => {
     expect(markup).toContain('>—</span>')
   })
 
-  it('renders placeholders for missing email, sites, tags and password location', () => {
+  it('renders placeholders for missing email, sites and password location', () => {
     const markup = renderTable({}, { ...account, email: null, tags: [], password_location: null })
 
-    expect((markup.match(/—/g) ?? []).length).toBe(4)
-    expect(markup).not.toContain('aria-label="GitHub 工作号 的标签"')
+    expect((markup.match(/—/g) ?? []).length).toBe(3)
     expect(markup).not.toContain('aria-label="GitHub 工作号 的站点"')
   })
 
@@ -277,41 +271,12 @@ describe('AccountTable optional columns', () => {
     )
   })
 
-  it('renders tag chips with full content reachable and an aria label', () => {
-    const markup = renderTable()
-
-    expect(markup).toContain('aria-label="GitHub 工作号 的标签"')
-    expect(markup).toContain('>work</span>')
-    expect(markup).toContain('>代码托管</span>')
-    expect(markup).toContain('break-all')
-  })
-
-  it('uses the identifier for the tag label when there is no display name', () => {
-    const markup = renderTable({}, { ...account, name: null })
-
-    expect(markup).toContain('aria-label="007-Dev@example.com 的标签"')
-  })
-
-  it('previews notes with the full text behind the dialog', () => {
-    const markup = renderTable()
-
-    expect(markup).toContain('aria-label="查看 GitHub 工作号 的完整备注"')
-    expect(markup).toContain('line-clamp-2')
-    expect(markup).toContain('wrap-anywhere')
-    expect(markup).toContain('whitespace-pre-wrap')
-  })
-
-  it('labels the notes button with the identifier when there is no display name', () => {
-    const markup = renderTable({}, { ...account, name: null })
-
-    expect(markup).toContain('aria-label="查看 007-Dev@example.com 的完整备注"')
-  })
-
   it('shows the password location as plain text', () => {
     const markup = renderTable()
 
     expect(markup).toContain('1Password / 工作保险库')
-    expect(markup).toContain('break-all')
+    expect(markup).toContain('title="1Password / 工作保险库"')
+    expect(markup).toContain('truncate')
   })
 })
 
@@ -401,9 +366,59 @@ describe('AccountTable empty states', () => {
     const rowTag = body.match(/<tr[^>]*>/)?.[0] ?? ''
     const cellTag = body.match(/<td[^>]*>/)?.[0] ?? ''
 
-    expect(cellTag).toContain('colSpan="8"')
+    expect(cellTag).toContain('colSpan="6"')
     expect(rowTag).not.toContain('group/row')
     expect(cellTag).not.toMatch(/\blg:(?:sticky|right-0|z-|bg-|w-\[|before:|after:|group-)/)
+  })
+})
+
+describe('AccountTable detail entry', () => {
+  it('keeps the row clickable and adds a focusable named detail button without nesting controls', () => {
+    const markup = renderTable({ onView: vi.fn() })
+
+    expect(markup).toContain('cursor-pointer')
+    expect(markup).not.toContain('role="button"')
+    expect(markup).toContain('data-dialog-opener=""')
+    expect(markup).toContain('aria-label="查看 GitHub 工作号 详情"')
+
+    const rowTag = markup.match(/<tr[^>]*data-account-row="1"[^>]*>/)?.[0] ?? ''
+    expect(rowTag).not.toContain('role="button"')
+    expect(rowTag).not.toContain('tabindex')
+
+    const detailButton =
+      markup.match(
+        /<button[^>]*data-dialog-opener=""[^>]*aria-label="查看 GitHub 工作号 详情"[^>]*>[\s\S]*?<\/button>/,
+      )?.[0] ?? ''
+    expect(detailButton).toContain('type="button"')
+    expect(detailButton).toContain('>GitHub 工作号</button>')
+    expect(detailButton.replace(/^<button[^>]*>/, '')).not.toContain('<button')
+    expect(detailButton).not.toContain('<span')
+
+    // 复制、邮箱筛选、开关、编辑和更多菜单保持各自的界面入口。
+    expect(markup).toContain('aria-label="复制 GitHub 工作号 的登录账号"')
+    expect(markup).toContain('aria-label="按邮箱 dev@example.com 筛选"')
+    expect(markup).toContain('aria-label="切换 GitHub 工作号 的启用状态"')
+    expect(markup).toContain('aria-label="编辑 GitHub 工作号"')
+    expect(markup).toContain('aria-label="更多操作：GitHub 工作号"')
+  })
+
+  it('names the identifier as the detail button when there is no display name', () => {
+    const markup = renderTable({ onView: vi.fn() }, { ...account, name: null })
+
+    expect(markup).toContain('aria-label="查看 007-Dev@example.com 详情"')
+    const detailButton =
+      markup.match(
+        /<button[^>]*data-dialog-opener=""[^>]*aria-label="查看 007-Dev@example\.com 详情"[^>]*>007-Dev@example\.com<\/button>/,
+      )?.[0] ?? ''
+    expect(detailButton).toContain('type="button"')
+    expect(markup).toContain('aria-label="复制 007-Dev@example.com 的登录账号"')
+  })
+
+  it('omits the detail button when onView is not provided', () => {
+    const markup = renderTable()
+
+    expect(markup).not.toContain('data-dialog-opener')
+    expect(markup).not.toContain('aria-label="查看 GitHub 工作号 详情"')
   })
 })
 
@@ -444,7 +459,7 @@ describe('AccountTable rows', () => {
     // 边框模式把单元格边框画在表格网格线上，不跟着吸顶走，单元格不带 border-b。
     // `<th` 后必须跟空白或 `>`，避免把 `<thead>` 也算进表头单元格。
     const heads = markup.match(/<th[\s>][^>]*>/g) ?? []
-    expect(heads).toHaveLength(8)
+    expect(heads).toHaveLength(6)
     expect(ACCOUNT_TABLE_COLUMNS).toHaveLength(heads.length)
     for (const head of heads) {
       expect(head).toContain('sticky top-0 z-10 bg-background')
@@ -460,18 +475,16 @@ describe('AccountTable rows', () => {
     expect(theadClass.replace('[&amp;_tr]:border-b-0', '')).not.toContain('border-b')
   })
 
-  it('drives the real header and cell classes from the eight-column definition in order', () => {
+  it('drives the real header and cell classes from the six-column definition in order', () => {
     const markup = renderTable()
     const { heads, cells } = tableHeadAndRowTags(markup)
 
-    expect(ACCOUNT_TABLE_COLUMNS).toHaveLength(8)
+    expect(ACCOUNT_TABLE_COLUMNS).toHaveLength(6)
     expect(ACCOUNT_TABLE_COLUMNS.map((column) => column.key)).toEqual([
       'identifier',
       'email',
       'sites',
-      'tags',
       'passwordLocation',
-      'notes',
       'status',
       'actions',
     ])
@@ -479,9 +492,7 @@ describe('AccountTable rows', () => {
       '账号',
       '绑定邮箱',
       '站点',
-      '标签',
       '密码库位置',
-      '备注',
       '状态',
       '操作',
     ])
@@ -497,11 +508,11 @@ describe('AccountTable rows', () => {
       }
     })
     // 操作列的表头和单元格带固定列类名与同一宽度。
-    expect(heads[7]).toContain('lg:right-0')
-    expect(heads[7]).toContain('lg:w-[76px]')
-    expect(cells[7]).toContain('lg:sticky')
-    expect(cells[7]).toContain('lg:right-0')
-    expect(cells[7]).toContain('lg:w-[76px]')
+    expect(heads[5]).toContain('lg:right-0')
+    expect(heads[5]).toContain('lg:w-[76px]')
+    expect(cells[5]).toContain('lg:sticky')
+    expect(cells[5]).toContain('lg:right-0')
+    expect(cells[5]).toContain('lg:w-[76px]')
   })
 
   it('fixes the actions header and cells to the right with the same opaque width on desktop', () => {
@@ -512,17 +523,7 @@ describe('AccountTable rows', () => {
     expect(opsHead).toContain('sticky top-0 z-10')
     expect(opsHead).toContain('lg:right-0')
     expect(opsHead).toContain('lg:w-[76px]')
-    for (const separator of [
-      'lg:before:pointer-events-none',
-      'lg:before:absolute',
-      'lg:before:inset-y-0',
-      'lg:before:left-0',
-      'lg:before:w-px',
-      'lg:before:bg-border',
-      'lg:before:content-[&#x27;&#x27;]',
-    ]) {
-      expect(opsHead).toContain(separator)
-    }
+    expect(opsHead).not.toContain('before:')
 
     expect(markup.match(/<td[^>]*lg:sticky[^>]*>/g)).toHaveLength(1)
     const opsCell = markup.match(/<td[^>]*lg:sticky[^>]*>/)?.[0] ?? ''
@@ -537,17 +538,7 @@ describe('AccountTable rows', () => {
       'lg:group-has-aria-expanded/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))]',
     )
     expect(opsCell).toContain('lg:group-data-[state=selected]/row:bg-muted')
-    for (const separator of [
-      'lg:before:pointer-events-none',
-      'lg:before:absolute',
-      'lg:before:inset-y-0',
-      'lg:before:left-0',
-      'lg:before:w-px',
-      'lg:before:bg-border',
-      'lg:before:content-[&#x27;&#x27;]',
-    ]) {
-      expect(opsCell).toContain(separator)
-    }
+    expect(opsCell).not.toContain('before:')
     expect(opsCell).not.toContain('border-l')
     // 固定列自己画底边线，最后一行不画；不依赖折叠边框模式下的行边线。
     for (const line of [
@@ -599,15 +590,10 @@ describe('AccountTable rows', () => {
       'user@example.com',
       '域名-注册商',
       '域名-DNS',
-      '标签',
       '密码库位置',
     ]) {
       expect(body).toContain(`<span class="invisible">${content}</span>`)
     }
-    // 备注按两行截断的典型内容撑高。
-    expect(body).toContain(
-      '<span class="invisible line-clamp-2 text-sm wrap-anywhere whitespace-pre-wrap">登录用账号</span>',
-    )
     // 状态列用开关尺寸的占位条，操作列两个按钮方块。
     expect(body).toContain('h-[18.4px] w-8 shrink-0 rounded-full')
     expect(body.match(/size-7/g)).toHaveLength(2)

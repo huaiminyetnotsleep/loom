@@ -22,7 +22,7 @@ export function SiteGroupsSkeleton() {
               <li key={index} className="min-w-0">
                 <div
                   data-slot="site-card-skeleton"
-                  className="flex min-w-0 items-center gap-3.5 overflow-hidden rounded-xl bg-card px-4 py-4 shadow-xs ring-1 ring-border/60"
+                  className="flex min-w-0 items-center gap-3.5 overflow-hidden rounded-xl bg-card px-4 py-4 ring-1 ring-border/60"
                 >
                   <Skeleton className="size-10 shrink-0 rounded-xl" />
                   <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">

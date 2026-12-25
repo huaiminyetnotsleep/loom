@@ -27,6 +27,20 @@ export interface UseAccountToggleOptions {
   fallbackFocusRef?: { current: HTMLElement | null } | undefined
   /** 当前的启用筛选；决定切换后这一行会不会在刷新中消失。 */
   activeFilter: AccountActiveFilter
+  /** PATCH 成功后用返回的最新记录更新详情快照；失败不调用。 */
+  onPatched?: (account: AccountRow) => void
+}
+
+/**
+ * 用 PATCH 返回的最新记录更新详情快照；详情已关闭（null）或已切到其他账号时保持原样，
+ * 避免晚到的响应把抽屉重新打开或把别的账号数据串进来。
+ */
+export function applyPatchedAccount(
+  snapshot: AccountRow | null,
+  updated: AccountRow,
+): AccountRow | null {
+  if (snapshot === null || snapshot.id !== updated.id) return snapshot
+  return updated
 }
 
 /**
@@ -54,7 +68,11 @@ function focusedAccountRowId(): string | null {
  * 账号启停：请求由页面统一发出，PATCH 只传 is_active；
  * 进行中忽略同一行的重复切换，其他行不受影响，结果统一用 toast 提示。
  */
-export function useAccountToggle({ fallbackFocusRef, activeFilter }: UseAccountToggleOptions) {
+export function useAccountToggle({
+  fallbackFocusRef,
+  activeFilter,
+  onPatched,
+}: UseAccountToggleOptions) {
   const queryClient = useQueryClient()
   const [togglingIds, setTogglingIds] = useState<ReadonlySet<number>>(() => new Set())
 
@@ -68,7 +86,10 @@ export function useAccountToggle({ fallbackFocusRef, activeFilter }: UseAccountT
 
   const mutation = useMutation({
     mutationFn: async ({ account, active }: ToggleActiveVariables) => {
-      await updateAccount(account.id, { is_active: active })
+      const updated = await updateAccount(account.id, { is_active: active })
+      // PATCH 返回成功记录后立即更新详情快照：按「启用」筛选停用后行会消失，
+      // 详情仍要显示新状态并能据此重新启用。
+      onPatched?.(updated)
       // 刷新前判断：这一行会消失（按当前筛选）且焦点仍在它身上时，先把焦点移到稳定控件，
       // 否则刷新移除该行后焦点会落到 body。
       if (
@@ -81,6 +102,7 @@ export function useAccountToggle({ fallbackFocusRef, activeFilter }: UseAccountT
         focusFirstVisible(fallbackFocusRef?.current)
       }
       await queryClient.invalidateQueries({ queryKey: accountsQueryKey })
+      return updated
     },
     onSuccess: (_data, variables) => {
       notifyAccountToggled(variables.account, variables.active)
