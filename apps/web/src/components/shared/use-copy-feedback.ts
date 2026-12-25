@@ -18,8 +18,8 @@ export interface CopyFeedbackBeginOptions {
  *   时立即进入 'copying' 阶段（行内反馈需要），缺省时保持当前阶段（对勾反馈
  *   不能在请求进行期间闪回复制图标）。
  * - complete 只在该请求仍是最新一次时生效：按 ok 写入成功或失败阶段，并安排
- *   resetMs 后复位到 null；过期请求一律忽略，因此反馈进行中再次复制时，
- *   只有最后一次的反馈生效。
+ *   resetMs 后复位到 null，返回 true；过期请求一律忽略并返回 false，因此反馈
+ *   进行中再次复制时，只有最后一次的反馈生效。调用方可据此决定是否弹提示。
  */
 export function useCopyFeedback(resetMs: number) {
   const [phase, setPhase] = useState<CopyFeedbackPhase>(null)
@@ -42,8 +42,8 @@ export function useCopyFeedback(resetMs: number) {
     return requestId
   }
 
-  const complete = (requestId: number, ok: boolean) => {
-    if (requestId !== requestIdRef.current) return
+  const complete = (requestId: number, ok: boolean): boolean => {
+    if (requestId !== requestIdRef.current) return false
     setPhase(ok ? 'success' : 'failure')
     if (timerRef.current !== null) clearTimeout(timerRef.current)
     const timer = setTimeout(() => {
@@ -51,6 +51,7 @@ export function useCopyFeedback(resetMs: number) {
       if (requestId === requestIdRef.current) setPhase(null)
     }, resetMs)
     timerRef.current = timer
+    return true
   }
 
   return { phase, begin, complete }

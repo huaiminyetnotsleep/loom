@@ -2,7 +2,7 @@ import { Check, Copy } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { copyAndNotify } from './copy-and-notify'
+import { copyToClipboard, notifyCopyResult } from './copy-and-notify'
 import { useCopyFeedback } from './use-copy-feedback'
 
 /** 默认失败文案，与账号页一致：剪贴板被拒绝或不可用时给出可重试的提示。 */
@@ -43,13 +43,9 @@ export function CopyButton({
 
   const handleCopy = async () => {
     const requestId = begin()
-    let ok = false
-    try {
-      ok = await copyAndNotify(value, copiedMessage, failedMessage, failedDescription)
-    } catch {
-      ok = false
-    } finally {
-      complete(requestId, ok)
+    const ok = await copyToClipboard(value)
+    if (complete(requestId, ok)) {
+      notifyCopyResult(ok, copiedMessage, failedMessage, failedDescription)
     }
   }
 

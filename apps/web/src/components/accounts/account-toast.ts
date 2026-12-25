@@ -39,7 +39,7 @@ export function notifyAccountToggleFailed(
 /** 复制的字段；决定成功文案里说的是登录账号还是绑定邮箱。 */
 export type AccountCopyField = 'identifier' | 'email'
 
-/** 账号页复制提示的文案，由账号模块持有；种类与时长由共享的 copyAndNotify 统一决定。 */
+/** 账号页复制提示的文案，由账号模块持有；提示种类与时长由共享的 notifyCopyResult 和 app-toast 统一决定。 */
 export const ACCOUNT_COPIED_MESSAGES: Record<AccountCopyField, string> = {
   identifier: '已复制登录账号',
   email: '已复制绑定邮箱',

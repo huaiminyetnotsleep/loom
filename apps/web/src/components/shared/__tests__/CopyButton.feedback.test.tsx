@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   button: undefined as CapturedButtonProps | undefined,
+  buttons: [] as CapturedButtonProps[],
   states: [] as unknown[],
   refs: [] as { current: unknown }[],
   stateIndex: 0,
@@ -61,6 +62,7 @@ vi.mock('react', async (importOriginal) => {
 vi.mock('@/components/ui/button', () => ({
   Button: (props: CapturedButtonProps) => {
     mocks.button = props
+    mocks.buttons.push(props)
     return (
       <button type="button" aria-label={props['aria-label']} className={props.className}>
         {props.children}
@@ -85,9 +87,29 @@ let pending: DeferredCopy[] = []
 function renderButton() {
   mocks.stateIndex = 0
   mocks.refIndex = 0
+  mocks.buttons = []
   return renderToStaticMarkup(
     <CopyButton value="example.com" label="复制域名 example.com" copiedMessage="已复制域名" />,
   )
+}
+
+function renderTwoButtons() {
+  mocks.stateIndex = 0
+  mocks.refIndex = 0
+  mocks.buttons = []
+  return renderToStaticMarkup(
+    <>
+      <CopyButton value="a.example" label="复制 A" copiedMessage="已复制 A" />
+      <CopyButton value="b.example" label="复制 B" copiedMessage="已复制 B" />
+    </>,
+  )
+}
+
+function clickButtonByLabel(label: string) {
+  const props = mocks.buttons.find((button) => button['aria-label'] === label)
+  const onClick = props?.onClick
+  if (!onClick) throw new Error(`未找到复制按钮：${label}`)
+  onClick({ stopPropagation: vi.fn() })
 }
 
 function clickButton() {
@@ -110,6 +132,7 @@ beforeEach(() => {
   mocks.stateIndex = 0
   mocks.refIndex = 0
   mocks.button = undefined
+  mocks.buttons = []
   mocks.copyText.mockReset()
   mocks.copyText.mockImplementation(() => {
     let resolve!: (value: boolean) => void
@@ -184,6 +207,109 @@ describe('CopyButton feedback', () => {
     await vi.advanceTimersByTimeAsync(1500)
     expect(renderButton()).not.toContain('已复制')
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('does not toast a stale success after the newer copy has failed', async () => {
+    renderButton()
+
+    clickButton()
+    clickButton()
+    expect(pending).toHaveLength(2)
+
+    // 较新的请求先失败：照常弹一次失败提示并显示失败状态。
+    pending[1]!.resolve(false)
+    await flushMicrotasks()
+    expect(mocks.toastError).toHaveBeenCalledTimes(1)
+    expect(mocks.toastError).toHaveBeenCalledWith('复制失败', {
+      description: '剪贴板不可用，请重试',
+      duration: 6000,
+    })
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
+
+    // 较早的请求迟到且成功：不应再弹成功提示，也不改变按钮反馈。
+    pending[0]!.resolve(true)
+    await flushMicrotasks()
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalledTimes(1)
+    const markup = renderButton()
+    expect(markup).not.toContain('已复制')
+    expect(mocks.button?.className).not.toContain('text-status-ok')
+  })
+
+  it('does not toast a stale failure after the newer copy has succeeded', async () => {
+    renderButton()
+
+    clickButton()
+    clickButton()
+    expect(pending).toHaveLength(2)
+
+    // 较新的请求先成功：照常弹一次成功提示并显示对勾。
+    pending[1]!.resolve(true)
+    await flushMicrotasks()
+    expect(mocks.toastSuccess).toHaveBeenCalledTimes(1)
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已复制域名', { duration: 4000 })
+    expect(mocks.toastError).not.toHaveBeenCalled()
+
+    // 较早的请求迟到且失败：不应再弹失败提示，也不改变按钮反馈。
+    pending[0]!.resolve(false)
+    await flushMicrotasks()
+    expect(mocks.toastError).not.toHaveBeenCalled()
+    expect(mocks.toastSuccess).toHaveBeenCalledTimes(1)
+    const markup = renderButton()
+    expect(markup).toContain('data-testid="tooltip-content">已复制</div>')
+    expect(mocks.button?.className).toContain('text-status-ok')
+  })
+
+  it('toasts only the newest copy when an earlier request settles first', async () => {
+    renderButton()
+
+    clickButton()
+    clickButton()
+    expect(pending).toHaveLength(2)
+
+    // 过期请求先结算：既不改按钮反馈，也不弹提示，更不安排复位定时器。
+    pending[0]!.resolve(true)
+    await flushMicrotasks()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
+    expect(mocks.toastError).not.toHaveBeenCalled()
+    expect(renderButton()).not.toContain('已复制')
+
+    // 最新请求随后失败：照常弹一次失败提示并进入失败状态。
+    pending[1]!.resolve(false)
+    await flushMicrotasks()
+    expect(mocks.toastError).toHaveBeenCalledTimes(1)
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
+    expect(renderButton()).not.toContain('已复制')
+  })
+
+  it('keeps copy feedback and toasts independent between buttons', async () => {
+    renderTwoButtons()
+
+    clickButtonByLabel('复制 A')
+    clickButtonByLabel('复制 B')
+    expect(pending).toHaveLength(2)
+
+    // 两个按钮各自独立：B 弹成功提示，A 弹失败提示，互不影响。
+    pending[1]!.resolve(true)
+    await flushMicrotasks()
+    expect(mocks.toastSuccess).toHaveBeenCalledTimes(1)
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已复制 B', { duration: 4000 })
+
+    pending[0]!.resolve(false)
+    await flushMicrotasks()
+    expect(mocks.toastError).toHaveBeenCalledTimes(1)
+    expect(mocks.toastError).toHaveBeenCalledWith('复制失败', {
+      description: '剪贴板不可用，请重试',
+      duration: 6000,
+    })
+    expect(mocks.toastSuccess).toHaveBeenCalledTimes(1)
+
+    renderTwoButtons()
+    const buttonA = mocks.buttons.find((button) => button['aria-label'] === '复制 A')
+    const buttonB = mocks.buttons.find((button) => button['aria-label'] === '复制 B')
+    expect(buttonA?.className).not.toContain('text-status-ok')
+    expect(buttonB?.className).toContain('text-status-ok')
   })
 
   it('keeps the check for the full 1500ms and then resets to the copy icon', async () => {

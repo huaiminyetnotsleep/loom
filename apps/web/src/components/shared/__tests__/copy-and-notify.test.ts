@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { copyAndNotify } from '../copy-and-notify'
+import { copyToClipboard, notifyCopyResult } from '../copy-and-notify'
 
 const mocks = vi.hoisted(() => ({
   copyText: vi.fn<() => Promise<boolean>>(),
@@ -16,11 +16,12 @@ beforeEach(() => {
   mocks.error.mockClear()
 })
 
-describe('copyAndNotify', () => {
+describe('copyToClipboard and notifyCopyResult', () => {
   it('copies the value as-is and announces success with the given message', async () => {
     mocks.copyText.mockResolvedValue(true)
 
-    await copyAndNotify('007-Dev@example.com', '已复制登录账号', '复制失败', '剪贴板不可用，请重试')
+    const copied = await copyToClipboard('007-Dev@example.com')
+    notifyCopyResult(copied, '已复制登录账号', '复制失败', '剪贴板不可用，请重试')
     expect(mocks.copyText).toHaveBeenCalledWith('007-Dev@example.com')
     expect(mocks.success).toHaveBeenCalledWith('已复制登录账号', { duration: 4000 })
     expect(mocks.error).not.toHaveBeenCalled()
@@ -29,21 +30,21 @@ describe('copyAndNotify', () => {
   it('keeps leading zeros and case of the value it was given', async () => {
     mocks.copyText.mockResolvedValue(true)
 
-    await copyAndNotify('00912', '已复制', '复制失败', '剪贴板不可用，请重试')
+    await copyToClipboard('00912')
     expect(mocks.copyText).toHaveBeenCalledWith('00912')
   })
 
-  it('uses the copied message it was given verbatim', async () => {
-    mocks.copyText.mockResolvedValue(true)
-
-    await copyAndNotify('a@b.com', '已复制绑定邮箱', '复制失败', '剪贴板不可用，请重试')
+  it('uses the copied message it was given verbatim', () => {
+    notifyCopyResult(true, '已复制绑定邮箱', '复制失败', '剪贴板不可用，请重试')
     expect(mocks.success).toHaveBeenCalledWith('已复制绑定邮箱', { duration: 4000 })
   })
 
   it('reports a failure without a success toast when the clipboard refuses', async () => {
     mocks.copyText.mockResolvedValue(false)
 
-    await copyAndNotify('x@example.com', '已复制', '复制失败', '剪贴板不可用，请重试')
+    const copied = await copyToClipboard('x@example.com')
+    expect(copied).toBe(false)
+    notifyCopyResult(copied, '已复制', '复制失败', '剪贴板不可用，请重试')
     expect(mocks.error).toHaveBeenCalledWith('复制失败', {
       description: '剪贴板不可用，请重试',
       duration: 6000,
@@ -54,9 +55,9 @@ describe('copyAndNotify', () => {
   it('treats a thrown clipboard error as a failure', async () => {
     mocks.copyText.mockRejectedValue(new Error('denied'))
 
-    await expect(
-      copyAndNotify('x@example.com', '已复制', '复制失败', '剪贴板不可用，请重试'),
-    ).resolves.toBe(false)
+    const copied = await copyToClipboard('x@example.com')
+    expect(copied).toBe(false)
+    notifyCopyResult(copied, '已复制', '复制失败', '剪贴板不可用，请重试')
     expect(mocks.error).toHaveBeenCalledWith('复制失败', {
       description: '剪贴板不可用，请重试',
       duration: 6000,
