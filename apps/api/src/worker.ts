@@ -5,6 +5,10 @@ import {
   createOperationLogCleanup,
   type OperationLogCleanupController,
 } from './modules/operation-logs/service.js'
+import {
+  runNotificationRecordCleanup,
+  runScheduledNotificationTick,
+} from './modules/notifications/scheduled.js'
 import { d1Database, type D1Binding } from './platform/adapters.js'
 import { D1_MIGRATIONS } from './platform/d1-migrations.generated.js'
 
@@ -48,6 +52,16 @@ let cleanupController: OperationLogCleanupController | undefined
 const cleanupOf = (): OperationLogCleanupController =>
   (cleanupController ??= createOperationLogCleanup())
 
+/** 每 5 分钟触发通知定时流程的 Cron 表达式（wrangler.jsonc 中登记）。 */
+const NOTIFICATION_TICK_CRON = '*/5 * * * *'
+
+/** 从 scheduled 事件控制器读取触发的 Cron 表达式；拿不到时按每日清理路径处理。 */
+const cronOf = (controller: unknown): string | undefined => {
+  if (typeof controller !== 'object' || controller === null || !('cron' in controller))
+    return undefined
+  return typeof controller.cron === 'string' ? controller.cron : undefined
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv, context: ExecutionContext) {
     const binding = env.DB
@@ -81,15 +95,23 @@ export default {
   },
 
   /**
-   * Cron 定时清理（wrangler.jsonc 内置每日触发）：先走与 fetch 共用的迁移就绪检查，
+   * Cron 定时（wrangler.jsonc 内置两条触发）：先走与 fetch 共用的迁移就绪检查，
    * 首次触发早于任何请求时也能安全建表；迁移失败向上抛出交由平台记录，不当作清理失败吞掉。
-   * 清理失败由控制器输出固定告警并正常返回；本轮固定使用本次事件的 D1 适配器并等待完成，
-   * 生命周期受控。
+   * - 每 5 分钟那条（Cron 表达式见 wrangler.jsonc）：到期扫描 → 释放卡住的记录 → 派发（上限 20 条）。
+   * - 每日那条（`0 3 * * *`，以及缺少或不认识的 cron 信息时）：操作日志过期清理 +
+   *   30 天前通知记录清理。
+   * 各步骤失败只输出固定告警并正常返回；本轮固定使用本次事件的 D1 适配器并等待完成。
    */
-  async scheduled(_controller: unknown, env: WorkerEnv) {
+  async scheduled(controller: unknown, env: WorkerEnv) {
     const binding = env.DB
     if (!binding) throw new Error('database_unavailable')
     await ensureMigrated(binding)
-    await cleanupOf().run(d1Database(binding))
+    const db = d1Database(binding)
+    if (cronOf(controller) === NOTIFICATION_TICK_CRON) {
+      await runScheduledNotificationTick(db, new Date())
+      return
+    }
+    await cleanupOf().run(db)
+    await runNotificationRecordCleanup(db, new Date())
   },
 }

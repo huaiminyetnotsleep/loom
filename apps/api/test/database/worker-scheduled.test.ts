@@ -1,10 +1,13 @@
+import { createHmac } from 'node:crypto'
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ExecutionContext } from 'hono'
+import { Response as MiniflareResponse, type V4FetchHandler } from 'miniflare'
 import { build } from 'tsup'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { addDays } from '@loom/contracts/domains'
 import { OPERATION_LOG_MAX_WINDOW_MS } from '@loom/contracts/operation-logs'
 import { sha256Hex } from '@loom/contracts/auth'
 import type { Database, SqlValue } from '@loom/database/domains'
@@ -16,18 +19,88 @@ import {
   readMigration,
   sqliteFixture,
 } from '../helpers/database.js'
+import {
+  encryptNotificationConfig,
+  getOrCreateNotificationConfigKey,
+} from '../../src/modules/notifications/config-crypto.js'
+import { NOTIFICATION_SETTINGS_KEY } from '../../src/modules/notifications/service.js'
 import type { D1Binding, D1Statement } from '../../src/platform/adapters.js'
 import { d1Database } from '../../src/platform/adapters.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const SETUP_TOKEN = '0123456789abcdef0123456789abcdef'
 
+const parseJson = <T>(text: string): T => JSON.parse(text)
+
 /** Miniflare 保留的触发入口：模拟无任何 fetch 时的 Cron scheduled 事件。 */
 const SCHEDULED_PATH = '/cdn-cgi/local/scheduled'
-const triggerScheduled = (mf: ReturnType<typeof createD1Miniflare>) =>
-  mf.dispatchFetch(
-    `http://localhost${SCHEDULED_PATH}?cron=${encodeURIComponent('0 3 * * *')}&format=json`,
+const triggerScheduled = (mf: ReturnType<typeof createD1Miniflare>, cron = '0 3 * * *') =>
+  mf.dispatchFetch(`http://localhost${SCHEDULED_PATH}?cron=${encodeURIComponent(cron)}&format=json`)
+
+interface Delivery {
+  url: string
+  method: string
+  headers: Record<string, string>
+  body: string
+}
+
+const createOutboundRecorder = () => {
+  const deliveries: Delivery[] = []
+  const outboundService: V4FetchHandler = async (request) => {
+    const headers: Record<string, string> = {}
+    request.headers.forEach((value, key) => {
+      headers[key] = value
+    })
+    deliveries.push({
+      url: request.url,
+      method: request.method,
+      headers,
+      body: await request.text(),
+    })
+    return new MiniflareResponse('{}', {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+  return { deliveries, outboundService }
+}
+
+/** 直接写入启用渠道与启用设置（默认每天 00:00 提醒），避免经由接口触发即时派发。 */
+const prepareNotificationChannel = async (
+  db: Database,
+  config: Record<string, unknown>,
+  nowIso: string,
+  reminderTime = '00:00',
+) => {
+  const key = await getOrCreateNotificationConfigKey(db, nowIso)
+  if (!key.ok) throw new Error(`config key unavailable: ${key.reason}`)
+  const keyResult = await encryptNotificationConfig(config, key.key)
+  await db.run(
+    `INSERT INTO notification_channels (type, name, config_encrypted, hint, enabled, created_at, updated_at)
+     VALUES ('webhook', 'Webhook', ?, '****1234', 1, ?, ?)`,
+    [keyResult, nowIso, nowIso],
   )
+  const [channel] = await db.all<{ id: number }>(
+    'SELECT id FROM notification_channels ORDER BY id LIMIT 1',
+  )
+  if (!channel) throw new Error('channel not inserted')
+  await db.run(
+    `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    [
+      NOTIFICATION_SETTINGS_KEY,
+      JSON.stringify({
+        enabled: true,
+        reminderTime,
+        tzOffset: 0,
+        categories: { auth: true, domains: true, sites: true, accounts: true },
+        siteUrl: null,
+      }),
+      nowIso,
+    ],
+  )
+  return channel.id
+}
 
 /** 绕过 Vite 的模块转换，按 Node 原生模块加载临时目录中的构建产物。 */
 const nativeRequire = createRequire(import.meta.url)
@@ -55,9 +128,11 @@ describe('Worker scheduled operation log cleanup', () => {
     if (directory) rmSync(directory, { recursive: true, force: true })
   })
 
-  it('declares a built-in daily cron trigger for expiration cleanup', () => {
+  it('declares the daily cleanup and every-five-minute notification cron triggers', () => {
     const config = readFileSync(new URL('../../../../wrangler.jsonc', import.meta.url), 'utf8')
-    expect(config).toMatch(/"triggers"\s*:\s*\{\s*"crons"\s*:\s*\[\s*"0 3 \* \* \*"\s*\]\s*\}/)
+    expect(config).toMatch(
+      /"triggers"\s*:\s*\{\s*"crons"\s*:\s*\[\s*"0 3 \* \* \*"\s*,\s*"\*\/5 \* \* \* \*"\s*\]\s*\}/,
+    )
   })
 
   it('migrates before fetch and deletes expired rows on scheduled events without any request', async () => {
@@ -355,4 +430,256 @@ describe('Worker scheduled operation log cleanup', () => {
 
     await expect(worker.scheduled(undefined, {})).rejects.toThrow('database_unavailable')
   })
+
+  it('daily cron also deletes notification records older than 30 days', async () => {
+    const mf = createD1Miniflare(
+      script,
+      {},
+      { cronTriggers: ['0 3 * * *'], unsafeTriggerHandlers: true },
+    )
+    try {
+      expect((await triggerScheduled(mf)).status).toBe(200)
+      const db = d1Database(await mf.getD1Database('DB'))
+      const nowMs = Date.now()
+      const nowIso = new Date(nowMs).toISOString()
+      await db.run(
+        `INSERT INTO notification_channels (type, name, config_encrypted, hint, enabled, created_at, updated_at)
+         VALUES ('webhook', 'Webhook', 'v1:AAAA', '****1234', 1, ?, ?)`,
+        [nowIso, nowIso],
+      )
+      const [channel] = await db.all<{ id: number }>(
+        'SELECT id FROM notification_channels ORDER BY id LIMIT 1',
+      )
+      if (!channel) throw new Error('channel missing')
+      const payload = JSON.stringify({ title: '记录', lines: [] })
+      const insertRecord = (eventKey: string, createdAt: string) =>
+        db.run(
+          `INSERT INTO notification_records (channel_id, event_type, event_key, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at, sent_at)
+           VALUES (?, 'operation', ?, ?, 'sent', 1, NULL, NULL, ?, ?, ?)`,
+          [channel.id, eventKey, payload, createdAt, createdAt, createdAt],
+        )
+      await insertRecord('old', new Date(nowMs - 31 * DAY_MS).toISOString())
+      await insertRecord('fresh', new Date(nowMs - DAY_MS).toISOString())
+
+      expect((await triggerScheduled(mf)).status).toBe(200)
+      const remaining = await db.all<{ event_key: string }>(
+        'SELECT event_key FROM notification_records ORDER BY id',
+      )
+      expect(remaining.map((row) => row.event_key)).toEqual(['fresh'])
+    } finally {
+      await mf.dispose()
+    }
+  }, 30000)
+
+  it('treats an unknown cron expression as the daily cleanup path', async () => {
+    const mf = createD1Miniflare(
+      script,
+      {},
+      { cronTriggers: ['0 3 * * *', '*/5 * * * *'], unsafeTriggerHandlers: true },
+    )
+    try {
+      expect((await triggerScheduled(mf)).status).toBe(200)
+      const db = d1Database(await mf.getD1Database('DB'))
+      const nowMs = Date.now()
+      const nowIso = new Date(nowMs).toISOString()
+      const oldAt = new Date(nowMs - OPERATION_LOG_MAX_WINDOW_MS - DAY_MS).toISOString()
+      await db.run(
+        "INSERT INTO operation_log (occurred_at, module, action, result) VALUES (?, 'auth', 'login', 'success')",
+        [oldAt],
+      )
+      await db.run(
+        `INSERT INTO notification_channels (type, name, config_encrypted, hint, enabled, created_at, updated_at)
+         VALUES ('webhook', 'Webhook', 'v1:AAAA', '****1234', 1, ?, ?)`,
+        [nowIso, nowIso],
+      )
+      const [channel] = await db.all<{ id: number }>(
+        'SELECT id FROM notification_channels ORDER BY id LIMIT 1',
+      )
+      if (!channel) throw new Error('channel missing')
+      const payload = JSON.stringify({ title: '记录', lines: [] })
+      const insertRecord = (eventKey: string, status: string, createdAt: string) =>
+        db.run(
+          `INSERT INTO notification_records (channel_id, event_type, event_key, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at, sent_at)
+           VALUES (?, 'operation', ?, ?, ?, ?, ?, NULL, ?, ?, NULL)`,
+          [
+            channel.id,
+            eventKey,
+            payload,
+            status,
+            status === 'pending' ? 0 : 1,
+            status === 'pending' ? createdAt : null,
+            createdAt,
+            createdAt,
+          ],
+        )
+      await insertRecord('old', 'sent', new Date(nowMs - 31 * DAY_MS).toISOString())
+      await insertRecord('fresh', 'pending', nowIso)
+
+      expect((await triggerScheduled(mf, '15 4 * * *')).status).toBe(200)
+
+      expect(await db.all('SELECT occurred_at FROM operation_log')).toEqual([])
+      const records = await db.all<{ event_key: string; status: string; attempts: number }>(
+        'SELECT event_key, status, attempts FROM notification_records ORDER BY id',
+      )
+      expect(records).toEqual([{ event_key: 'fresh', status: 'pending', attempts: 0 }])
+    } finally {
+      await mf.dispose()
+    }
+  }, 30000)
+
+  it('five-minute cron sends a due webhook notification inside the real Worker runtime', async () => {
+    const secret = 'webhook-shared-secret'
+    const { deliveries, outboundService } = createOutboundRecorder()
+    const mf = createD1Miniflare(
+      script,
+      {},
+      {
+        cronTriggers: ['0 3 * * *', '*/5 * * * *'],
+        unsafeTriggerHandlers: true,
+        outboundService,
+      },
+    )
+    try {
+      expect((await triggerScheduled(mf)).status).toBe(200)
+      const db = d1Database(await mf.getD1Database('DB'))
+      const nowIso = new Date().toISOString()
+      await prepareNotificationChannel(
+        db,
+        { url: 'https://hooks.example.com/notify', secret },
+        nowIso,
+      )
+      const payload = { title: 'Worker 实测', lines: ['从定时触发送出'] }
+      await db.run(
+        `INSERT INTO notification_records (channel_id, event_type, event_key, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at, sent_at)
+         SELECT id, 'operation', 'worker-send-1', ?, 'pending', 0, ?, NULL, ?, ?, NULL FROM notification_channels ORDER BY id LIMIT 1`,
+        [JSON.stringify(payload), nowIso, nowIso, nowIso],
+      )
+      const [record] = await db.all<{ id: number }>(
+        "SELECT id FROM notification_records WHERE event_key = 'worker-send-1'",
+      )
+      if (!record) throw new Error('record missing')
+
+      expect((await triggerScheduled(mf, '*/5 * * * *')).status).toBe(200)
+
+      expect(deliveries).toHaveLength(1)
+      const delivery = deliveries[0]
+      if (!delivery) throw new Error('missing delivery')
+      expect(delivery.url).toBe('https://hooks.example.com/notify')
+      expect(delivery.method).toBe('POST')
+      expect(delivery.headers['content-type']).toBe('application/json')
+      const eventId = `notification-${record.id}`
+      expect(delivery.headers['webhook-id']).toBe(eventId)
+      const timestamp = delivery.headers['webhook-timestamp']
+      if (timestamp === undefined) throw new Error('missing webhook-timestamp')
+      expect(timestamp).toMatch(/^\d+$/)
+      expect(Math.abs(Number(timestamp) - Math.floor(Date.now() / 1000))).toBeLessThan(30)
+      const expectedSignature = createHmac('sha256', secret)
+        .update(`${eventId}.${timestamp}.${delivery.body}`)
+        .digest('base64')
+      expect(delivery.headers['webhook-signature']).toBe(`v1,${expectedSignature}`)
+      expect(JSON.parse(delivery.body)).toEqual({
+        id: eventId,
+        type: 'operation',
+        created_at: nowIso,
+        data: payload,
+      })
+
+      const [stored] = await db.all<{
+        status: string
+        attempts: number
+        sent_at: string | null
+        last_error: string | null
+      }>('SELECT status, attempts, sent_at, last_error FROM notification_records WHERE id = ?', [
+        record.id,
+      ])
+      expect(stored).toMatchObject({ status: 'sent', attempts: 1, last_error: null })
+      expect(stored?.sent_at).not.toBeNull()
+    } finally {
+      await mf.dispose()
+    }
+  }, 30000)
+
+  it('five-minute cron runs expiry scan, releases stuck records, and dispatches them', async () => {
+    const { deliveries, outboundService } = createOutboundRecorder()
+    const mf = createD1Miniflare(
+      script,
+      {},
+      {
+        cronTriggers: ['0 3 * * *', '*/5 * * * *'],
+        unsafeTriggerHandlers: true,
+        outboundService,
+      },
+    )
+    try {
+      expect((await triggerScheduled(mf)).status).toBe(200)
+      const db = d1Database(await mf.getD1Database('DB'))
+      const nowMs = Date.now()
+      const nowIso = new Date(nowMs).toISOString()
+      const reminderTime = new Date(nowMs).toISOString().slice(11, 16)
+      const channelId = await prepareNotificationChannel(
+        db,
+        { url: 'https://hooks.example.com/notify' },
+        nowIso,
+        reminderTime,
+      )
+      const expiresOn = addDays(new Date(nowMs).toISOString().slice(0, 10), 7)
+      await db.run('INSERT INTO domains (name, expires_on) VALUES (?, ?)', [
+        'worker.example',
+        expiresOn,
+      ])
+      await db.run(
+        `INSERT INTO notification_records (channel_id, event_type, event_key, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at, sent_at)
+         VALUES (?, 'operation', 'pending-due', ?, 'pending', 0, ?, NULL, ?, ?, NULL)`,
+        [
+          channelId,
+          JSON.stringify({ title: '待发送', lines: ['立即发送'] }),
+          nowIso,
+          nowIso,
+          nowIso,
+        ],
+      )
+      await db.run(
+        `INSERT INTO notification_records (channel_id, event_type, event_key, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at, sent_at)
+         VALUES (?, 'operation', 'stuck-sending', ?, 'sending', 1, ?, NULL, ?, ?, NULL)`,
+        [
+          channelId,
+          JSON.stringify({ title: '卡住', lines: ['重新发送'] }),
+          nowIso,
+          nowIso,
+          new Date(nowMs - 6 * 60 * 1000).toISOString(),
+        ],
+      )
+
+      expect((await triggerScheduled(mf, '*/5 * * * *')).status).toBe(200)
+
+      expect(deliveries).toHaveLength(3)
+      const records = await db.all<{
+        event_type: string
+        event_key: string
+        status: string
+        attempts: number
+        payload: string
+      }>(
+        'SELECT event_type, event_key, status, attempts, payload FROM notification_records ORDER BY id',
+      )
+      expect(records).toHaveLength(3)
+      for (const record of records) expect(record.status).toBe('sent')
+      expect(records.find((record) => record.event_key === 'stuck-sending')).toMatchObject({
+        status: 'sent',
+        attempts: 2,
+      })
+      const digest = records.find((record) => record.event_type === 'domain_expiry_digest')
+      if (!digest) throw new Error('expiry digest record missing')
+      const digestPayload = parseJson<{ title: string; lines: string[] }>(digest.payload)
+      expect(digestPayload.title).toBe('域名到期提醒（共 1 个）')
+      expect(digestPayload.lines).toHaveLength(1)
+      expect(digestPayload.lines[0]).toMatch(/^worker\.example：/)
+      const titles = deliveries.map(
+        (delivery) => parseJson<{ data: { title: string } }>(delivery.body).data.title,
+      )
+      expect(titles).toContain('域名到期提醒（共 1 个）')
+    } finally {
+      await mf.dispose()
+    }
+  }, 30000)
 })

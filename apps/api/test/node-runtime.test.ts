@@ -14,8 +14,10 @@ import {
   lastForwardedFor,
   loadDotEnv,
   nodeAppOptions,
+  NOTIFICATION_TICK_INTERVAL_MS,
   OPERATION_LOG_CLEANUP_INTERVAL_MS,
   parseTrustProxy,
+  startNotificationTick,
   startOperationLogCleanup,
 } from '../src/platform/node-runtime.js'
 import { applyFixtureMigrations, sqliteFixture } from './helpers/database.js'
@@ -166,6 +168,29 @@ describe('startOperationLogCleanup', () => {
     expect(clearIntervalSpy).toHaveBeenCalledWith(timer)
   })
 
+  it('runs the afterRun hook after each cleanup and swallows its failures', async () => {
+    vi.useFakeTimers()
+    const order: string[] = []
+    const run = vi.fn(async () => {
+      order.push('cleanup')
+      return { ok: true }
+    })
+    const afterRun = vi.fn(async () => {
+      order.push('after')
+      throw new Error('after failure')
+    })
+    const stop = startOperationLogCleanup({ run }, { afterRun })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(order).toEqual(['cleanup', 'after'])
+    expect(afterRun).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(OPERATION_LOG_CLEANUP_INTERVAL_MS)
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(afterRun).toHaveBeenCalledTimes(2)
+    expect(order).toEqual(['cleanup', 'after', 'cleanup', 'after'])
+    stop()
+  })
+
   it('cleans a migrated SQLite database at startup and again on the next day using the controller clock', async () => {
     vi.useFakeTimers()
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
@@ -221,5 +246,73 @@ describe('startOperationLogCleanup', () => {
     } finally {
       await fixture.close()
     }
+  })
+})
+
+describe('startNotificationTick', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('waits for the next five-minute mark and then runs every five minutes until stopped', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-27T10:32:00.000Z'))
+    const run = vi.fn(async () => undefined)
+    const stop = startNotificationTick(run)
+    expect(run).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(2 * 60 * 1000 + 59 * 1000)
+    expect(run).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(Date.now()).toBe(Date.parse('2026-12-27T10:35:00.000Z'))
+
+    await vi.advanceTimersByTimeAsync(NOTIFICATION_TICK_INTERVAL_MS - 1)
+    expect(run).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(Date.now()).toBe(Date.parse('2026-12-27T10:40:00.000Z'))
+
+    stop()
+    await vi.advanceTimersByTimeAsync(2 * NOTIFICATION_TICK_INTERVAL_MS)
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(NOTIFICATION_TICK_INTERVAL_MS).toBe(5 * 60 * 1000)
+  })
+
+  it('unrefs its timer so it does not keep the process alive', () => {
+    const unref = vi.fn()
+    const timer = { unref } as unknown as ReturnType<typeof setTimeout>
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout').mockReturnValue(timer)
+    const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout').mockImplementation(() => {})
+    const stop = startNotificationTick(() => undefined, {
+      now: () => new Date('2026-12-27T10:32:00.000Z'),
+    })
+    expect(setTimeoutSpy).toHaveBeenCalledOnce()
+    expect(setTimeoutSpy.mock.calls[0]?.[1]).toBe(3 * 60 * 1000)
+    expect(unref).toHaveBeenCalledOnce()
+    stop()
+    expect(clearTimeoutSpy).toHaveBeenCalledWith(timer)
+  })
+
+  it('keeps ticking when a run throws synchronously or rejects', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-27T10:34:59.000Z'))
+    let calls = 0
+    const run = vi.fn(() => {
+      calls += 1
+      if (calls === 1) throw new Error('sync failure')
+      if (calls === 2) return Promise.reject(new Error('async failure'))
+      return Promise.resolve()
+    })
+    const stop = startNotificationTick(run)
+
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(run).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(NOTIFICATION_TICK_INTERVAL_MS)
+    expect(run).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(NOTIFICATION_TICK_INTERVAL_MS)
+    expect(run).toHaveBeenCalledTimes(3)
+    stop()
   })
 })

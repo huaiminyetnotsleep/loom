@@ -142,6 +142,7 @@ const setupApp = async (createFixture: () => Promise<Fixture>) => {
     passwordIterations: 1000,
     now: () => new Date(NOW_MS),
     operationLogCleanup: disabledCleanup,
+    scheduleBackgroundTask: () => undefined,
   })
   const setupResponse = await post(app, '/api/auth/setup', {
     setupToken: SETUP_TOKEN,
@@ -971,6 +972,7 @@ for (const [name, createFixture] of fixtures) {
           passwordIterations: 1000,
           now: () => new Date(NOW_MS),
           operationLogCleanup: disabledCleanup,
+          scheduleBackgroundTask: () => undefined,
         })
         let app: ReturnType<typeof createApp>
         let secondApp: ReturnType<typeof createApp>

@@ -162,6 +162,7 @@ for (const [name, createFixture] of fixtures) {
         now: () => new Date(NOW_MS),
         operationLogCleanup: disabledCleanup,
         notificationFetch: fake.fetch,
+        scheduleBackgroundTask: () => undefined,
       })
       const setupResponse = await post(app, '/api/auth/setup', {
         setupToken: SETUP_TOKEN,

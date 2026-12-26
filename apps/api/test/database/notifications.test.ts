@@ -556,6 +556,270 @@ for (const [name, createFixture] of [
       ])
     })
 
+    it('fails stuck records at the attempt limit and releases records below it', async () => {
+      const channel = await createChannel(fixture.db)
+      const records = notificationRecords(fixture.db)
+      const [maxed, third, exhaustedPending] = await records.insertMany([
+        recordInput(channel.id, 'maxed'),
+        recordInput(channel.id, 'third'),
+        recordInput(channel.id, 'exhausted-pending'),
+      ])
+      await fixture.db.run(
+        "UPDATE notification_records SET status = 'sending', attempts = 5, updated_at = ? WHERE id = ?",
+        [T1, maxed.id],
+      )
+      await fixture.db.run(
+        "UPDATE notification_records SET status = 'sending', attempts = 3, updated_at = ? WHERE id = ?",
+        [T1, third.id],
+      )
+      await fixture.db.run('UPDATE notification_records SET attempts = 5 WHERE id = ?', [
+        exhaustedPending.id,
+      ])
+      const afterThreshold = new Date(Date.parse(T1) + NOTIFICATION_STUCK_MS + 1).toISOString()
+
+      expect(await records.listDue(afterThreshold, 10)).toEqual([])
+      expect(await records.releaseStuck(afterThreshold)).toBe(1)
+      expect(
+        await fixture.db.all(
+          'SELECT status, attempts, last_error, next_attempt_at, updated_at FROM notification_records WHERE id = ?',
+          [maxed.id],
+        ),
+      ).toEqual([
+        {
+          status: 'failed',
+          attempts: 5,
+          last_error: 'unknown',
+          next_attempt_at: T1,
+          updated_at: afterThreshold,
+        },
+      ])
+      expect(
+        await fixture.db.all(
+          'SELECT status, attempts, last_error, next_attempt_at, updated_at FROM notification_records WHERE id = ?',
+          [exhaustedPending.id],
+        ),
+      ).toEqual([
+        {
+          status: 'failed',
+          attempts: 5,
+          last_error: 'unknown',
+          next_attempt_at: T1,
+          updated_at: afterThreshold,
+        },
+      ])
+      expect(
+        await fixture.db.all(
+          'SELECT status, attempts, next_attempt_at, updated_at FROM notification_records WHERE id = ?',
+          [third.id],
+        ),
+      ).toEqual([
+        {
+          status: 'pending',
+          attempts: 3,
+          next_attempt_at: afterThreshold,
+          updated_at: afterThreshold,
+        },
+      ])
+      expect((await records.listDue(afterThreshold, 10)).map((item) => item.id)).toEqual([third.id])
+      expect(await records.claim(third.id, afterThreshold)).toMatchObject({
+        status: 'sending',
+        attempts: 4,
+      })
+      expect(await records.claim(maxed.id, afterThreshold)).toBeNull()
+      expect(await records.claim(exhaustedPending.id, afterThreshold)).toBeNull()
+    })
+
+    it('revives cancelled and expired records on insertMany and skips other statuses', async () => {
+      const channel = await createChannel(fixture.db)
+      const records = notificationRecords(fixture.db)
+      const [cancelled] = await records.insertMany([
+        recordInput(channel.id, 'cancelled-key', { payload: payload('旧作废') }),
+      ])
+      expect(await records.cancelPendingByChannel(channel.id, T2)).toBe(1)
+
+      const [revivedCancelled] = await records.insertMany([
+        recordInput(channel.id, 'cancelled-key', {
+          payload: payload('新作废'),
+          next_attempt_at: T3,
+          created_at: T3,
+          updated_at: T3,
+        }),
+      ])
+      expect(revivedCancelled).toMatchObject({
+        id: cancelled.id,
+        status: 'pending',
+        attempts: 0,
+        next_attempt_at: T3,
+        last_error: null,
+        created_at: T3,
+        updated_at: T3,
+        sent_at: null,
+        payload: payload('新作废'),
+      })
+
+      expect(
+        await records.insertMany([
+          recordInput(channel.id, 'cancelled-key', {
+            payload: payload('不应覆盖'),
+            created_at: T3,
+            updated_at: T3,
+          }),
+        ]),
+      ).toEqual([])
+      expect(
+        await fixture.db.all('SELECT payload FROM notification_records WHERE id = ?', [
+          cancelled.id,
+        ]),
+      ).toEqual([{ payload: JSON.stringify(payload('新作废')) }])
+
+      const [expired] = await records.insertMany([
+        recordInput(channel.id, 'expired-key', { payload: payload('旧过期') }),
+      ])
+      expect(await records.claim(expired.id, T1)).toMatchObject({ status: 'sending', attempts: 1 })
+      expect(await records.scheduleRetry(expired.id, 1, T2, 'network', T1)).toBe(true)
+      expect(await records.markExpired(expired.id, T2)).toBe(true)
+      const [revivedExpired] = await records.insertMany([
+        recordInput(channel.id, 'expired-key', {
+          payload: payload('新过期'),
+          next_attempt_at: T3,
+          created_at: T3,
+          updated_at: T3,
+        }),
+      ])
+      expect(revivedExpired).toMatchObject({
+        id: expired.id,
+        status: 'pending',
+        attempts: 0,
+        next_attempt_at: T3,
+        last_error: null,
+        created_at: T3,
+        updated_at: T3,
+        sent_at: null,
+        payload: payload('新过期'),
+      })
+
+      const [sending] = await records.insertMany([
+        recordInput(channel.id, 'sending-key', { payload: payload('旧发送中') }),
+      ])
+      expect(await records.claim(sending.id, T1)).toMatchObject({ status: 'sending' })
+      const [sent] = await records.insertMany([
+        recordInput(channel.id, 'sent-key', { payload: payload('旧已发送') }),
+      ])
+      expect(await records.claim(sent.id, T1)).toMatchObject({ status: 'sending' })
+      expect(await records.markSent(sent.id, 1, T2)).toBe(true)
+      const [failed] = await records.insertMany([
+        recordInput(channel.id, 'failed-key', { payload: payload('旧失败') }),
+      ])
+      expect(await records.claim(failed.id, T1)).toMatchObject({ status: 'sending' })
+      expect(await records.markFailed(failed.id, 1, 'unknown', T2)).toBe(true)
+      const [pending] = await records.insertMany([
+        recordInput(channel.id, 'pending-key', { payload: payload('旧待发送') }),
+      ])
+
+      expect(
+        await records.insertMany([
+          recordInput(channel.id, 'sending-key', { payload: payload('不应覆盖') }),
+          recordInput(channel.id, 'sent-key', { payload: payload('不应覆盖') }),
+          recordInput(channel.id, 'failed-key', { payload: payload('不应覆盖') }),
+          recordInput(channel.id, 'pending-key', { payload: payload('不应覆盖') }),
+        ]),
+      ).toEqual([])
+      expect(
+        await fixture.db.all(
+          'SELECT id, status, attempts, payload FROM notification_records WHERE id IN (?, ?, ?, ?) ORDER BY id',
+          [sending.id, sent.id, failed.id, pending.id],
+        ),
+      ).toEqual([
+        {
+          id: sending.id,
+          status: 'sending',
+          attempts: 1,
+          payload: JSON.stringify(payload('旧发送中')),
+        },
+        { id: sent.id, status: 'sent', attempts: 1, payload: JSON.stringify(payload('旧已发送')) },
+        {
+          id: failed.id,
+          status: 'failed',
+          attempts: 1,
+          payload: JSON.stringify(payload('旧失败')),
+        },
+        {
+          id: pending.id,
+          status: 'pending',
+          attempts: 0,
+          payload: JSON.stringify(payload('旧待发送')),
+        },
+      ])
+    })
+
+    it('returns raw payload text from listDue and claim without failing the whole batch', async () => {
+      const channel = await createChannel(fixture.db)
+      const records = notificationRecords(fixture.db)
+      const [good, bad] = await records.insertMany([
+        recordInput(channel.id, 'good'),
+        recordInput(channel.id, 'bad'),
+      ])
+      await fixture.db.run('UPDATE notification_records SET payload = ? WHERE id = ?', [
+        '{"title":1}',
+        bad.id,
+      ])
+
+      const due = await records.listDue(T1, 10)
+      expect(due.map((record) => record.id)).toEqual([good.id, bad.id])
+      expect(due[0]?.payload).toBe(JSON.stringify(payload('通知 good')))
+      expect(due[1]?.payload).toBe('{"title":1}')
+
+      expect(await records.claim(bad.id, T1)).toMatchObject({
+        id: bad.id,
+        status: 'sending',
+        attempts: 1,
+        payload: '{"title":1}',
+      })
+    })
+
+    it('reports whether an event exists only for pending, sending, sent and failed records', async () => {
+      const channel = await createChannel(fixture.db)
+      const records = notificationRecords(fixture.db)
+      const [pendingRecord] = await records.insertMany([
+        recordInput(channel.id, 'expiry:2026-12-27', { event_type: 'domain_expiry_digest' }),
+      ])
+
+      expect(await records.existsByEvent('domain_expiry_digest', 'expiry:2026-12-27')).toBe(true)
+      expect(await records.existsByEvent('domain_expiry_digest', 'expiry:2026-12-28')).toBe(false)
+      expect(await records.existsByEvent('operation', 'expiry:2026-12-27')).toBe(false)
+
+      expect(await records.claim(pendingRecord.id, T1)).toMatchObject({ status: 'sending' })
+      expect(await records.existsByEvent('domain_expiry_digest', 'expiry:2026-12-27')).toBe(true)
+      expect(await records.markSent(pendingRecord.id, 1, T2)).toBe(true)
+      expect(await records.existsByEvent('domain_expiry_digest', 'expiry:2026-12-27')).toBe(true)
+
+      const [failedRecord] = await records.insertMany([
+        recordInput(channel.id, 'expiry:2026-12-29', { event_type: 'domain_expiry_digest' }),
+      ])
+      expect(await records.claim(failedRecord.id, T1)).toMatchObject({ status: 'sending' })
+      expect(await records.markFailed(failedRecord.id, 1, 'unknown', T2)).toBe(true)
+      expect(await records.existsByEvent('domain_expiry_digest', 'expiry:2026-12-29')).toBe(true)
+
+      const [cancelledRecord] = await records.insertMany([
+        recordInput(channel.id, 'expiry:2026-12-30', { event_type: 'domain_expiry_digest' }),
+      ])
+      expect(await records.cancelPendingByChannel(channel.id, T2)).toBe(1)
+      expect(await records.existsByEvent('domain_expiry_digest', 'expiry:2026-12-30')).toBe(false)
+      expect(
+        await fixture.db.all('SELECT status FROM notification_records WHERE id = ?', [
+          cancelledRecord.id,
+        ]),
+      ).toEqual([{ status: 'cancelled' }])
+
+      const [expiredRecord] = await records.insertMany([
+        recordInput(channel.id, 'expiry:2026-12-31', { event_type: 'domain_expiry_digest' }),
+      ])
+      expect(await records.markExpired(expiredRecord.id, T2)).toBe(true)
+      expect(await records.existsByEvent('domain_expiry_digest', 'expiry:2026-12-31')).toBe(false)
+      expect(await records.existsByEvent('domain_expiry_digest', 'expiry:2026-12-27')).toBe(true)
+      expect(await records.existsByEvent('domain_expiry_digest', 'expiry:2026-12-29')).toBe(true)
+    })
+
     it('deletes old records before the cutoff with a per-call limit', async () => {
       const channel = await createChannel(fixture.db)
       const records = notificationRecords(fixture.db)

@@ -258,12 +258,13 @@ export interface NotificationRecordInput {
   updated_at: string
 }
 
-export interface NotificationRecord {
+export interface NotificationRawRecord {
   id: number
   channel_id: number
   event_type: NotificationEventType
   event_key: string
-  payload: NotificationContent
+  /** 数据库中保存的原始 JSON 文本；不保证仍符合当前通知内容契约，由调用方逐条校验。 */
+  payload: string
   status: NotificationStatus
   attempts: number
   next_attempt_at: string | null
@@ -271,6 +272,10 @@ export interface NotificationRecord {
   created_at: string
   updated_at: string
   sent_at: string | null
+}
+
+export interface NotificationRecord extends Omit<NotificationRawRecord, 'payload'> {
+  payload: NotificationContent
 }
 
 interface NotificationRecordRow {
@@ -312,12 +317,12 @@ const parsePayload = (raw: string): NotificationContent => {
   return result.data
 }
 
-const toRecord = (row: NotificationRecordRow): NotificationRecord => ({
+const toRawRecord = (row: NotificationRecordRow): NotificationRawRecord => ({
   id: row.id,
   channel_id: row.channel_id,
   event_type: row.event_type,
   event_key: row.event_key,
-  payload: parsePayload(row.payload),
+  payload: row.payload,
   status: row.status,
   attempts: row.attempts,
   next_attempt_at: row.next_attempt_at,
@@ -325,6 +330,11 @@ const toRecord = (row: NotificationRecordRow): NotificationRecord => ({
   created_at: row.created_at,
   updated_at: row.updated_at,
   sent_at: row.sent_at,
+})
+
+const toRecord = (row: NotificationRecordRow): NotificationRecord => ({
+  ...toRawRecord(row),
+  payload: parsePayload(row.payload),
 })
 
 const assertLimit = (limit: number) => {
@@ -335,15 +345,17 @@ const assertLimit = (limit: number) => {
 
 export interface NotificationRecordsRepository {
   /**
-   * 批量插入待发送记录（status=pending、attempts=0）。`(channel_id, event_key)` 已存在时跳过，
-   * 返回真正插入的记录；不依赖 changes，只用 `RETURNING` 取回实际插入的行。
+   * 批量插入待发送记录（status=pending、attempts=0）。`(channel_id, event_key)` 已存在且状态为
+   * `cancelled` 或 `expired` 时将其复活（重置状态、尝试次数、时间与内容并清空错误与发送时间）；
+   * 其它状态已存在时跳过。返回实际插入或复活的记录；不依赖 changes，只用 `RETURNING` 取回行。
    */
   insertMany(inputs: readonly NotificationRecordInput[]): Promise<NotificationRecord[]>
   /**
    * 原子认领一条待发送且已到时间的记录：改成 sending、attempts 加 1。
-   * 已被认领、未到时间、已达最大尝试次数或不存在时返回 null。
+   * 已被认领、未到时间、已达最大尝试次数或不存在时返回 null；`payload` 以原始文本返回，
+   * 由调用方逐条校验，避免单条损坏数据影响整批。
    */
-  claim(id: number, now: string): Promise<NotificationRecord | null>
+  claim(id: number, now: string): Promise<NotificationRawRecord | null>
   /**
    * 标记已发送（写入 sent_at，并清除上次错误码）。仅当记录仍是本次认领的 sending
    * 状态（`attempts` 等于传入的本次尝试序号）时生效，返回是否实际修改。
@@ -370,10 +382,22 @@ export interface NotificationRecordsRepository {
   cancelPendingByChannel(channelId: number, now: string): Promise<number>
   /** 作废全部渠道的待发送记录（例如关闭总开关时）；返回实际作废条数。 */
   cancelAllPending(now: string): Promise<number>
-  /** 把 sending 状态超过 `NOTIFICATION_STUCK_MS` 的记录改回 pending 并立即可认领；返回条数。 */
+  /**
+   * 把 sending 状态超过 `NOTIFICATION_STUCK_MS` 的记录中尝试次数未达上限的改回 pending
+   * 并立即可认领，已达上限的直接标成 failed（unknown）；同时把「待发送但尝试次数已到上限」
+   * 的遗留记录直接标成 failed（unknown）。返回放回 pending 的条数（不含标成 failed 的）。
+   */
   releaseStuck(now: string): Promise<number>
-  /** 查询到期的待发送记录（所属渠道必须仍启用），按到期时间升序取最多 `limit` 条。 */
-  listDue(now: string, limit: number): Promise<NotificationRecord[]>
+  /**
+   * 查询到期的待发送记录（所属渠道必须仍启用，且尝试次数未到上限），按到期时间升序取
+   * 最多 `limit` 条；`payload` 以原始文本返回，由调用方逐条校验，避免单条损坏数据影响整批。
+   */
+  listDue(now: string, limit: number): Promise<NotificationRawRecord[]>
+  /**
+   * 是否存在任意渠道、状态为 pending、sending、sent、failed 的指定事件记录（按事件类型
+   * 与事件键）；cancelled 与 expired 不算。
+   */
+  existsByEvent(eventType: NotificationEventType, eventKey: string): Promise<boolean>
   /** 删除创建时间严格早于截止时间的最多 `limit` 条记录；返回实际删除条数。 */
   deleteOldBefore(cutoff: string, limit: number): Promise<number>
   /** 每个渠道最近一条记录（按 created_at、id 降序取第一条），按渠道 id 升序。 */
@@ -394,7 +418,17 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
         const rows = await db.all<NotificationRecordRow>(
           `INSERT INTO notification_records (channel_id, event_type, event_key, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at, sent_at)
            VALUES (?, ?, ?, ?, 'pending', 0, ?, NULL, ?, ?, NULL)
-           ON CONFLICT (channel_id, event_key) DO NOTHING
+           ON CONFLICT (channel_id, event_key) DO UPDATE SET
+             event_type = excluded.event_type,
+             payload = excluded.payload,
+             status = 'pending',
+             attempts = 0,
+             next_attempt_at = excluded.next_attempt_at,
+             last_error = NULL,
+             created_at = excluded.created_at,
+             updated_at = excluded.updated_at,
+             sent_at = NULL
+           WHERE notification_records.status IN ('cancelled', 'expired')
            RETURNING ${recordSelect()}`,
           [
             input.channel_id,
@@ -422,7 +456,7 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
           [at, id, at, NOTIFICATION_MAX_ATTEMPTS],
         )
       )[0]
-      return row ? toRecord(row) : null
+      return row ? toRawRecord(row) : null
     },
 
     async markSent(id, attempts, now) {
@@ -497,14 +531,35 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
     async releaseStuck(now) {
       const at = normalizeNotificationTimestamp(now)
       const cutoff = new Date(Date.parse(at) - NOTIFICATION_STUCK_MS).toISOString()
-      const rows = await db.all<{ id: number }>(
+      const rows = await db.all<{ id: number; status: NotificationStatus }>(
         `UPDATE notification_records
-         SET status = 'pending', next_attempt_at = ?, updated_at = ?
-         WHERE status = 'sending' AND updated_at < ?
-         RETURNING id`,
-        [at, at, cutoff],
+         SET status = CASE
+               WHEN status = 'pending' OR attempts >= ? THEN 'failed'
+               ELSE 'pending'
+             END,
+             last_error = CASE
+               WHEN status = 'pending' OR attempts >= ? THEN 'unknown'
+               ELSE last_error
+             END,
+             next_attempt_at = CASE
+               WHEN status = 'pending' OR attempts >= ? THEN next_attempt_at
+               ELSE ?
+             END,
+             updated_at = ?
+         WHERE (status = 'sending' AND updated_at < ?)
+            OR (status = 'pending' AND attempts >= ?)
+         RETURNING id, status`,
+        [
+          NOTIFICATION_MAX_ATTEMPTS,
+          NOTIFICATION_MAX_ATTEMPTS,
+          NOTIFICATION_MAX_ATTEMPTS,
+          at,
+          at,
+          cutoff,
+          NOTIFICATION_MAX_ATTEMPTS,
+        ],
       )
-      return rows.length
+      return rows.filter((row) => row.status === 'pending').length
     },
 
     async listDue(now, limit) {
@@ -513,12 +568,23 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
         `SELECT ${recordSelect('r')}
          FROM notification_records AS r
          JOIN notification_channels AS c ON c.id = r.channel_id
-         WHERE r.status = 'pending' AND r.next_attempt_at <= ? AND c.enabled = 1
+         WHERE r.status = 'pending' AND r.attempts < ? AND r.next_attempt_at <= ? AND c.enabled = 1
          ORDER BY r.next_attempt_at ASC, r.id ASC
          LIMIT ?`,
-        [normalizeNotificationTimestamp(now), limit],
+        [NOTIFICATION_MAX_ATTEMPTS, normalizeNotificationTimestamp(now), limit],
       )
-      return rows.map(toRecord)
+      return rows.map(toRawRecord)
+    },
+
+    async existsByEvent(eventType, eventKey) {
+      const rows = await db.all<{ found: number }>(
+        `SELECT 1 AS found FROM notification_records
+         WHERE event_type = ? AND event_key = ?
+           AND status IN ('pending', 'sending', 'sent', 'failed')
+         LIMIT 1`,
+        [eventType, eventKey],
+      )
+      return rows.length > 0
     },
 
     async deleteOldBefore(cutoff, limit) {

@@ -178,6 +178,7 @@ for (const [name, createFixture] of fixtures) {
         passwordIterations: 1000,
         now: () => new Date(NOW_MS),
         operationLogCleanup: disabledCleanup,
+        scheduleBackgroundTask: () => undefined,
         ...(options.clientIdentity ? { clientIdentity: options.clientIdentity } : {}),
       })
       const setupResponse = await post(app, '/api/auth/setup', {
@@ -1110,6 +1111,7 @@ for (const [name, createFixture] of fixtures) {
           passwordIterations: 1000,
           now: () => new Date(NOW_MS),
           operationLogCleanup: disabledCleanup,
+          scheduleBackgroundTask: () => undefined,
           clientIdentity: (c) => c.req.header('x-test-ip') ?? undefined,
         })
 

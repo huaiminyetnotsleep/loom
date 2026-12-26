@@ -112,26 +112,94 @@ export interface CleanupRunner {
   run(): Promise<unknown>
 }
 
+export interface OperationLogCleanupScheduleOptions {
+  intervalMs?: number
+  /** 每轮清理结束后执行（如清理 30 天前的通知记录）；抛错或拒绝都被忽略。 */
+  afterRun?: () => Promise<unknown> | unknown
+}
+
 /**
  * Node/Docker 启动后清理调度：立即执行一次，此后每 24 小时一次。
  * 定时器调用 `unref()`，不阻止进程退出；返回停止函数（测试或关闭时使用）。
- * 清理控制器自身捕获并告警失败，这里也吞掉意外拒绝，不影响服务运行。
+ * 清理控制器自身捕获并告警失败，这里也吞掉意外拒绝，不影响服务运行；
+ * 配置了 `afterRun` 时在每轮清理结束后继续执行它（两项互不影响）。
  */
 export function startOperationLogCleanup(
   cleanup: CleanupRunner,
-  options: { intervalMs?: number } = {},
+  options: OperationLogCleanupScheduleOptions = {},
 ): () => void {
+  const runAfter = () => {
+    if (!options.afterRun) return
+    try {
+      void Promise.resolve(options.afterRun()).catch(() => undefined)
+    } catch {
+      // 附加清理失败不得影响 Node 服务运行
+    }
+  }
   const tick = () => {
     try {
-      void cleanup.run().catch(() => undefined)
+      void Promise.resolve(cleanup.run())
+        .catch(() => undefined)
+        .then(runAfter)
     } catch {
       // 清理不得影响 Node 服务运行
+      runAfter()
     }
   }
   tick()
   const timer = setInterval(tick, options.intervalMs ?? OPERATION_LOG_CLEANUP_INTERVAL_MS)
   timer.unref?.()
   return () => clearInterval(timer)
+}
+
+/** Node/Docker 通知定时流程间隔：每 5 分钟一次，对齐到 5 分钟的整倍数触发。 */
+export const NOTIFICATION_TICK_INTERVAL_MS = 5 * 60 * 1000
+
+export type NotificationTickRunner = () => Promise<unknown> | unknown
+
+/**
+ * Node/Docker 通知定时调度：对齐到下一个 5 分钟整倍数执行第一次，此后每 5 分钟一次；
+ * 启动时不立刻执行（到期扫描不能在任意时刻补跑，只能靠固定节拍加扫描函数自身判断）。
+ * 定时器调用 `unref()`，不阻止进程退出；每趟的同步抛错与异步拒绝都被接住，
+ * 不影响服务运行；返回停止函数。
+ */
+export function startNotificationTick(
+  tick: NotificationTickRunner,
+  options: { now?: () => Date } = {},
+): () => void {
+  const now = options.now ?? (() => new Date())
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const runSafely = () => {
+    try {
+      void Promise.resolve(tick()).catch(() => undefined)
+    } catch {
+      // 定时流程失败不得影响 Node 服务运行
+    }
+  }
+
+  const scheduleNext = () => {
+    if (stopped) return
+    const currentMs = now().getTime()
+    const nextTickMs =
+      (Math.floor(currentMs / NOTIFICATION_TICK_INTERVAL_MS) + 1) * NOTIFICATION_TICK_INTERVAL_MS
+    const delay = Number.isFinite(nextTickMs - currentMs)
+      ? nextTickMs - currentMs
+      : NOTIFICATION_TICK_INTERVAL_MS
+    timer = setTimeout(() => {
+      if (stopped) return
+      runSafely()
+      scheduleNext()
+    }, delay)
+    timer.unref?.()
+  }
+
+  scheduleNext()
+  return () => {
+    stopped = true
+    if (timer !== undefined) clearTimeout(timer)
+  }
 }
 
 /** 启动 Node HTTP 服务；传入 `staticRoot` 时同时托管 SPA 静态资源。 */

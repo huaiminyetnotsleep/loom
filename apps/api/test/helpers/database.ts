@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
+import { Miniflare, convertV4MiniflareOptions, type V4FetchHandler } from 'miniflare'
 import type { Database } from '@loom/database/domains'
 import type { createApp } from '../../src/app.js'
 import { d1Database, sqliteDatabase } from '../../src/platform/adapters.js'
@@ -34,7 +34,11 @@ export async function sqliteFixture(path = ':memory:'): Promise<Fixture> {
 export function createD1Miniflare(
   script = 'export default { fetch() { return new Response("ok") } }',
   bindings: Record<string, string> = {},
-  options: { cronTriggers?: string[]; unsafeTriggerHandlers?: boolean } = {},
+  options: {
+    cronTriggers?: string[]
+    unsafeTriggerHandlers?: boolean
+    outboundService?: V4FetchHandler
+  } = {},
 ) {
   return new Miniflare(
     convertV4MiniflareOptions({
@@ -46,6 +50,7 @@ export function createD1Miniflare(
       bindings,
       ...(options.cronTriggers ? { cronTriggers: options.cronTriggers } : {}),
       ...(options.unsafeTriggerHandlers ? { unsafeTriggerHandlers: true } : {}),
+      ...(options.outboundService ? { outboundService: options.outboundService } : {}),
     }),
   )
 }

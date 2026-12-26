@@ -87,11 +87,12 @@ const testMessageContent = (
 const toTestResult = (result: NotificationSendResult): NotificationChannelTestResultDto =>
   result.ok ? { ok: true } : { ok: false, error: result.error }
 
-const warnFixed = (message: string) => {
+/** 输出固定告警；告警输出本身失败也不能掩盖读取失败或影响调用方。 */
+export const warnFixed = (message: string) => {
   try {
     console.warn(message)
   } catch {
-    // 告警输出本身失败也不能掩盖读取失败或影响已成功的渠道变更
+    // 告警输出本身失败时忽略
   }
 }
 
