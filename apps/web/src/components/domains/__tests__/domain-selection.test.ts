@@ -188,7 +188,7 @@ describe('updateSelectedAfterEdit', () => {
   })
 
   it('drops the row conservatively while a search filter is active', () => {
-    // 域名搜索同时匹配名称与备注，前端无法逐字复刻服务端 LIKE 口径；
+    // 域名搜索同时匹配名称与备注（服务端按 ASCII 小写折叠做字面子串匹配），前端不在此复刻该口径；
     // 有搜索词时编辑一律移出勾选，宁可多勾一次也不留下可能已不可见的记录。
     const searched = { ...conditions, q: 'alpha' }
     const selection = toggleDomain(createSelection(searched), row(1), searched)

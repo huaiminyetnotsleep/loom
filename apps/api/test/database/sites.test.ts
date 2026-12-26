@@ -412,7 +412,7 @@ for (const [name, createFixture] of [
       expect(on.is_active).toBe(true)
     })
 
-    it('searches name, url and notes with ASCII case folding and LIKE escaping', async () => {
+    it('searches name, url and notes with ASCII case folding and literal substring matching', async () => {
       const setup = await setupApp(createFixture)
       fixture = setup.fixture
       const { app, cookie } = setup
@@ -439,7 +439,7 @@ for (const [name, createFixture] of [
       // 「关键词」只出现在备注里，命中即证明备注参与匹配。
       expect(await namesFor('关键词')).toEqual(['in-notes'])
 
-      // % 与 _ 按字面匹配，不当作 LIKE 通配符。
+      // 按字面子串匹配：% 与 _ 按字面匹配，不当作通配符。
       expect(await namesFor('a%b')).toEqual(['percent'])
       expect(await namesFor('foo_bar')).toEqual(['under'])
 
@@ -447,6 +447,85 @@ for (const [name, createFixture] of [
       const all = await listSites(app, cookie, { q: '   ' })
       expect(all.total).toBe(7)
     })
+
+    it(
+      'searches long terms and wildcard characters as literal substrings',
+      async () => {
+        const setup = await setupApp(createFixture)
+        fixture = setup.fixture
+        const { app, cookie } = setup
+
+        const a48 = 'a'.repeat(48)
+        const a49 = 'a'.repeat(49)
+        const a50 = 'a'.repeat(50)
+        const c100 = 'c'.repeat(100)
+        const percent25 = '%'.repeat(25)
+
+        const create = (name: string, notes: string, category: string) =>
+          createSite(app, cookie, {
+            name,
+            url: `https://${name}.example`,
+            category,
+            notes,
+          })
+
+        await create('s1', a48, 'dev')
+        await create('s2', a49, 'dev')
+        const s3 = await create('s3', a50, 'ops')
+        await patchSite(app, cookie, s3.id, { is_active: false })
+        await create('s4', c100, 'dev')
+        await create('s5', percent25, 'dev')
+        await create('s6', 'x'.repeat(25), 'dev')
+        await create('s7', 'Foo_Bar', 'dev')
+        await create('s8', 'FooXBar', 'dev')
+        await create('s9', 'path\\to', 'dev')
+        await create('s10', 'pathto', 'dev')
+
+        const search = async (params: Record<string, string | number>) => {
+          const query = new URLSearchParams()
+          for (const [key, value] of Object.entries(params)) query.set(key, String(value))
+          const response = await send(app, `/api/sites?${query.toString()}`, {}, cookie)
+          const body = await response.text()
+          expect(response.status, `params=${JSON.stringify(params)} body=${body}`).toBe(200)
+          return JSON.parse(body) as SiteListDto
+        }
+        const namesFor = async (params: Record<string, string | number>) =>
+          (await search(params)).sites.map((site) => site.name)
+
+        expect(await namesFor({ q: a48 })).toEqual(['s1', 's2', 's3'])
+        expect(await namesFor({ q: a49 })).toEqual(['s2', 's3'])
+        expect(await namesFor({ q: a50 })).toEqual(['s3'])
+        expect(await namesFor({ q: c100 })).toEqual(['s4'])
+        expect(await namesFor({ q: a48.toUpperCase() })).toEqual(['s1', 's2', 's3'])
+        expect(await namesFor({ q: 'missing' })).toEqual([])
+
+        expect(await namesFor({ q: percent25 })).toEqual(['s5'])
+        expect(await namesFor({ q: '_' })).toEqual(['s7'])
+        expect(await namesFor({ q: '\\' })).toEqual(['s9'])
+        expect(await namesFor({ q: 'foo_bar' })).toEqual(['s7'])
+        expect(await namesFor({ q: 'FOO_BAR' })).toEqual(['s7'])
+        expect(await namesFor({ q: 'path\\to' })).toEqual(['s9'])
+        expect(await namesFor({ q: 'PATH\\TO' })).toEqual(['s9'])
+
+        const paged = await search({ q: a48, pageSize: 2, page: 2 })
+        expect(paged.total).toBe(3)
+        expect(paged.sites.map((site) => site.name)).toEqual(['s3'])
+        const filtered = await search({
+          q: a48,
+          category: 'dev',
+          active: 'true',
+          pageSize: 1,
+          page: 2,
+        })
+        expect(filtered.total).toBe(2)
+        expect(filtered.sites.map((site) => site.name)).toEqual(['s2'])
+        expect(await namesFor({ q: a50, category: 'ops', active: 'false' })).toEqual(['s3'])
+
+        const tooLong = await send(app, `/api/sites?q=${'a'.repeat(101)}`, {}, cookie)
+        expect(tooLong.status).toBe(400)
+      },
+      slowTestTimeout,
+    )
 
     it('filters by category and active with the filtered total', async () => {
       const setup = await setupApp(createFixture)

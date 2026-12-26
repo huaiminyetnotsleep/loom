@@ -6,7 +6,7 @@ import {
   type AccountSiteRef,
 } from '@loom/contracts/accounts'
 import type { Database, SqlValue } from './domains.js'
-import { asciiLower, escapeLike, paginatedSelectSql, parseSiteIds, parseTags } from './sql.js'
+import { literalMatchSql, paginatedSelectSql, parseSiteIds, parseTags } from './sql.js'
 
 interface AccountListFilters {
   search?: string
@@ -170,11 +170,9 @@ export function accounts(db: Database) {
       const conditions: string[] = []
       const parameters: SqlValue[] = []
       if (filters.search) {
-        const pattern = `%${escapeLike(asciiLower(filters.search))}%`
-        conditions.push(
-          "(LOWER(name) LIKE ? ESCAPE '\\' OR LOWER(identifier) LIKE ? ESCAPE '\\' OR LOWER(email) LIKE ? ESCAPE '\\' OR LOWER(notes) LIKE ? ESCAPE '\\')",
-        )
-        parameters.push(pattern, pattern, pattern, pattern)
+        const match = literalMatchSql(['name', 'identifier', 'email', 'notes'], filters.search)
+        conditions.push(match.condition)
+        parameters.push(...match.parameters)
       }
       if (filters.tag) {
         conditions.push('EXISTS (SELECT 1 FROM json_each(accounts.tags) AS je WHERE je.value = ?)')

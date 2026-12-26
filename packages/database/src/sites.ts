@@ -1,6 +1,6 @@
 import type { SiteListItemDto, SiteRecord } from '@loom/contracts/sites'
 import type { Database, SqlValue } from './domains.js'
-import { asciiLower, escapeLike, paginatedSelectSql } from './sql.js'
+import { literalMatchSql, paginatedSelectSql } from './sql.js'
 
 /** 站点列表查询条件；搜索与筛选值由服务层按契约规范化后传入。 */
 export interface SiteListFilters {
@@ -92,11 +92,9 @@ export function sites(db: Database) {
 
       if (filters.search) {
         // 名称、网址与备注都按 ASCII 不区分大小写的子串匹配。
-        const pattern = `%${escapeLike(asciiLower(filters.search))}%`
-        conditions.push(
-          "(LOWER(name) LIKE ? ESCAPE '\\' OR LOWER(url) LIKE ? ESCAPE '\\' OR LOWER(notes) LIKE ? ESCAPE '\\')",
-        )
-        parameters.push(pattern, pattern, pattern)
+        const match = literalMatchSql(['name', 'url', 'notes'], filters.search)
+        conditions.push(match.condition)
+        parameters.push(...match.parameters)
       }
 
       // 分类精确相等，不折叠大小写。

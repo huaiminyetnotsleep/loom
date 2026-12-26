@@ -7,7 +7,7 @@ import type {
   DomainSiteRef,
   DomainStatus,
 } from '@loom/contracts/domains'
-import { asciiLower, escapeLike, paginatedSelectSql, parseTags } from './sql.js'
+import { literalMatchSql, paginatedSelectSql, parseTags } from './sql.js'
 
 /**
  * 数据库层的最小共享 SQL 接口。Node SQLite 与 Cloudflare D1 的适配器都实现
@@ -249,9 +249,9 @@ export function domains(db: Database) {
       }
 
       if (filters.search) {
-        const pattern = `%${escapeLike(asciiLower(filters.search))}%`
-        conditions.push("(LOWER(name) LIKE ? ESCAPE '\\' OR LOWER(notes) LIKE ? ESCAPE '\\')")
-        parameters.push(pattern, pattern)
+        const match = literalMatchSql(['name', 'notes'], filters.search)
+        conditions.push(match.condition)
+        parameters.push(...match.parameters)
       }
 
       // 存储值与筛选值都经过同一套规范化，等值比较即为精确且大小写不敏感的匹配。

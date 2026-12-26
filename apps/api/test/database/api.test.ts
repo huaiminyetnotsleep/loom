@@ -71,6 +71,10 @@ for (const [name, createFixture] of [
       fixture = undefined
     })
 
+    // 本地 D1 的每个请求有约 20ms 的固定开销，机器负载高时整体成倍变慢；
+    // 给历史上贴近 5 秒默认限时的用例留出余量，SQLite 仍走默认限时。
+    const slowTestTimeout = createFixture === d1Fixture ? 15_000 : undefined
+
     it('reports database health and returns JSON for unknown API routes', async () => {
       fixture = await createFixture()
       await applyFixtureMigrations(fixture.db)
@@ -353,7 +357,7 @@ for (const [name, createFixture] of [
       ])
     })
 
-    it('searches name and notes with ASCII case folding and LIKE escaping', async () => {
+    it('searches name and notes with ASCII case folding and literal substring matching', async () => {
       const setup = await setupApp(createFixture)
       fixture = setup.fixture
       const { app, cookie } = setup
@@ -374,7 +378,7 @@ for (const [name, createFixture] of [
       expect(await namesFor('ALPHA')).toEqual(['alpha.example'])
       expect(await namesFor('only')).toEqual(['needle.example'])
 
-      // %、_ 与 \ 都按字面量匹配，不会当作 LIKE 通配符或转义符。
+      // 按字面子串匹配：%、_ 与 \ 都按字面量匹配，不会当作通配符或转义符。
       expect(await namesFor('100%')).toEqual(['percent.example'])
       expect(await namesFor('foo_bar')).toEqual(['under.example'])
       expect(await namesFor('path\\to')).toEqual(['path.example'])
@@ -384,6 +388,79 @@ for (const [name, createFixture] of [
       expect(whitespace.total).toBe(8)
       expect(whitespace.domains).toHaveLength(8)
     })
+
+    it(
+      'searches long terms and wildcard characters as literal substrings',
+      async () => {
+        const setup = await setupApp(createFixture)
+        fixture = setup.fixture
+        const { app, cookie } = setup
+
+        const a48 = 'a'.repeat(48)
+        const a49 = 'a'.repeat(49)
+        const a50 = 'a'.repeat(50)
+        const c100 = 'c'.repeat(100)
+        const percent25 = '%'.repeat(25)
+        const activeExpiry = addDays(today, 60)
+
+        await createDomain(app, cookie, `${a48}.example`, activeExpiry)
+        await createDomain(app, cookie, `${a49}.example`, activeExpiry)
+        await createDomain(app, cookie, `${a50}.example`, addDays(today, -1))
+        await createDomain(app, cookie, 'notes100.example', activeExpiry, c100)
+        await createDomain(app, cookie, 'percent.example', activeExpiry, percent25)
+        await createDomain(app, cookie, 'percent-control.example', activeExpiry, 'x'.repeat(25))
+        await createDomain(app, cookie, 'under.example', activeExpiry, 'Foo_Bar')
+        await createDomain(app, cookie, 'under-control.example', activeExpiry, 'FooXBar')
+        await createDomain(app, cookie, 'path.example', activeExpiry, 'path\\to')
+        await createDomain(app, cookie, 'path-control.example', activeExpiry, 'pathto')
+
+        const search = async (params: Record<string, string | number>) => {
+          const query = new URLSearchParams()
+          for (const [key, value] of Object.entries(params)) query.set(key, String(value))
+          const response = await send(app, `/api/domains?${query.toString()}`, {}, cookie)
+          const body = await response.text()
+          expect(response.status, `params=${JSON.stringify(params)} body=${body}`).toBe(200)
+          return JSON.parse(body) as DomainListDto
+        }
+        const namesFor = async (params: Record<string, string | number>) =>
+          (await search(params)).domains.map((domain) => domain.name)
+
+        expect(await namesFor({ q: a48 })).toEqual([
+          `${a48}.example`,
+          `${a49}.example`,
+          `${a50}.example`,
+        ])
+        expect(await namesFor({ q: a49 })).toEqual([`${a49}.example`, `${a50}.example`])
+        expect(await namesFor({ q: a50 })).toEqual([`${a50}.example`])
+        expect(await namesFor({ q: c100 })).toEqual(['notes100.example'])
+        expect(await namesFor({ q: a48.toUpperCase() })).toEqual([
+          `${a48}.example`,
+          `${a49}.example`,
+          `${a50}.example`,
+        ])
+        expect(await namesFor({ q: 'missing.example' })).toEqual([])
+
+        expect(await namesFor({ q: percent25 })).toEqual(['percent.example'])
+        expect(await namesFor({ q: '_' })).toEqual(['under.example'])
+        expect(await namesFor({ q: '\\' })).toEqual(['path.example'])
+        expect(await namesFor({ q: 'foo_bar' })).toEqual(['under.example'])
+        expect(await namesFor({ q: 'FOO_BAR' })).toEqual(['under.example'])
+        expect(await namesFor({ q: 'path\\to' })).toEqual(['path.example'])
+        expect(await namesFor({ q: 'PATH\\TO' })).toEqual(['path.example'])
+
+        const paged = await search({ q: a48, pageSize: 2, page: 2 })
+        expect(paged.total).toBe(3)
+        expect(paged.domains.map((domain) => domain.name)).toEqual([`${a50}.example`])
+        const filtered = await search({ q: a48, status: 'active', pageSize: 1, page: 2 })
+        expect(filtered.total).toBe(2)
+        expect(filtered.domains.map((domain) => domain.name)).toEqual([`${a49}.example`])
+        expect(await namesFor({ q: a49, status: 'expired' })).toEqual([`${a50}.example`])
+
+        const tooLong = await send(app, `/api/domains?q=${'a'.repeat(101)}`, {}, cookie)
+        expect(tooLong.status).toBe(400)
+      },
+      slowTestTimeout,
+    )
 
     it('sorts by whitelisted fields with id as the stable tiebreaker', async () => {
       const setup = await setupApp(createFixture)

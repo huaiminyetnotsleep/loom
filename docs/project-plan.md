@@ -313,7 +313,7 @@ Loom/
 | `migrations/0010_sites.sql`                | 站点表：NOCASE 唯一名称、必填网址、可空分类/图标/备注与启用开关。                                        |
 | `src/domains.ts`                           | `Database` 最小 SQL 接口与域名仓储（CRUD、按名称查询、计数、筛选/搜索/标签筛选排序分页列表、标签计数）。 |
 | `src/sites.ts`                             | 站点仓储（CRUD、按名称查询、搜索/分类与启用筛选排序分页列表、分类计数）。                                |
-| `src/sql.ts`                               | 仓储共享的 SQL 辅助函数：ASCII 小写折叠与 LIKE 转义。                                                    |
+| `src/sql.ts`                               | 仓储共享的 SQL 辅助函数：ASCII 小写折叠与字面子串匹配条件。                                              |
 | `src/auth.ts`                              | 认证仓储：用户凭据、会话查询/删除、限速原子预扣。                                                        |
 | `src/node-migrations.ts`                   | Node 迁移执行器：校验和记录、漂移检测、单事务回滚。                                                      |
 | `src/d1-migrations.ts`                     | D1 运行时迁移执行器：单 batch 事务（失败边界与 Node 一致）、并发安全、漂移检测。                         |

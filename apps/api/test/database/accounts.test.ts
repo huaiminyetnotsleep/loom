@@ -71,6 +71,10 @@ for (const [name, createFixture] of [
       await fixture?.close()
     })
 
+    // 本地 D1 的每个请求有约 20ms 的固定开销，机器负载高时整体成倍变慢；
+    // 给历史上贴近 5 秒默认限时的用例留出余量，SQLite 仍走默认限时。
+    const slowTestTimeout = createFixture === d1Fixture ? 15_000 : undefined
+
     const create = async (body: unknown) => {
       const response = await post(app, base, body, cookie)
       expect(response.status).toBe(201)
@@ -194,7 +198,7 @@ for (const [name, createFixture] of [
       expect(await get(`${base}/tags`)).toEqual({ tags: [] })
     })
 
-    it('combines exact tag and active filters with escaped search and stable creation-time pagination', async () => {
+    it('combines exact tag and active filters with literal substring search and stable creation-time pagination', async () => {
       // 主键与创建时间刻意反序，前两条同一时间按 ID 倒序。
       now = later
       const a = await create({
@@ -282,6 +286,72 @@ for (const [name, createFixture] of [
       const query = new URLSearchParams({ q: identifier, tag: fields.tags[0] })
       expect(await get(`${base}?${query}`)).toMatchObject({ accounts: [updated], total: 1 })
     })
+
+    it(
+      'searches long terms and wildcard characters as literal substrings',
+      async () => {
+        const a48 = 'a'.repeat(48)
+        const a49 = 'a'.repeat(49)
+        const a50 = 'a'.repeat(50)
+        const c100 = 'c'.repeat(100)
+        const percent25 = '%'.repeat(25)
+
+        await create({ identifier: 'acc1', notes: a48, tags: ['main'] })
+        await create({ identifier: 'acc2', notes: a49, tags: ['main'] })
+        await create({ identifier: 'acc3', notes: a50, tags: ['other'], is_active: false })
+        await create({ identifier: 'acc4', notes: c100 })
+        await create({ identifier: 'acc5', notes: percent25 })
+        await create({ identifier: 'acc6', notes: 'x'.repeat(25) })
+        await create({ identifier: 'acc7', notes: 'Foo_Bar' })
+        await create({ identifier: 'acc8', notes: 'FooXBar' })
+        await create({ identifier: 'acc9', notes: 'path\\to' })
+        await create({ identifier: 'acc10', notes: 'pathto' })
+
+        const search = async (params: Record<string, string | number>) => {
+          const query = new URLSearchParams()
+          for (const [key, value] of Object.entries(params)) query.set(key, String(value))
+          const response = await send(app, `${base}?${query.toString()}`, {}, cookie)
+          const body = await response.text()
+          expect(response.status, `params=${JSON.stringify(params)} body=${body}`).toBe(200)
+          return JSON.parse(body) as { accounts: { identifier: string }[]; total: number }
+        }
+        const namesFor = async (params: Record<string, string | number>) =>
+          (await search(params)).accounts.map((account) => account.identifier)
+
+        expect(await namesFor({ q: a48 })).toEqual(['acc3', 'acc2', 'acc1'])
+        expect(await namesFor({ q: a49 })).toEqual(['acc3', 'acc2'])
+        expect(await namesFor({ q: a50 })).toEqual(['acc3'])
+        expect(await namesFor({ q: c100 })).toEqual(['acc4'])
+        expect(await namesFor({ q: a48.toUpperCase() })).toEqual(['acc3', 'acc2', 'acc1'])
+        expect(await namesFor({ q: 'missing' })).toEqual([])
+
+        expect(await namesFor({ q: percent25 })).toEqual(['acc5'])
+        expect(await namesFor({ q: '_' })).toEqual(['acc7'])
+        expect(await namesFor({ q: '\\' })).toEqual(['acc9'])
+        expect(await namesFor({ q: 'foo_bar' })).toEqual(['acc7'])
+        expect(await namesFor({ q: 'FOO_BAR' })).toEqual(['acc7'])
+        expect(await namesFor({ q: 'path\\to' })).toEqual(['acc9'])
+        expect(await namesFor({ q: 'PATH\\TO' })).toEqual(['acc9'])
+
+        const paged = await search({ q: a48, pageSize: 2, page: 2 })
+        expect(paged.total).toBe(3)
+        expect(paged.accounts.map((account) => account.identifier)).toEqual(['acc1'])
+        const filtered = await search({
+          q: a48,
+          tag: 'main',
+          active: 'true',
+          pageSize: 1,
+          page: 2,
+        })
+        expect(filtered.total).toBe(2)
+        expect(filtered.accounts.map((account) => account.identifier)).toEqual(['acc1'])
+        expect(await namesFor({ q: a50, tag: 'other', active: 'false' })).toEqual(['acc3'])
+
+        const tooLong = await send(app, `${base}?q=${'a'.repeat(101)}`, {}, cookie)
+        expect(tooLong.status).toBe(400)
+      },
+      slowTestTimeout,
+    )
 
     it('accepts exact length limits and rejects invalid writes without changing the row', async () => {
       const tags = Array.from({ length: 10 }, (_, i) => String(i).repeat(20))
