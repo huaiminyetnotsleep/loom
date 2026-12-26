@@ -11,10 +11,19 @@ export interface ListSearchInputProps {
   placeholder: string
   value: string
   onChange: (value: string) => void
+  /** 输入框可输入的最大字符数；默认沿用列表搜索框的 100。 */
+  maxLength?: number
 }
 
 /** 列表工具栏的搜索框：图标、隐藏标签、清除按钮，域名与站点列表共用。 */
-export function ListSearchInput({ id, label, placeholder, value, onChange }: ListSearchInputProps) {
+export function ListSearchInput({
+  id,
+  label,
+  placeholder,
+  value,
+  onChange,
+  maxLength = 100,
+}: ListSearchInputProps) {
   return (
     <div className="relative w-full min-w-0 sm:max-w-xs sm:flex-1">
       <Search
@@ -28,7 +37,7 @@ export function ListSearchInput({ id, label, placeholder, value, onChange }: Lis
         id={id}
         type="search"
         value={value}
-        maxLength={100}
+        maxLength={maxLength}
         placeholder={placeholder}
         className="h-9 pr-8 pl-8 sm:h-8"
         onChange={(event) => onChange(event.target.value)}

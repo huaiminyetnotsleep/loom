@@ -28,9 +28,20 @@ describe('navGroups', () => {
     }
   })
 
-  it('lists domains, sites and accounts in management order', () => {
-    const items = navGroups.flatMap((group) => group.items)
-    expect(items.map((item) => item.href)).toEqual(['/', '/sites', '/accounts'])
-    expect(items.map((item) => item.label)).toEqual(['域名', '站点', '账号'])
+  it('keeps domains, sites and accounts in management order', () => {
+    const management = navGroups.find((group) => group.title === '管理')
+    expect(management?.items.map((item) => item.href)).toEqual(['/', '/sites', '/accounts'])
+    expect(management?.items.map((item) => item.label)).toEqual(['域名', '站点', '账号'])
+  })
+
+  it('adds a separate system group with the operation log entry after management', () => {
+    expect(navGroups.map((group) => group.title)).toEqual(['管理', '系统'])
+    const system = navGroups[1]
+    expect(system?.items).toHaveLength(1)
+    expect(system?.items[0]).toMatchObject({ href: '/logs', label: '操作日志' })
+    expect(isActive('/logs', system?.items[0]?.href ?? '')).toBe(true)
+    expect(isActive('/logs/1', system?.items[0]?.href ?? '')).toBe(true)
+    expect(isActive('/logs-other', system?.items[0]?.href ?? '')).toBe(false)
+    expect(isActive('/sites', '/logs')).toBe(false)
   })
 })

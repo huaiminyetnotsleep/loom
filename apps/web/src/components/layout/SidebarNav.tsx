@@ -14,8 +14,11 @@ export function SidebarNav({ collapsed = false, onNavigate }: SidebarNavProps) {
   return (
     <TooltipProvider>
       <nav aria-label="主导航" className="h-full overflow-y-auto">
-        {navGroups.map((group) => (
-          <div key={group.title}>
+        {navGroups.map((group, index) => (
+          <div
+            key={group.title}
+            className={cn(index > 0 && 'mt-3 border-t border-sidebar-border/60 pt-2')}
+          >
             {!collapsed && (
               <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted-foreground/75">
                 {group.title}

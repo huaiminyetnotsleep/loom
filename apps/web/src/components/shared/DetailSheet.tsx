@@ -13,8 +13,25 @@ export function DetailEmptyValue() {
   return <span className={TABLE_EMPTY_VALUE_CLASS}>—</span>
 }
 
-/** 详情抽屉的一行「标签：值」定义列表项。 */
-export function DetailRow({ label, children }: { label: string; children: ReactNode }) {
+/** 详情抽屉的一行「标签：值」定义列表项；stacked 把值放到标签下方占满整行。 */
+export function DetailRow({
+  label,
+  children,
+  layout = 'inline',
+}: {
+  label: string
+  children: ReactNode
+  /** inline（默认）标签在左、值右对齐；stacked 标签在上、值在下方左对齐。 */
+  layout?: 'inline' | 'stacked'
+}) {
+  if (layout === 'stacked') {
+    return (
+      <div className="flex flex-col gap-1.5 py-2.5 text-sm">
+        <dt className="shrink-0 text-muted-foreground">{label}</dt>
+        <dd className="min-w-0 text-left text-foreground/90">{children}</dd>
+      </div>
+    )
+  }
   return (
     <div className="flex items-start justify-between gap-4 py-2.5 text-sm">
       <dt className="shrink-0 text-muted-foreground">{label}</dt>
@@ -143,6 +160,10 @@ export interface DetailSheetProps {
   footer?: ReactNode
   /** 备注正文；null 显示「暂无备注」。 */
   notes?: string | null
+  /** 是否渲染底部备注块；默认 true，没有备注概念（如操作日志）的抽屉传 false。 */
+  showNotes?: boolean
+  /** 自定义滚动区内容（如加载/错误状态）；提供时替代默认的 `dl` 字段列表。 */
+  body?: ReactNode
   /** `dl` 里的字段行，用 `DetailRow` 组出。 */
   children?: ReactNode
 }
@@ -160,6 +181,8 @@ export function DetailSheet({
   header,
   footer,
   notes,
+  showNotes = true,
+  body,
   children,
 }: DetailSheetProps) {
   return (
@@ -191,8 +214,8 @@ export function DetailSheet({
         <TooltipProvider delayDuration={150}>
           {header}
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
-            <dl className="divide-y divide-border/50">{children}</dl>
-            <DetailNotes notes={notes ?? null} />
+            {body !== undefined ? body : <dl className="divide-y divide-border/50">{children}</dl>}
+            {showNotes && <DetailNotes notes={notes ?? null} />}
           </div>
           {footer}
         </TooltipProvider>

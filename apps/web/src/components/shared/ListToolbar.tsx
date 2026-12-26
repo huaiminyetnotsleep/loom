@@ -32,12 +32,16 @@ export interface ListToolbarProps<T extends string> {
   statusOptions: readonly ListStatusTabOption<T>[]
   statusValue: T
   onStatusChange: (value: T) => void
+  /** 分段状态筛选的无障碍名称；缺省沿用「状态筛选」。 */
+  statusAriaLabel?: string
   /** 搜索框的 id、读屏说明、占位文案与受控值。 */
   searchId: string
   searchLabel: string
   searchPlaceholder: string
   searchValue: string
   onSearchChange: (value: string) => void
+  /** 搜索框可输入的最大字符数；缺省沿用共享搜索框的默认值。 */
+  searchMaxLength?: number
   /** 第二行的已生效筛选 Chips 与一键清除。 */
   chips: readonly ActiveFilterChip[]
   onClearAll?: () => void
@@ -57,11 +61,13 @@ export function ListToolbar<T extends string>({
   statusOptions,
   statusValue,
   onStatusChange,
+  statusAriaLabel,
   searchId,
   searchLabel,
   searchPlaceholder,
   searchValue,
   onSearchChange,
+  searchMaxLength,
   chips,
   onClearAll,
   filterButtonRef,
@@ -105,7 +111,12 @@ export function ListToolbar<T extends string>({
 
   const statusSlot = (
     <div key="status" className="max-w-full sm:order-1">
-      <ListStatusTabs options={statusOptions} value={statusValue} onChange={onStatusChange} />
+      <ListStatusTabs
+        options={statusOptions}
+        value={statusValue}
+        onChange={onStatusChange}
+        ariaLabel={statusAriaLabel}
+      />
     </div>
   )
 
@@ -118,6 +129,7 @@ export function ListToolbar<T extends string>({
           placeholder={searchPlaceholder}
           value={searchValue}
           onChange={onSearchChange}
+          maxLength={searchMaxLength}
         />
       </div>
 
