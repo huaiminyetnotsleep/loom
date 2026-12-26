@@ -10,6 +10,59 @@ import {
  * 返回给前端的渠道对象只携带掩码 hint。
  */
 
+const TIMESTAMP_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?([Zz]|[+-](\d{2}):(\d{2}))$/
+
+const isLeapYear = (year: number) => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+
+const daysInMonth = (year: number, month: number) =>
+  month === 2 ? (isLeapYear(year) ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31
+
+/**
+ * 把表示时刻的文本归一为 `toISOString()` 格式；只接受带明确时区（`Z` 或 `±HH:MM`）的
+ * 日期时间字符串，并逐字段校验日期、时间和偏移量，不合法或无法解析时抛 `RangeError`；
+ * 归一化后的 UTC 年份必须仍在 0000–9999，避免偏移换算越出四位年份。
+ */
+export function normalizeNotificationTimestamp(value: unknown): string {
+  if (typeof value !== 'string') throw new RangeError('Invalid timestamp')
+  const match = TIMESTAMP_PATTERN.exec(value)
+  if (!match) throw new RangeError('Invalid timestamp')
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = Number(match[6])
+  const millisecond = match[7] ? Number(match[7].padEnd(3, '0')) : 0
+  const offsetHour = match[9] ? Number(match[9]) : 0
+  const offsetMinute = match[10] ? Number(match[10]) : 0
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > daysInMonth(year, month) ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59 ||
+    second < 0 ||
+    second > 59 ||
+    millisecond < 0 ||
+    millisecond > 999 ||
+    offsetHour < 0 ||
+    offsetHour > 23 ||
+    offsetMinute < 0 ||
+    offsetMinute > 59
+  ) {
+    throw new RangeError('Invalid timestamp')
+  }
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) throw new RangeError('Invalid timestamp')
+  const iso = date.toISOString()
+  if (!/^\d{4}-/.test(iso)) throw new RangeError('Invalid timestamp')
+  return iso
+}
+
 export const NOTIFICATION_CHANNEL_TYPES = [
   'webhook',
   'telegram',

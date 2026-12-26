@@ -1,6 +1,7 @@
 import {
   NOTIFICATION_MAX_ATTEMPTS,
   NOTIFICATION_STUCK_MS,
+  normalizeNotificationTimestamp,
   notificationContentSchema,
   type NotificationChannelType,
   type NotificationContent,
@@ -16,59 +17,6 @@ import type { Database, SqlValue } from './domains.js'
  * `toISOString()` 格式后再写入或比较，无法解析时抛出 `RangeError`。渠道删除由外键
  * 连带删除记录，需要判断是否命中行时用 RETURNING 取回行，不依赖两端的 changes 口径。
  */
-
-const TIMESTAMP_PATTERN =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?([Zz]|[+-](\d{2}):(\d{2}))$/
-
-const isLeapYear = (year: number) => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
-
-const daysInMonth = (year: number, month: number) =>
-  month === 2 ? (isLeapYear(year) ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31
-
-/**
- * 把表示时刻的文本归一为 `toISOString()` 格式；只接受带明确时区（`Z` 或 `±HH:MM`）的
- * 日期时间字符串，并逐字段校验日期、时间和偏移量，不合法或无法解析时抛 `RangeError`；
- * 归一化后的 UTC 年份必须仍在 0000–9999，避免偏移换算越出四位年份。
- */
-function normalizeTimestamp(value: unknown): string {
-  if (typeof value !== 'string') throw new RangeError('Invalid timestamp')
-  const match = TIMESTAMP_PATTERN.exec(value)
-  if (!match) throw new RangeError('Invalid timestamp')
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  const hour = Number(match[4])
-  const minute = Number(match[5])
-  const second = Number(match[6])
-  const millisecond = match[7] ? Number(match[7].padEnd(3, '0')) : 0
-  const offsetHour = match[9] ? Number(match[9]) : 0
-  const offsetMinute = match[10] ? Number(match[10]) : 0
-  if (
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > daysInMonth(year, month) ||
-    hour < 0 ||
-    hour > 23 ||
-    minute < 0 ||
-    minute > 59 ||
-    second < 0 ||
-    second > 59 ||
-    millisecond < 0 ||
-    millisecond > 999 ||
-    offsetHour < 0 ||
-    offsetHour > 23 ||
-    offsetMinute < 0 ||
-    offsetMinute > 59
-  ) {
-    throw new RangeError('Invalid timestamp')
-  }
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) throw new RangeError('Invalid timestamp')
-  const iso = date.toISOString()
-  if (!/^\d{4}-/.test(iso)) throw new RangeError('Invalid timestamp')
-  return iso
-}
 
 export interface AppSettingsRepository {
   /** 按键读取存储的 JSON 文本；不存在返回 null。 */
@@ -91,14 +39,14 @@ export function appSettings(db: Database): AppSettingsRepository {
     async set(key, value, now) {
       await db.run(
         'INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
-        [key, value, normalizeTimestamp(now)],
+        [key, value, normalizeNotificationTimestamp(now)],
       )
     },
 
     async insertIfAbsent(key, value, now) {
       const rows = await db.all<{ key: string }>(
         'INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING RETURNING key',
-        [key, value, normalizeTimestamp(now)],
+        [key, value, normalizeNotificationTimestamp(now)],
       )
       return rows.length > 0
     },
@@ -186,7 +134,7 @@ export interface NotificationChannelsRepository {
 export function notificationChannels(db: Database): NotificationChannelsRepository {
   return {
     async create(input, now) {
-      const at = normalizeTimestamp(now)
+      const at = normalizeNotificationTimestamp(now)
       const row = (
         await db.all<NotificationChannelRow>(
           `INSERT INTO notification_channels (type, name, config_encrypted, hint, enabled, created_at, updated_at)
@@ -251,7 +199,7 @@ export function notificationChannels(db: Database): NotificationChannelsReposito
         parameters.push(changes.hint)
       }
       assignments.push('updated_at = ?')
-      parameters.push(normalizeTimestamp(now), id)
+      parameters.push(normalizeNotificationTimestamp(now), id)
       const row = (
         await db.all<NotificationChannelRow>(
           `UPDATE notification_channels SET ${assignments.join(', ')} WHERE id = ? RETURNING ${CHANNEL_SELECT}`,
@@ -406,9 +354,9 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
     async insertMany(inputs) {
       const normalized = inputs.map((input) => ({
         ...input,
-        next_attempt_at: normalizeTimestamp(input.next_attempt_at),
-        created_at: normalizeTimestamp(input.created_at),
-        updated_at: normalizeTimestamp(input.updated_at),
+        next_attempt_at: normalizeNotificationTimestamp(input.next_attempt_at),
+        created_at: normalizeNotificationTimestamp(input.created_at),
+        updated_at: normalizeNotificationTimestamp(input.updated_at),
       }))
       const inserted: NotificationRecord[] = []
       for (const input of normalized) {
@@ -433,7 +381,7 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
     },
 
     async claim(id, now) {
-      const at = normalizeTimestamp(now)
+      const at = normalizeNotificationTimestamp(now)
       const row = (
         await db.all<NotificationRecordRow>(
           `UPDATE notification_records
@@ -447,7 +395,7 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
     },
 
     async markSent(id, attempts, now) {
-      const at = normalizeTimestamp(now)
+      const at = normalizeNotificationTimestamp(now)
       const rows = await db.all<{ id: number }>(
         `UPDATE notification_records
          SET status = 'sent', sent_at = ?, last_error = NULL, updated_at = ?
@@ -464,14 +412,14 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
          SET status = 'failed', last_error = ?, updated_at = ?
          WHERE id = ? AND status = 'sending' AND attempts = ?
          RETURNING id`,
-        [error, normalizeTimestamp(now), id, attempts],
+        [error, normalizeNotificationTimestamp(now), id, attempts],
       )
       return rows.length > 0
     },
 
     async scheduleRetry(id, attempts, nextAttemptAt, error, now) {
-      const next = normalizeTimestamp(nextAttemptAt)
-      const at = normalizeTimestamp(now)
+      const next = normalizeNotificationTimestamp(nextAttemptAt)
+      const at = normalizeNotificationTimestamp(now)
       const rows = await db.all<{ id: number }>(
         `UPDATE notification_records
          SET status = 'pending', next_attempt_at = ?, last_error = ?, updated_at = ?
@@ -488,7 +436,7 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
          SET status = 'expired', updated_at = ?
          WHERE id = ? AND status = 'pending'
          RETURNING id`,
-        [normalizeTimestamp(now), id],
+        [normalizeNotificationTimestamp(now), id],
       )
       return rows.length > 0
     },
@@ -499,13 +447,13 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
          SET status = 'cancelled', updated_at = ?
          WHERE channel_id = ? AND status = 'pending'
          RETURNING id`,
-        [normalizeTimestamp(now), channelId],
+        [normalizeNotificationTimestamp(now), channelId],
       )
       return rows.length
     },
 
     async releaseStuck(now) {
-      const at = normalizeTimestamp(now)
+      const at = normalizeNotificationTimestamp(now)
       const cutoff = new Date(Date.parse(at) - NOTIFICATION_STUCK_MS).toISOString()
       const rows = await db.all<{ id: number }>(
         `UPDATE notification_records
@@ -526,7 +474,7 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
          WHERE r.status = 'pending' AND r.next_attempt_at <= ? AND c.enabled = 1
          ORDER BY r.next_attempt_at ASC, r.id ASC
          LIMIT ?`,
-        [normalizeTimestamp(now), limit],
+        [normalizeNotificationTimestamp(now), limit],
       )
       return rows.map(toRecord)
     },
@@ -542,7 +490,7 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
            LIMIT ?
          )
          RETURNING id`,
-        [normalizeTimestamp(cutoff), limit],
+        [normalizeNotificationTimestamp(cutoff), limit],
       )
       return rows.length
     },
