@@ -31,11 +31,23 @@ interface CapturedChip {
   onRemove: () => void
 }
 
+interface CapturedSearchInputProps {
+  id?: string
+  type?: string
+  value?: string
+  maxLength?: number
+  placeholder?: string
+  className?: string
+  onCompositionStart?: () => void
+  onCompositionEnd?: () => void
+}
+
 const mocks = vi.hoisted(() => ({
   select: undefined as CapturedSelect | undefined,
   filterSelects: [] as CapturedFilterSelect[],
   chips: [] as CapturedChip[],
   clearAll: undefined as (() => void) | undefined,
+  searchInput: undefined as CapturedSearchInputProps | undefined,
   filterPopover: undefined as
     | {
         title?: string
@@ -43,6 +55,23 @@ const mocks = vi.hoisted(() => ({
         onReset?: () => void
       }
     | undefined,
+}))
+
+vi.mock('@/components/ui/input', () => ({
+  Input: (props: CapturedSearchInputProps) => {
+    mocks.searchInput = props
+    return (
+      <input
+        id={props.id}
+        type={props.type}
+        value={props.value}
+        maxLength={props.maxLength}
+        placeholder={props.placeholder}
+        className={props.className}
+        onChange={() => undefined}
+      />
+    )
+  },
 }))
 
 // Popover 在 SSR 下不展开，替身直接内联渲染内容以便验证模块/操作类型控件接线。
@@ -141,6 +170,7 @@ vi.mock('@/components/shared/ListFilterPopover', async (importOriginal) => {
 const handlers = {
   searchInput: '',
   onSearchChange: vi.fn(),
+  onSearchCompositionChange: vi.fn(),
   range: '7d' as OperationLogRange,
   onRangeChange: vi.fn(),
   result: 'all' as OperationLogResultFilter,
@@ -157,6 +187,7 @@ function renderToolbar(overrides: Partial<typeof handlers> = {}) {
   mocks.filterSelects = []
   mocks.chips = []
   mocks.clearAll = undefined
+  mocks.searchInput = undefined
   mocks.filterPopover = undefined
   return renderToStaticMarkup(<OperationLogToolbar {...handlers} {...overrides} />)
 }
@@ -199,6 +230,9 @@ describe('OperationLogToolbar', () => {
     expect(markup).toContain('maxLength="253"')
     expect(markup).toContain('placeholder="搜索域名或站点名称"')
     expect(markup).toContain('搜索域名或站点名称</label>')
+    // 窄屏让搜索框独占一行，避免占位文案被时间范围与筛选按钮挤压截断。
+    expect(markup).toContain('max-sm:flex-wrap')
+    expect(markup).toContain('max-sm:basis-full')
     expect(mocks.select?.value).toBe('7d')
     expect(markup).toContain('aria-label="时间范围"')
     expect(markup).toContain('最近 7 天')
@@ -206,6 +240,15 @@ describe('OperationLogToolbar', () => {
     expect(markup).toContain('最近 14 天')
     expect(markup).toContain('最近 30 天')
     expect(markup).toContain('w-32')
+  })
+
+  it('forwards composition boundaries from the search input to onSearchCompositionChange', () => {
+    renderToolbar()
+
+    mocks.searchInput?.onCompositionStart?.()
+    expect(handlers.onSearchCompositionChange).toHaveBeenLastCalledWith(true)
+    mocks.searchInput?.onCompositionEnd?.()
+    expect(handlers.onSearchCompositionChange).toHaveBeenLastCalledWith(false)
   })
 
   it('forwards only valid range selections', () => {

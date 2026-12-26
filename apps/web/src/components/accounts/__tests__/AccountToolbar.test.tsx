@@ -4,6 +4,38 @@ import { describe, expect, it, vi } from 'vitest'
 import { AccountToolbar } from '../AccountToolbar'
 import type { AccountToolbarProps } from '../AccountToolbar'
 
+interface CapturedSearchInputProps {
+  id?: string
+  type?: string
+  value?: string
+  maxLength?: number
+  placeholder?: string
+  className?: string
+  onCompositionStart?: () => void
+  onCompositionEnd?: () => void
+}
+
+const captured = vi.hoisted(() => ({
+  searchInput: undefined as CapturedSearchInputProps | undefined,
+}))
+
+vi.mock('@/components/ui/input', () => ({
+  Input: (props: CapturedSearchInputProps) => {
+    captured.searchInput = props
+    return (
+      <input
+        id={props.id}
+        type={props.type}
+        value={props.value}
+        maxLength={props.maxLength}
+        placeholder={props.placeholder}
+        className={props.className}
+        onChange={() => undefined}
+      />
+    )
+  },
+}))
+
 vi.mock('@/components/ui/popover', () => ({
   Popover: (props: { children?: ReactNode }) => <div>{props.children}</div>,
   PopoverTrigger: (props: { children?: ReactNode }) => <>{props.children}</>,
@@ -19,6 +51,7 @@ function renderToolbar(
     <AccountToolbar
       searchInput={searchInput}
       onSearchChange={vi.fn()}
+      onSearchCompositionChange={vi.fn()}
       tag={tag}
       onTagChange={vi.fn()}
       site={null}
@@ -99,5 +132,15 @@ describe('AccountToolbar', () => {
   it('shows the clear-search action only when there is input', () => {
     expect(renderToolbar()).not.toContain('aria-label="清除搜索"')
     expect(renderToolbar('github')).toContain('aria-label="清除搜索"')
+  })
+
+  it('forwards composition boundaries from the search input to onSearchCompositionChange', () => {
+    const onSearchCompositionChange = vi.fn<(composing: boolean) => void>()
+    renderToolbar('', null, { onSearchCompositionChange })
+
+    captured.searchInput?.onCompositionStart?.()
+    expect(onSearchCompositionChange).toHaveBeenLastCalledWith(true)
+    captured.searchInput?.onCompositionEnd?.()
+    expect(onSearchCompositionChange).toHaveBeenLastCalledWith(false)
   })
 })

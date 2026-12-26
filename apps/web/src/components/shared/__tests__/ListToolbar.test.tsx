@@ -11,6 +11,22 @@ import type { ActiveFilterChip } from '../ListFilterChips'
 
 const media = vi.hoisted(() => ({ matches: false, queries: [] as string[] }))
 
+interface CapturedSearchInputProps {
+  id?: string
+  type?: string
+  value?: string
+  maxLength?: number
+  placeholder?: string
+  className?: string
+  onCompositionStart?: () => void
+  onCompositionEnd?: () => void
+  onKeyDown?: unknown
+}
+
+const captured = vi.hoisted(() => ({
+  searchInput: undefined as CapturedSearchInputProps | undefined,
+}))
+
 vi.mock('@/lib/use-media-query', () => ({
   useMediaQuery: (query: string) => {
     media.queries.push(query)
@@ -18,9 +34,30 @@ vi.mock('@/lib/use-media-query', () => ({
   },
 }))
 
+vi.mock('@/components/ui/input', () => ({
+  Input: (props: CapturedSearchInputProps) => {
+    captured.searchInput = props
+    return (
+      <input
+        id={props.id}
+        type={props.type}
+        value={props.value}
+        maxLength={props.maxLength}
+        placeholder={props.placeholder}
+        className={props.className}
+        onChange={() => undefined}
+      />
+    )
+  },
+}))
+
 const filterButtonRef: RefObject<HTMLButtonElement | null> = { current: null }
 
-function renderToolbar(chips: ActiveFilterChip[] = []) {
+function renderToolbar(
+  chips: ActiveFilterChip[] = [],
+  searchOwnRowOnNarrow = false,
+  onSearchCompositionChange: (composing: boolean) => void = vi.fn(),
+) {
   return renderToStaticMarkup(
     <ListToolbar
       statusOptions={[
@@ -34,9 +71,11 @@ function renderToolbar(chips: ActiveFilterChip[] = []) {
       searchPlaceholder="搜索"
       searchValue=""
       onSearchChange={vi.fn()}
+      onSearchCompositionChange={onSearchCompositionChange}
       chips={chips}
       onClearAll={vi.fn()}
       filterButtonRef={filterButtonRef}
+      searchOwnRowOnNarrow={searchOwnRowOnNarrow}
     >
       <div>右侧操作</div>
     </ListToolbar>,
@@ -46,6 +85,7 @@ function renderToolbar(chips: ActiveFilterChip[] = []) {
 beforeEach(() => {
   media.matches = false
   media.queries = []
+  captured.searchInput = undefined
 })
 
 describe('ListToolbar', () => {
@@ -65,6 +105,16 @@ describe('ListToolbar', () => {
     // 第二行 Chips 仍在工具栏末尾。
     expect(markup).toContain('aria-label="已生效筛选"')
     expect(markup).toContain('清除筛选')
+  })
+
+  it('forwards composition boundaries from the search input to onSearchCompositionChange', () => {
+    const onSearchCompositionChange = vi.fn<(composing: boolean) => void>()
+    renderToolbar([], false, onSearchCompositionChange)
+
+    captured.searchInput?.onCompositionStart?.()
+    expect(onSearchCompositionChange).toHaveBeenLastCalledWith(true)
+    captured.searchInput?.onCompositionEnd?.()
+    expect(onSearchCompositionChange).toHaveBeenLastCalledWith(false)
   })
 
   it('keeps mobile DOM/keyboard order search -> actions -> status, matching its visual order', () => {
@@ -99,6 +149,29 @@ describe('ListToolbar', () => {
 
   it('renders no chips row when there are no active chips', () => {
     expect(renderToolbar()).not.toContain('aria-label="已生效筛选"')
+  })
+
+  it('keeps the default narrow single-row search layout and opts into an own row when requested', () => {
+    const defaultMarkup = renderToolbar()
+    expect(defaultMarkup).toContain('class="flex w-full items-center gap-2 sm:contents"')
+    expect(defaultMarkup).toContain('class="min-w-0 flex-1 sm:order-2 sm:min-w-36 sm:max-w-xs"')
+    expect(defaultMarkup).toContain(
+      'class="flex shrink-0 items-center gap-2 sm:order-3 sm:ml-auto"',
+    )
+    expect(defaultMarkup).not.toContain('max-sm:flex-wrap')
+
+    const ownRowMarkup = renderToolbar([], true)
+    expect(ownRowMarkup).toContain(
+      'class="flex w-full items-center gap-2 sm:contents max-sm:flex-wrap"',
+    )
+    expect(ownRowMarkup).toContain(
+      'class="min-w-0 flex-1 sm:order-2 sm:min-w-36 sm:max-w-xs max-sm:basis-full"',
+    )
+    expect(ownRowMarkup).toContain(
+      'class="flex shrink-0 items-center gap-2 sm:order-3 sm:ml-auto max-sm:ml-auto"',
+    )
+    // 搜索框仍保持可收缩与原有断点宽度，不引入固定 min-width。
+    expect(ownRowMarkup).not.toContain('sm:min-w-48')
   })
 })
 

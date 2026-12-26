@@ -47,13 +47,17 @@ export function useListQuery<
   D extends { total: number; pageSize: number },
 >({ state, dispatch, toParams, queryKey, fetcher, enabled = true }: UseListQueryOptions<S, P, D>) {
   const [searchInput, setSearchInput] = useState('')
+  // 输入法组合输入期间（compositionstart 到 compositionend）暂停防抖提交，
+  // 避免用拼音等中间文本发起请求；组合结束后再按原防抖提交上屏后的值。
+  const [searchComposing, setSearchComposing] = useState(false)
 
   useEffect(() => {
+    if (searchComposing) return
     const q = searchInput.trim()
     if (q === state.q) return
     const timer = setTimeout(() => dispatch({ type: 'search', q }), SEARCH_DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [searchInput, state.q, dispatch])
+  }, [searchInput, searchComposing, state.q, dispatch])
 
   const params = useMemo(() => toParams(state), [state, toParams])
   const query = useQuery({ queryKey: queryKey(params), queryFn: () => fetcher(params), enabled })
@@ -63,7 +67,7 @@ export function useListQuery<
     dispatch({ type: 'clampPage', total: query.data.total, pageSize: query.data.pageSize })
   }, [query.data, dispatch])
 
-  return { searchInput, setSearchInput, query }
+  return { searchInput, setSearchInput, setSearchComposing, query }
 }
 
 /**

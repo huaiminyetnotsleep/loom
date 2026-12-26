@@ -15,7 +15,7 @@ import {
  */
 export function useDomainList() {
   const [state, dispatch] = useReducer(domainListReducer, initialDomainListState)
-  const { searchInput, setSearchInput, query } = useListQuery({
+  const { searchInput, setSearchInput, setSearchComposing, query } = useListQuery({
     state,
     dispatch,
     toParams: toDomainListParams,
@@ -27,6 +27,7 @@ export function useDomainList() {
     state,
     searchInput,
     setSearchInput,
+    setSearchComposing,
     setStatus: (status: DomainStatusFilter) => dispatch({ type: 'status', status }),
     setTag: (tag: string | null) => dispatch({ type: 'tag', tag }),
     setSite: (site: number | null) => dispatch({ type: 'site', site }),

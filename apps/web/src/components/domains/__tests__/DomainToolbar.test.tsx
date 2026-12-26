@@ -5,9 +5,38 @@ import type { DomainListOrder, DomainListSort } from '@loom/contracts/domains'
 import type { DomainStatusFilter } from '../domain-list-query'
 import { DomainToolbar } from '../DomainToolbar'
 
+interface CapturedSearchInputProps {
+  id?: string
+  type?: string
+  value?: string
+  maxLength?: number
+  placeholder?: string
+  className?: string
+  onCompositionStart?: () => void
+  onCompositionEnd?: () => void
+}
+
 const mocks = vi.hoisted(() => ({
   facetProps: undefined as (Record<string, unknown> & { children?: ReactNode }) | undefined,
   facets: [] as (Record<string, unknown> & { children?: ReactNode })[],
+  searchInput: undefined as CapturedSearchInputProps | undefined,
+}))
+
+vi.mock('@/components/ui/input', () => ({
+  Input: (props: CapturedSearchInputProps) => {
+    mocks.searchInput = props
+    return (
+      <input
+        id={props.id}
+        type={props.type}
+        value={props.value}
+        maxLength={props.maxLength}
+        placeholder={props.placeholder}
+        className={props.className}
+        onChange={() => undefined}
+      />
+    )
+  },
 }))
 
 // Popover 在 SSR 下不会展开浮层，替身直接内联渲染内容以便测试内部筛选控件接线。
@@ -28,6 +57,7 @@ vi.mock('@/components/shared/ListFacetSelect', () => ({
 const handlers = {
   searchInput: '',
   onSearchChange: vi.fn(),
+  onSearchCompositionChange: vi.fn(),
   status: 'all' as DomainStatusFilter,
   onStatusChange: vi.fn(),
   tag: null as string | null,
@@ -129,5 +159,14 @@ describe('DomainToolbar', () => {
   it('shows the clear-search action only when there is input', () => {
     expect(renderToolbar()).not.toContain('aria-label="清除搜索"')
     expect(renderToolbar({ searchInput: 'example' })).toContain('aria-label="清除搜索"')
+  })
+
+  it('forwards composition boundaries from the search input to onSearchCompositionChange', () => {
+    renderToolbar()
+
+    mocks.searchInput?.onCompositionStart?.()
+    expect(handlers.onSearchCompositionChange).toHaveBeenLastCalledWith(true)
+    mocks.searchInput?.onCompositionEnd?.()
+    expect(handlers.onSearchCompositionChange).toHaveBeenLastCalledWith(false)
   })
 })

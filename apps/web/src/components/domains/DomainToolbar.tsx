@@ -47,6 +47,7 @@ const DEFAULT_SORT_VALUE = sortOptionValue({ sort: 'id', order: 'asc' })
 export interface DomainToolbarProps {
   searchInput: string
   onSearchChange: (value: string) => void
+  onSearchCompositionChange: (composing: boolean) => void
   status: DomainStatusFilter
   onStatusChange: (status: DomainStatusFilter) => void
   tag: string | null
@@ -70,6 +71,7 @@ export interface DomainToolbarProps {
 export function DomainToolbar({
   searchInput,
   onSearchChange,
+  onSearchCompositionChange,
   status,
   onStatusChange,
   tag,
@@ -132,6 +134,7 @@ export function DomainToolbar({
       searchPlaceholder="搜索域名或备注"
       searchValue={searchInput}
       onSearchChange={onSearchChange}
+      onSearchCompositionChange={onSearchCompositionChange}
       chips={chips}
       onClearAll={clearPopoverFilters}
       filterButtonRef={filterTriggerRef}

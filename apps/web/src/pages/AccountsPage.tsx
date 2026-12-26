@@ -56,6 +56,7 @@ export default function AccountsPage() {
     state,
     searchInput,
     setSearchInput,
+    setSearchComposing,
     setTag,
     setSite,
     setEmail,
@@ -213,6 +214,7 @@ export default function AccountsPage() {
       <AccountToolbar
         searchInput={searchInput}
         onSearchChange={setSearchInput}
+        onSearchCompositionChange={setSearchComposing}
         tag={state.tag}
         onTagChange={setTag}
         site={state.site}

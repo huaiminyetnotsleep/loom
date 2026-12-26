@@ -9,6 +9,7 @@ import { ListStatusTabs } from '@/components/shared/ListStatusTabs'
 import type { ListStatusTabOption } from '@/components/shared/ListStatusTabs'
 import { useIsomorphicLayoutEffect } from '@/lib/use-isomorphic-layout-effect'
 import { useMediaQuery } from '@/lib/use-media-query'
+import { cn } from '@/lib/utils'
 
 /** 与 Tailwind 的 sm 断点一致（40rem = 640px）。 */
 const SM_LAYOUT_QUERY = '(min-width: 40rem)'
@@ -40,6 +41,8 @@ export interface ListToolbarProps<T extends string> {
   searchPlaceholder: string
   searchValue: string
   onSearchChange: (value: string) => void
+  /** 搜索框输入法组合状态变化，用于在组合输入期间暂停防抖搜索。 */
+  onSearchCompositionChange: (composing: boolean) => void
   /** 搜索框可输入的最大字符数；缺省沿用共享搜索框的默认值。 */
   searchMaxLength?: number
   /** 第二行的已生效筛选 Chips 与一键清除。 */
@@ -47,13 +50,19 @@ export interface ListToolbarProps<T extends string> {
   onClearAll?: () => void
   /** 常驻筛选按钮；Chips 移除/清除后焦点回到这里。 */
   filterButtonRef: RefObject<HTMLButtonElement | null>
+  /**
+   * 窄屏时让搜索框独占一行、右侧操作组换行；用于操作组较宽时避免占位文案被挤压截断。
+   * 缺省沿用「搜索框 + 右侧操作组」同一行。
+   */
+  searchOwnRowOnNarrow?: boolean
   /** 第一行右侧的操作组：筛选浮层、（站点页）视图切换、新建按钮。 */
   children: ReactNode
 }
 
 /**
- * 列表页工具栏的布局外壳：窄屏第一行「搜索框 + 右侧操作组」、第二行「分段状态」，
- * 640px 起第一行改为「分段状态 + 搜索框 + 右侧操作组」。
+ * 列表页工具栏的布局外壳：窄屏默认第一行「搜索框 + 右侧操作组」、第二行「分段状态」，
+ * 传 `searchOwnRowOnNarrow` 时搜索框在窄屏独占一行、操作组换行（操作组较宽时避免占位被截断）；
+ * 640px 起第一行统一为「分段状态 + 搜索框 + 右侧操作组」。
  * 两种断点下都按视觉顺序渲染 DOM，键盘 Tab 顺序与看到的排列一致，且只保留一份交互 DOM；
  * 跨断点时由 keyed 子项移动节点，若焦点被浏览器落回 body 则在布局副作用里还给原控件。
  */
@@ -67,10 +76,12 @@ export function ListToolbar<T extends string>({
   searchPlaceholder,
   searchValue,
   onSearchChange,
+  onSearchCompositionChange,
   searchMaxLength,
   chips,
   onClearAll,
   filterButtonRef,
+  searchOwnRowOnNarrow = false,
   children,
 }: ListToolbarProps<T>) {
   const smLayout = useMediaQuery(SM_LAYOUT_QUERY)
@@ -121,19 +132,38 @@ export function ListToolbar<T extends string>({
   )
 
   const controlsSlot = (
-    <div key="controls" className="flex w-full items-center gap-2 sm:contents">
-      <div className="min-w-0 flex-1 sm:order-2 sm:min-w-36 sm:max-w-xs">
+    <div
+      key="controls"
+      className={cn(
+        'flex w-full items-center gap-2 sm:contents',
+        searchOwnRowOnNarrow && 'max-sm:flex-wrap',
+      )}
+    >
+      <div
+        className={cn(
+          'min-w-0 flex-1 sm:order-2 sm:min-w-36 sm:max-w-xs',
+          searchOwnRowOnNarrow && 'max-sm:basis-full',
+        )}
+      >
         <ListSearchInput
           id={searchId}
           label={searchLabel}
           placeholder={searchPlaceholder}
           value={searchValue}
           onChange={onSearchChange}
+          onCompositionChange={onSearchCompositionChange}
           maxLength={searchMaxLength}
         />
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 sm:order-3 sm:ml-auto">{children}</div>
+      <div
+        className={cn(
+          'flex shrink-0 items-center gap-2 sm:order-3 sm:ml-auto',
+          searchOwnRowOnNarrow && 'max-sm:ml-auto',
+        )}
+      >
+        {children}
+      </div>
     </div>
   )
 

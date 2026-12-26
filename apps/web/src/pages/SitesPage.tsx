@@ -112,6 +112,7 @@ export default function SitesPage() {
     state,
     searchInput,
     setSearchInput,
+    setSearchComposing,
     setCategory,
     setActive,
     setPage,
@@ -550,6 +551,7 @@ export default function SitesPage() {
       <SiteToolbar
         searchInput={searchInput}
         onSearchChange={setSearchInput}
+        onSearchCompositionChange={setSearchComposing}
         category={state.category}
         onCategoryChange={setCategory}
         active={state.active}

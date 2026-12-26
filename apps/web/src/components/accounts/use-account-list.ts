@@ -14,7 +14,7 @@ import type { AccountActiveFilter } from './account-list-query'
  */
 export function useAccountList() {
   const [state, dispatch] = useReducer(accountListReducer, initialAccountListState)
-  const { searchInput, setSearchInput, query } = useListQuery({
+  const { searchInput, setSearchInput, setSearchComposing, query } = useListQuery({
     state,
     dispatch,
     toParams: toAccountListParams,
@@ -26,6 +26,7 @@ export function useAccountList() {
     state,
     searchInput,
     setSearchInput,
+    setSearchComposing,
     setTag: (tag: string | null) => dispatch({ type: 'tag', tag }),
     setSite: (site: number | null) => dispatch({ type: 'site', site }),
     setEmail: (email: string | null) => dispatch({ type: 'email', email }),

@@ -74,6 +74,10 @@ describe('OperationLogCardList', () => {
     const copyButton =
       markup.match(/<button[^>]*aria-label="复制 IP 地址 203\.0\.113\.10"[^>]*>/)?.[0] ?? ''
     expect(copyButton).toContain('type="button"')
+    // 窄屏卡片的复制按钮与域名、账号卡片一致：40×40 触控区域且不放大图标。
+    expect(copyButton).toContain('size-10')
+    expect(copyButton).toContain('touch-manipulation')
+    expect(copyButton).not.toContain('size-6')
     // 卡片里的复制按钮保持常显，不套用桌面表格按悬停显隐的类。
     expect(copyButton).not.toContain('[@media(hover:hover)]:opacity-0')
   })

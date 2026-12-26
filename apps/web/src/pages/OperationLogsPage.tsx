@@ -40,6 +40,7 @@ export default function OperationLogsPage() {
     state,
     searchInput,
     setSearchInput,
+    setSearchComposing,
     setRange,
     setResult,
     setModule,
@@ -86,6 +87,7 @@ export default function OperationLogsPage() {
       <OperationLogToolbar
         searchInput={searchInput}
         onSearchChange={setSearchInput}
+        onSearchCompositionChange={setSearchComposing}
         range={state.range}
         onRangeChange={setRange}
         result={state.result}

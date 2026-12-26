@@ -82,7 +82,11 @@ function OperationLogCard({
         {/* IP 地址（可复制，不触发卡片详情） */}
         <div className="mt-2 flex min-w-0 items-start gap-2">
           <span className="mt-0.5 shrink-0 text-xs text-muted-foreground">IP地址</span>
-          <OperationLogIp ip={log.client_ip} className="min-w-0 flex-1" />
+          <OperationLogIp
+            ip={log.client_ip}
+            className="min-w-0 flex-1"
+            copyClassName="size-10 touch-manipulation text-muted-foreground hover:text-foreground"
+          />
         </div>
       </ClickableCardBody>
     </Card>

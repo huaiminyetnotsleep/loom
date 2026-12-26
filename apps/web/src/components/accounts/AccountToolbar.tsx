@@ -17,6 +17,7 @@ const EMAIL_MISSING_LABEL = '邮箱（已无账号）'
 export interface AccountToolbarProps {
   searchInput: string
   onSearchChange: (value: string) => void
+  onSearchCompositionChange: (composing: boolean) => void
   tag: string | null
   onTagChange: (tag: string | null) => void
   site: number | null
@@ -40,6 +41,7 @@ export interface AccountToolbarProps {
 export function AccountToolbar({
   searchInput,
   onSearchChange,
+  onSearchCompositionChange,
   tag,
   onTagChange,
   site,
@@ -122,6 +124,7 @@ export function AccountToolbar({
       searchPlaceholder="搜索名称、登录账号、邮箱或备注"
       searchValue={searchInput}
       onSearchChange={onSearchChange}
+      onSearchCompositionChange={onSearchCompositionChange}
       chips={chips}
       onClearAll={clearFacetFilters}
       filterButtonRef={filterButtonRef}

@@ -49,6 +49,7 @@ export default function DomainsPage() {
     state,
     searchInput,
     setSearchInput,
+    setSearchComposing,
     setStatus,
     setTag,
     setSite,
@@ -244,6 +245,7 @@ export default function DomainsPage() {
       <DomainToolbar
         searchInput={searchInput}
         onSearchChange={setSearchInput}
+        onSearchCompositionChange={setSearchComposing}
         status={state.status}
         onStatusChange={setStatus}
         tag={state.tag}

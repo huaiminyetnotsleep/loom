@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => ({
   searchInput: '',
   listHandlers: {
     setSearchInput: vi.fn(),
+    setSearchComposing: vi.fn(),
     setRange: vi.fn(),
     setResult: vi.fn(),
     setModule: vi.fn(),
@@ -316,6 +317,7 @@ describe('OperationLogsPage toolbar and layout', () => {
       action: 'delete',
       onResetFilters: mocks.listHandlers.resetFilters,
       onSearchChange: mocks.listHandlers.setSearchInput,
+      onSearchCompositionChange: mocks.listHandlers.setSearchComposing,
       onRangeChange: mocks.listHandlers.setRange,
       onResultChange: mocks.listHandlers.setResult,
       onModuleChange: mocks.listHandlers.setModule,

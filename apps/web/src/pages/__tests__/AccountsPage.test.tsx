@@ -51,6 +51,7 @@ const mocks = vi.hoisted(() => ({
   listState: { tag: null, site: null, email: null, active: 'all', q: '', page: 2, pageSize: 20 },
   list: {
     setSearchInput: vi.fn(),
+    setSearchComposing: vi.fn(),
     setTag: vi.fn(),
     setSite: vi.fn(),
     setEmail: vi.fn(),
@@ -111,6 +112,7 @@ vi.mock('@/components/accounts/use-account-list', () => ({
     state: mocks.listState,
     searchInput: '',
     setSearchInput: mocks.list.setSearchInput,
+    setSearchComposing: mocks.list.setSearchComposing,
     setTag: mocks.list.setTag,
     setSite: mocks.list.setSite,
     setEmail: mocks.list.setEmail,
@@ -716,6 +718,12 @@ describe('AccountsPage responsive wiring', () => {
     expect(mocks.toolbar?.email).toBeNull()
     expect(mocks.toolbar?.onEmailChange).toBe(mocks.list.setEmail)
     expect(mocks.toolbar?.filterTriggerRef).toBeDefined()
+  })
+
+  it('wires search composition state through to the toolbar', () => {
+    renderPage()
+
+    expect(mocks.toolbar?.onSearchCompositionChange).toBe(mocks.list.setSearchComposing)
   })
 })
 

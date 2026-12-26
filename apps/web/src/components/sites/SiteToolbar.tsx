@@ -16,6 +16,7 @@ const CATEGORY_PREFIX = 'category:'
 export interface SiteToolbarProps {
   searchInput: string
   onSearchChange: (value: string) => void
+  onSearchCompositionChange: (composing: boolean) => void
   category: string | null
   onCategoryChange: (category: string | null) => void
   active: SiteActiveFilter
@@ -37,6 +38,7 @@ export interface SiteToolbarProps {
 export function SiteToolbar({
   searchInput,
   onSearchChange,
+  onSearchCompositionChange,
   category,
   onCategoryChange,
   active,
@@ -69,6 +71,7 @@ export function SiteToolbar({
       searchPlaceholder="搜索站点名称、网址或备注"
       searchValue={searchInput}
       onSearchChange={onSearchChange}
+      onSearchCompositionChange={onSearchCompositionChange}
       chips={chips}
       onClearAll={() => onCategoryChange(null)}
       filterButtonRef={filterTriggerRef}

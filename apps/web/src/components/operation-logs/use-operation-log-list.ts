@@ -13,7 +13,7 @@ import {
  */
 export function useOperationLogList() {
   const [state, dispatch] = useReducer(operationLogListReducer, initialOperationLogListState)
-  const { searchInput, setSearchInput, query } = useListQuery({
+  const { searchInput, setSearchInput, setSearchComposing, query } = useListQuery({
     state,
     dispatch,
     toParams: toOperationLogListParams,
@@ -30,6 +30,7 @@ export function useOperationLogList() {
     state,
     searchInput,
     setSearchInput,
+    setSearchComposing,
     setRange: (range: typeof state.range) => dispatch({ type: 'range', range }),
     setResult: (result: typeof state.result) => dispatch({ type: 'result', result }),
     setModule: (module: typeof state.module) => dispatch({ type: 'module', module }),

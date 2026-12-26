@@ -11,7 +11,7 @@ import type { SiteActiveFilter } from './site-list-query'
  */
 export function useSiteList({ enabled = true }: { enabled?: boolean } = {}) {
   const [state, dispatch] = useReducer(siteListReducer, initialSiteListState)
-  const { searchInput, setSearchInput, query } = useListQuery({
+  const { searchInput, setSearchInput, setSearchComposing, query } = useListQuery({
     state,
     dispatch,
     toParams: toSiteListParams,
@@ -24,6 +24,7 @@ export function useSiteList({ enabled = true }: { enabled?: boolean } = {}) {
     state,
     searchInput,
     setSearchInput,
+    setSearchComposing,
     setCategory: (category: string | null) => dispatch({ type: 'category', category }),
     setActive: (active: SiteActiveFilter) => dispatch({ type: 'active', active }),
     setPage: (page: number) => dispatch({ type: 'page', page }),

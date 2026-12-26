@@ -34,6 +34,7 @@ import {
 export interface OperationLogToolbarProps {
   searchInput: string
   onSearchChange: (value: string) => void
+  onSearchCompositionChange: (composing: boolean) => void
   range: OperationLogRange
   onRangeChange: (range: OperationLogRange) => void
   result: OperationLogResultFilter
@@ -56,6 +57,7 @@ export interface OperationLogToolbarProps {
 export function OperationLogToolbar({
   searchInput,
   onSearchChange,
+  onSearchCompositionChange,
   range,
   onRangeChange,
   result,
@@ -123,6 +125,8 @@ export function OperationLogToolbar({
       searchMaxLength={OPERATION_LOG_SEARCH_MAX_LENGTH}
       searchValue={searchInput}
       onSearchChange={onSearchChange}
+      onSearchCompositionChange={onSearchCompositionChange}
+      searchOwnRowOnNarrow
       chips={chips}
       onClearAll={onResetFilters}
       filterButtonRef={filterButtonRef}

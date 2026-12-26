@@ -65,6 +65,7 @@ interface PageMocks {
   listCalls: number
   list: {
     setSearchInput: ReturnType<typeof vi.fn>
+    setSearchComposing: ReturnType<typeof vi.fn>
     setCategory: ReturnType<typeof vi.fn>
     setActive: ReturnType<typeof vi.fn>
     setPage: ReturnType<typeof vi.fn>
@@ -123,6 +124,7 @@ const mocks: PageMocks = vi.hoisted(() => ({
   listCalls: 0,
   list: {
     setSearchInput: vi.fn(),
+    setSearchComposing: vi.fn(),
     setCategory: vi.fn(),
     setActive: vi.fn(),
     setPage: vi.fn(),
@@ -157,6 +159,7 @@ vi.mock('@/components/sites/use-site-list', () => ({
       state: mocks.listState,
       searchInput: '',
       setSearchInput: mocks.list.setSearchInput,
+      setSearchComposing: mocks.list.setSearchComposing,
       setCategory: mocks.list.setCategory,
       setActive: mocks.list.setActive,
       setPage: mocks.list.setPage,
@@ -1075,6 +1078,12 @@ describe('SitesPage view preference', () => {
     expect(mocks.toolbar?.onViewChange).toEqual(expect.any(Function))
     expect(mocks.toolbar?.category).toBeNull()
     expect(mocks.toolbar?.active).toBe('all')
+  })
+
+  it('wires search composition state through to the toolbar', () => {
+    renderPage()
+
+    expect(mocks.toolbar?.onSearchCompositionChange).toBe(mocks.list.setSearchComposing)
   })
 
   it('defaults to card on desktop when there is no stored preference and does not write', () => {

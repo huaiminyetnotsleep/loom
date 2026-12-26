@@ -44,6 +44,7 @@ describe('tag filter selection', () => {
       <DomainToolbar
         searchInput=""
         onSearchChange={vi.fn()}
+        onSearchCompositionChange={vi.fn()}
         status="all"
         onStatusChange={vi.fn()}
         tag="all"

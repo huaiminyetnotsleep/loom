@@ -57,6 +57,7 @@ describe('filter trigger ref wiring', () => {
       <AccountToolbar
         searchInput=""
         onSearchChange={vi.fn()}
+        onSearchCompositionChange={vi.fn()}
         tag={null}
         onTagChange={vi.fn()}
         site={null}
@@ -88,6 +89,7 @@ describe('filter trigger ref wiring', () => {
       <SiteToolbar
         searchInput=""
         onSearchChange={vi.fn()}
+        onSearchCompositionChange={vi.fn()}
         category={null}
         onCategoryChange={vi.fn()}
         active="all"
@@ -113,6 +115,7 @@ describe('filter trigger ref wiring', () => {
       <DomainToolbar
         searchInput=""
         onSearchChange={vi.fn()}
+        onSearchCompositionChange={vi.fn()}
         status="all"
         onStatusChange={vi.fn()}
         tag={null}

@@ -61,6 +61,7 @@ const mocks = vi.hoisted(() => ({
     pageSize: 20,
   },
   searchInput: '',
+  setSearchComposing: vi.fn(),
   toolbar: undefined as Record<string, unknown> | undefined,
   errorStates: [] as {
     variant?: string
@@ -139,6 +140,7 @@ vi.mock('@/components/domains/use-domain-list', () => ({
     state: mocks.listState,
     searchInput: mocks.searchInput,
     setSearchInput: vi.fn(),
+    setSearchComposing: mocks.setSearchComposing,
     setStatus: vi.fn(),
     setTag: vi.fn(),
     setSite: vi.fn(),
@@ -324,6 +326,12 @@ describe('DomainsPage list states', () => {
       tags: defaultTags.tags,
       sites: defaultSites.sites,
     })
+  })
+
+  it('wires search composition state through to the toolbar', () => {
+    renderPage()
+
+    expect(mocks.toolbar?.onSearchCompositionChange).toBe(mocks.setSearchComposing)
   })
 
   it('shows the empty state without error UI when the list has no domains', () => {
