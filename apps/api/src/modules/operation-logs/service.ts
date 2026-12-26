@@ -8,6 +8,7 @@ import {
   operationLogListQuerySchema,
   type OperationLogClientFields,
   type OperationLogDetailDto,
+  type OperationLogEvent,
   type OperationLogListDto,
   type OperationLogRange,
 } from '@loom/contracts/operation-logs'
@@ -19,6 +20,25 @@ export type OperationLogServiceResult<T> = ServiceResult<T, OperationLogServiceE
 
 /** 写入失败（校验不通过或存储异常）的唯一固定告警，不含载荷、异常或敏感数据。 */
 export const OPERATION_LOG_RECORD_FAILURE_WARNING = 'operation_log 写入失败，事件未记录'
+
+/** 记录成功后的回调失败时的唯一固定告警，不含事件载荷、异常或敏感数据。 */
+export const OPERATION_LOG_ON_RECORDED_FAILURE_WARNING = 'operation_log 记录后的回调失败'
+
+/** 一条操作日志成功落库后的摘要：数据库编号与规范化后的事件。 */
+export interface OperationLogRecordedEvent {
+  id: number
+  event: OperationLogEvent
+}
+
+export type OperationLogRecordedListener = (
+  record: OperationLogRecordedEvent,
+) => void | Promise<void>
+
+export interface OperationLogServiceOptions {
+  now?: () => Date
+  /** 记录成功落库后调用；回调抛错只输出固定告警并吞掉，不影响业务与返回值。 */
+  onRecorded?: OperationLogRecordedListener
+}
 
 /** 清理失败的唯一固定告警，不含截止时间、异常或任何日志内容。 */
 export const OPERATION_LOG_CLEANUP_FAILURE_WARNING = 'operation_log 过期清理失败，稍后重试'
@@ -57,6 +77,14 @@ const warnRecordFailure = () => {
   }
 }
 
+const warnRecordedListenerFailure = () => {
+  try {
+    console.warn(OPERATION_LOG_ON_RECORDED_FAILURE_WARNING)
+  } catch {
+    // 告警输出本身失败也不能影响业务
+  }
+}
+
 /** 计算查询窗口（ISO UTC，含两端）；服务端在此兜底最大 30×24 小时。 */
 const windowFor = (
   range: OperationLogRange,
@@ -86,7 +114,7 @@ const windowFor = (
  * 写入口吞掉校验与存储错误并返回 false，调用方不得因写日志失败改变已成功业务；
  * 查询限最近 30×24 小时（默认最近 7×24 小时）。
  */
-export function createOperationLogService(db: Database, options: { now?: () => Date } = {}) {
+export function createOperationLogService(db: Database, options: OperationLogServiceOptions = {}) {
   const repo = operationLogs(db)
   const now = options.now ?? (() => new Date())
 
@@ -105,7 +133,14 @@ export function createOperationLogService(db: Database, options: { now?: () => D
           return false
         }
         const occurredAt = now().toISOString()
-        await repo.insert({ ...parsed.data, occurred_at: occurredAt })
+        const id = await repo.insert({ ...parsed.data, occurred_at: occurredAt })
+        if (id !== null && options.onRecorded) {
+          try {
+            await options.onRecorded({ id, event: parsed.data })
+          } catch {
+            warnRecordedListenerFailure()
+          }
+        }
         return true
       } catch {
         warnRecordFailure()

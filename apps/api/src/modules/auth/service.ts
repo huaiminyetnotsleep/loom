@@ -17,7 +17,11 @@ import {
   type OperationLogClientFields,
   type OperationLogReasonCode,
 } from '@loom/contracts/operation-logs'
-import { clientFieldsOf, createOperationLogService } from '../operation-logs/service.js'
+import {
+  clientFieldsOf,
+  createOperationLogService,
+  type OperationLogRecordedListener,
+} from '../operation-logs/service.js'
 
 export type { AuthState }
 
@@ -56,11 +60,16 @@ export type AuthServiceResult<T> = { ok: true; value: T } | { ok: false; error: 
  */
 export function createAuthService(
   db: Database,
-  options: { now?: () => Date; setupToken?: string; passwordIterations?: number } = {},
+  options: {
+    now?: () => Date
+    setupToken?: string
+    passwordIterations?: number
+    onRecorded?: OperationLogRecordedListener
+  } = {},
 ) {
   const repo = auth(db)
   const now = options.now ?? (() => new Date())
-  const operationLog = createOperationLogService(db, { now })
+  const operationLog = createOperationLogService(db, { now, onRecorded: options.onRecorded })
 
   /**
    * 业务结果确认后记录一条认证事件并等待写入完成（Worker 请求生命周期内可靠落库）。

@@ -3,6 +3,9 @@ import { domains, type Database } from '@loom/database/domains'
 import { createAccountRoutes } from './modules/accounts/routes.js'
 import { createAuth } from './modules/auth/routes.js'
 import { createDomainRoutes } from './modules/domains/routes.js'
+import { createNotificationRoutes } from './modules/notifications/routes.js'
+import { createOperationLogNotifier } from './modules/notifications/enqueue.js'
+import { readNotificationSettings } from './modules/notifications/service.js'
 import { createOperationLogClientCollector } from './modules/operation-logs/client.js'
 import { createOperationLogRoutes } from './modules/operation-logs/routes.js'
 import {
@@ -20,6 +23,8 @@ export interface AppOptions {
   /** 新密码的 PBKDF2 迭代次数；缺省 310,000。Workers 运行时上限 100,000，入口需按平台传入。 */
   passwordIterations?: number
   now?: () => Date
+  /** 发通知用的 fetch；缺省用全局 fetch（测试可注入假的），不替换应用其它 fetch。 */
+  notificationFetch?: typeof fetch
   clientIdentity?: (c: Context) => string | undefined
   /** 与启动/定时清理共用的过期清理控制器；缺省按本应用实例创建。 */
   operationLogCleanup?: OperationLogCleanupController
@@ -59,6 +64,10 @@ export function createApp(options: AppOptions) {
   // 请求级来源采集器：只读取平台注入的可信来源适配器与当前请求 UA，
   // 不持有跨请求状态；认证与后续业务模块共用同一实例（完全无状态，按调用返回快照）。
   const operationLogClient = createOperationLogClientCollector(options.clientIdentity)
+  const onOperationLogRecorded = createOperationLogNotifier(db, {
+    now: options.now,
+    readSettings: () => readNotificationSettings(db),
+  })
 
   const { routes, requireAuth } = createAuth(db, {
     secureCookies: secureOf,
@@ -67,11 +76,40 @@ export function createApp(options: AppOptions) {
     now: options.now,
     clientIdentity: options.clientIdentity,
     operationLogClient,
+    onRecorded: onOperationLogRecorded,
   })
   app.route('/', routes)
-  app.route('/', createDomainRoutes(db, requireAuth, { operationLogClient, now: options.now }))
-  app.route('/', createSiteRoutes(db, requireAuth, { operationLogClient, now: options.now }))
-  app.route('/', createAccountRoutes(db, requireAuth, { operationLogClient, now: options.now }))
+  app.route(
+    '/',
+    createDomainRoutes(db, requireAuth, {
+      operationLogClient,
+      now: options.now,
+      onRecorded: onOperationLogRecorded,
+    }),
+  )
+  app.route(
+    '/',
+    createSiteRoutes(db, requireAuth, {
+      operationLogClient,
+      now: options.now,
+      onRecorded: onOperationLogRecorded,
+    }),
+  )
+  app.route(
+    '/',
+    createAccountRoutes(db, requireAuth, {
+      operationLogClient,
+      now: options.now,
+      onRecorded: onOperationLogRecorded,
+    }),
+  )
+  app.route(
+    '/',
+    createNotificationRoutes(db, requireAuth, {
+      now: options.now,
+      fetch: options.notificationFetch,
+    }),
+  )
   app.route(
     '/',
     createOperationLogRoutes(

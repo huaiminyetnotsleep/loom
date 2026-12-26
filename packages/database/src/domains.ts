@@ -305,6 +305,12 @@ export function domains(db: Database) {
       const rows = await db.all<{ id: number }>('SELECT id FROM sites WHERE id = ?', [id])
       return rows.length > 0
     },
+    /** 到期提醒扫描用：全部域名的编号、名称与到期日，按编号升序。 */
+    async listExpiryCandidates() {
+      return db.all<{ id: number; name: string; expires_on: string }>(
+        'SELECT id, name, expires_on FROM domains ORDER BY id ASC',
+      )
+    },
     /**
      * 整行更新（十四个字段都写入）；调用方负责先合并补全，并回读带引用概要的
      * 完整行返回。行在写入与回读之间被并发删除时返回 null。

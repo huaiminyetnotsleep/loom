@@ -17,7 +17,7 @@ import {
 export interface NotificationDeliveryContext {
   content: NotificationContent
   eventId: string
-  eventType: NotificationEventType
+  eventType: NotificationEventType | 'test'
   createdAt: string
   now: string
   nowMs: number

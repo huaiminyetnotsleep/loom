@@ -1,6 +1,7 @@
 import { Hono, type MiddlewareHandler } from 'hono'
 import type { Database } from '@loom/database/domains'
 import type { OperationLogClientCollector } from '../operation-logs/client.js'
+import type { OperationLogRecordedListener } from '../operation-logs/service.js'
 import { createFailure } from '../shared/failure.js'
 import { createDomainService, type DomainServiceError } from './service.js'
 
@@ -8,6 +9,8 @@ export interface DomainRouteOptions {
   /** 请求级操作日志客户端采集器（与其它模块共用同一无状态实例）。 */
   operationLogClient: OperationLogClientCollector
   now?: () => Date
+  /** 操作日志记录成功后的可选回调（通知入队）；不传时行为不变。 */
+  onRecorded?: OperationLogRecordedListener
 }
 
 export function createDomainRoutes(
@@ -21,7 +24,7 @@ export function createDomainRoutes(
   routes.use('/api/domains/*', requireAuth)
   routes.use('/api/tags', requireAuth)
   routes.use('/api/domain-sites', requireAuth)
-  const service = createDomainService(db, options.now)
+  const service = createDomainService(db, options.now, options.onRecorded)
   const logClient = options.operationLogClient
   const failure = createFailure<DomainServiceError>({
     invalid_input: 400,

@@ -22,7 +22,11 @@ import {
   type OperationLogClientFields,
   type OperationLogTarget,
 } from '@loom/contracts/operation-logs'
-import { clientFieldsOf, createOperationLogService } from '../operation-logs/service.js'
+import {
+  clientFieldsOf,
+  createOperationLogService,
+  type OperationLogRecordedListener,
+} from '../operation-logs/service.js'
 import {
   hasDuplicateIds,
   parseId,
@@ -172,11 +176,15 @@ const mergeOptional = <T>(current: T, incoming: T | undefined): T =>
 /**
  * 域名业务服务：校验不通过时返回带错误码的结果，不抛出业务异常。
  */
-export function createDomainService(db: Database, now: () => Date = () => new Date()) {
+export function createDomainService(
+  db: Database,
+  now: () => Date = () => new Date(),
+  onRecorded?: OperationLogRecordedListener,
+) {
   const repo = domains(db)
   // 只读账号仓储：按编号读取账号挂的站点编号，供搭配规则的归属判断。
   const accountRepo = accounts(db)
-  const operationLog = createOperationLogService(db, { now })
+  const operationLog = createOperationLogService(db, { now, onRecorded })
 
   /**
    * 搭配规则：注册商、DNS 两组各自判断，返回第一处不满足的明细（先注册商后

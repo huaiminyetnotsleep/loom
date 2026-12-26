@@ -17,7 +17,11 @@ import {
   type OperationLogClientFields,
   type OperationLogTarget,
 } from '@loom/contracts/operation-logs'
-import { clientFieldsOf, createOperationLogService } from '../operation-logs/service.js'
+import {
+  clientFieldsOf,
+  createOperationLogService,
+  type OperationLogRecordedListener,
+} from '../operation-logs/service.js'
 import { zodIssues, type ServiceIssues, type ServiceResult } from '../shared/service-result.js'
 
 export type AccountServiceError = 'invalid_input' | 'invalid_id' | 'not_found'
@@ -116,9 +120,13 @@ const parseAccountId = (raw: string): number | null => {
   return Number.isSafeInteger(id) && id > 0 ? id : null
 }
 
-export function createAccountService(db: Database, now: () => Date = () => new Date()) {
+export function createAccountService(
+  db: Database,
+  now: () => Date = () => new Date(),
+  onRecorded?: OperationLogRecordedListener,
+) {
   const repo = accounts(db)
-  const operationLog = createOperationLogService(db, { now })
+  const operationLog = createOperationLogService(db, { now, onRecorded })
   /** site_ids 已规范化去重：存在的编号数与总数相等即全部有效；空数组直接通过。 */
   const ensureSitesExist = async (siteIds: number[]) => {
     if (siteIds.length === 0) return true

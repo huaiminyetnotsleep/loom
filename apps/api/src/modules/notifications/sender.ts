@@ -38,7 +38,7 @@ export interface SendNotificationInput {
   configEncrypted: string
   content: NotificationContent
   eventId: string
-  eventType: NotificationEventType
+  eventType: NotificationEventType | 'test'
   createdAt?: string
   now: string
   fetch?: typeof fetch
@@ -50,7 +50,7 @@ export interface SendNotificationWithConfigInput {
   config: unknown
   content: NotificationContent
   eventId: string
-  eventType: NotificationEventType
+  eventType: NotificationEventType | 'test'
   createdAt?: string
   now: string
   fetch?: typeof fetch
@@ -59,7 +59,7 @@ export interface SendNotificationWithConfigInput {
 interface DeliveryFields {
   content: NotificationContent
   eventId: string
-  eventType: NotificationEventType
+  eventType: NotificationEventType | 'test'
   createdAt?: string
   now: string
   fetch?: typeof fetch
@@ -87,8 +87,9 @@ const validateChannelType = (type: unknown): NotificationChannelType => {
   return type
 }
 
-const isNotificationEventType = (value: unknown): value is NotificationEventType =>
-  typeof value === 'string' && NOTIFICATION_EVENT_TYPES.some((eventType) => eventType === value)
+const isSendableEventType = (value: unknown): value is NotificationEventType | 'test' =>
+  value === 'test' ||
+  (typeof value === 'string' && NOTIFICATION_EVENT_TYPES.some((eventType) => eventType === value))
 
 const validateEventId = (eventId: unknown): string => {
   if (
@@ -102,8 +103,8 @@ const validateEventId = (eventId: unknown): string => {
   return eventId
 }
 
-const validateEventType = (eventType: unknown): NotificationEventType => {
-  if (!isNotificationEventType(eventType)) {
+const validateEventType = (eventType: unknown): NotificationEventType | 'test' => {
+  if (!isSendableEventType(eventType)) {
     throw new RangeError('Invalid notification event type')
   }
   return eventType

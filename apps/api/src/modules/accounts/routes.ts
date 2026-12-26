@@ -1,6 +1,7 @@
 import { Hono, type MiddlewareHandler } from 'hono'
 import type { Database } from '@loom/database/domains'
 import type { OperationLogClientCollector } from '../operation-logs/client.js'
+import type { OperationLogRecordedListener } from '../operation-logs/service.js'
 import { createFailure } from '../shared/failure.js'
 import { createAccountService, type AccountServiceError } from './service.js'
 
@@ -8,6 +9,8 @@ export interface AccountRouteOptions {
   /** 请求级操作日志客户端采集器（与其它模块共用同一无状态实例）。 */
   operationLogClient: OperationLogClientCollector
   now?: () => Date
+  /** 操作日志记录成功后的可选回调（通知入队）；不传时行为不变。 */
+  onRecorded?: OperationLogRecordedListener
 }
 
 export function createAccountRoutes(
@@ -18,7 +21,7 @@ export function createAccountRoutes(
   const routes = new Hono()
   // Hono 的 /* 同时覆盖集合路径和子路径。
   routes.use('/api/accounts/*', requireAuth)
-  const service = createAccountService(db, options.now)
+  const service = createAccountService(db, options.now, options.onRecorded)
   const logClient = options.operationLogClient
   const failure = createFailure<AccountServiceError>({
     invalid_input: 400,

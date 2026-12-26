@@ -5,6 +5,7 @@ import {
   createOperationLogClientCollector,
   type OperationLogClientCollector,
 } from '../operation-logs/client.js'
+import type { OperationLogRecordedListener } from '../operation-logs/service.js'
 import { createAuthService, type AuthState, type AuthServiceError } from './service.js'
 
 export interface AuthOptions {
@@ -19,6 +20,8 @@ export interface AuthOptions {
   clientIdentity?: (c: Context) => string | undefined
   /** 请求级操作日志客户端采集器；缺省按 clientIdentity 创建，与其它业务模块共用时由 app 传入。 */
   operationLogClient?: OperationLogClientCollector
+  /** 操作日志记录成功后的可选回调（通知入队）；不传时行为不变。 */
+  onRecorded?: OperationLogRecordedListener
 }
 
 /** 认证错误到 HTTP 状态码的统一映射。值需满足 Hono 的状态类型。 */
@@ -37,6 +40,7 @@ export function createAuth(db: Database, options: AuthOptions) {
     now: options.now,
     setupToken: options.setupToken,
     passwordIterations: options.passwordIterations,
+    onRecorded: options.onRecorded,
   })
   const logClient =
     options.operationLogClient ?? createOperationLogClientCollector(options.clientIdentity)

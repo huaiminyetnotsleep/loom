@@ -22,7 +22,11 @@ import {
   type OperationLogClientFields,
   type OperationLogTarget,
 } from '@loom/contracts/operation-logs'
-import { clientFieldsOf, createOperationLogService } from '../operation-logs/service.js'
+import {
+  clientFieldsOf,
+  createOperationLogService,
+  type OperationLogRecordedListener,
+} from '../operation-logs/service.js'
 import {
   hasDuplicateIds,
   parseId,
@@ -99,10 +103,14 @@ const isPermutationOf = (a: readonly number[], b: readonly number[]) => {
 /**
  * 站点业务服务：校验不通过时返回带错误码的结果，不抛出业务异常。
  */
-export function createSiteService(db: Database, now: () => Date = () => new Date()) {
+export function createSiteService(
+  db: Database,
+  now: () => Date = () => new Date(),
+  onRecorded?: OperationLogRecordedListener,
+) {
   const repo = sites(db)
   const accountRepo = accounts(db)
-  const operationLog = createOperationLogService(db, { now })
+  const operationLog = createOperationLogService(db, { now, onRecorded })
 
   return {
     /** 按查询参数筛选、搜索并分页；`total` 为筛选后总数，每页默认 20 条。 */

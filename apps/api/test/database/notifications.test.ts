@@ -5,6 +5,7 @@ import {
   appSettings,
   notificationChannels,
   notificationRecords,
+  type NotificationChannelInsert,
   type NotificationChannelRecord,
   type NotificationRecordInput,
 } from '@loom/database/notifications'
@@ -203,6 +204,31 @@ for (const [name, createFixture] of [
       expect(await channels.delete(early.id)).toBe(true)
       expect(await channels.get(early.id)).toBeNull()
       expect(await channels.delete(early.id)).toBe(false)
+    })
+
+    it('enforces the channel limit atomically under concurrent creation', async () => {
+      await withTwoDbs(async (firstDb, secondDb) => {
+        const first = notificationChannels(firstDb)
+        for (let index = 1; index <= 19; index += 1) {
+          await createChannel(firstDb, { name: `渠道 ${index}` }, T1)
+        }
+        const input = (name: string): NotificationChannelInsert => ({
+          type: 'webhook',
+          name,
+          config_encrypted: 'encrypted-config',
+          hint: '****1234',
+          enabled: true,
+        })
+        const results = await Promise.all([
+          first.createWithinLimit(input('并发一'), T2),
+          notificationChannels(secondDb).createWithinLimit(input('并发二'), T2),
+        ])
+        expect(results.filter((result) => result !== null)).toHaveLength(1)
+        expect(results.filter((result) => result === null)).toHaveLength(1)
+        const channels = await first.list()
+        expect(channels).toHaveLength(20)
+        expect(await first.createWithinLimit(input('第 21 个'), T2)).toBeNull()
+      })
     })
 
     it('cascades notification records when a channel is deleted', async () => {
@@ -440,6 +466,49 @@ for (const [name, createFixture] of [
         { id: sent.id, status: 'sent' },
         { id: other.id, status: 'pending' },
       ])
+    })
+
+    it('cancels all pending records across channels and preserves other states', async () => {
+      const first = await createChannel(fixture.db, { name: 'First' })
+      const second = await createChannel(fixture.db, { name: 'Second' }, T2)
+      const records = notificationRecords(fixture.db)
+      const [pendingOne, pendingTwo, sent, failed] = await records.insertMany([
+        recordInput(first.id, 'pending-one'),
+        recordInput(second.id, 'pending-two'),
+        recordInput(first.id, 'sent'),
+        recordInput(second.id, 'failed'),
+      ])
+      await records.claim(sent.id, T1)
+      await records.markSent(sent.id, 1, T2)
+      await records.claim(failed.id, T1)
+      await records.markFailed(failed.id, 1, 'rejected', T2)
+
+      await expect(records.cancelAllPending('not-a-time')).rejects.toThrow(RangeError)
+      expect(await records.cancelAllPending('2026-12-25T18:00:00+08:00')).toBe(2)
+      expect(await records.cancelAllPending(T3)).toBe(0)
+      expect(
+        await fixture.db.all(
+          'SELECT id, status, updated_at, attempts, next_attempt_at FROM notification_records ORDER BY id',
+        ),
+      ).toEqual([
+        {
+          id: pendingOne.id,
+          status: 'cancelled',
+          updated_at: T2,
+          attempts: 0,
+          next_attempt_at: T1,
+        },
+        {
+          id: pendingTwo.id,
+          status: 'cancelled',
+          updated_at: T2,
+          attempts: 0,
+          next_attempt_at: T1,
+        },
+        { id: sent.id, status: 'sent', updated_at: T2, attempts: 1, next_attempt_at: T1 },
+        { id: failed.id, status: 'failed', updated_at: T2, attempts: 1, next_attempt_at: T1 },
+      ])
+      expect(await records.listDue(T3, 10)).toEqual([])
     })
 
     it('lists due records only for enabled channels, ordered and limited', async () => {

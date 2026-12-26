@@ -1,4 +1,5 @@
 import {
+  NOTIFICATION_CHANNEL_LIMIT,
   NOTIFICATION_MAX_ATTEMPTS,
   NOTIFICATION_STUCK_MS,
   normalizeNotificationTimestamp,
@@ -116,6 +117,11 @@ const toChannel = (row: NotificationChannelRow): NotificationChannelRecord => ({
 
 export interface NotificationChannelsRepository {
   create(input: NotificationChannelInsert, now: string): Promise<NotificationChannelRecord>
+  /** 原子创建：仅当当前渠道数小于上限时插入，达到上限返回 null。 */
+  createWithinLimit(
+    input: NotificationChannelInsert,
+    now: string,
+  ): Promise<NotificationChannelRecord | null>
   get(id: number): Promise<NotificationChannelRecord | null>
   /** 全部渠道，按创建时间从早到晚（同一时间按 id 升序）。 */
   list(): Promise<NotificationChannelRecord[]>
@@ -153,6 +159,29 @@ export function notificationChannels(db: Database): NotificationChannelsReposito
       )[0]
       if (!row) throw new Error('Failed to insert notification channel')
       return toChannel(row)
+    },
+
+    async createWithinLimit(input, now) {
+      const at = normalizeNotificationTimestamp(now)
+      const row = (
+        await db.all<NotificationChannelRow>(
+          `INSERT INTO notification_channels (type, name, config_encrypted, hint, enabled, created_at, updated_at)
+           SELECT ?, ?, ?, ?, ?, ?, ?
+           WHERE (SELECT COUNT(*) FROM notification_channels) < ?
+           RETURNING ${CHANNEL_SELECT}`,
+          [
+            input.type,
+            input.name,
+            input.config_encrypted,
+            input.hint,
+            input.enabled ? 1 : 0,
+            at,
+            at,
+            NOTIFICATION_CHANNEL_LIMIT,
+          ],
+        )
+      )[0]
+      return row ? toChannel(row) : null
     },
 
     async get(id) {
@@ -339,6 +368,8 @@ export interface NotificationRecordsRepository {
   markExpired(id: number, now: string): Promise<boolean>
   /** 作废某渠道全部待发送记录；返回实际作废条数。 */
   cancelPendingByChannel(channelId: number, now: string): Promise<number>
+  /** 作废全部渠道的待发送记录（例如关闭总开关时）；返回实际作废条数。 */
+  cancelAllPending(now: string): Promise<number>
   /** 把 sending 状态超过 `NOTIFICATION_STUCK_MS` 的记录改回 pending 并立即可认领；返回条数。 */
   releaseStuck(now: string): Promise<number>
   /** 查询到期的待发送记录（所属渠道必须仍启用），按到期时间升序取最多 `limit` 条。 */
@@ -448,6 +479,17 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
          WHERE channel_id = ? AND status = 'pending'
          RETURNING id`,
         [normalizeNotificationTimestamp(now), channelId],
+      )
+      return rows.length
+    },
+
+    async cancelAllPending(now) {
+      const rows = await db.all<{ id: number }>(
+        `UPDATE notification_records
+         SET status = 'cancelled', updated_at = ?
+         WHERE status = 'pending'
+         RETURNING id`,
+        [normalizeNotificationTimestamp(now)],
       )
       return rows.length
     },
