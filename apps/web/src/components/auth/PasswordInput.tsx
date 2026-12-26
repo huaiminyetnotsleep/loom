@@ -10,6 +10,8 @@ export interface PasswordInputProps extends Omit<ComponentProps<'input'>, 'type'
   onRevealedChange: (next: boolean) => void
   /** 字段名称（如「密码」「初始化令牌」），用于拼接切换按钮的可访问名称。 */
   label: string
+  /** 进行中时用 aria-disabled 加半透明外观拦截显隐切换，保持按钮可聚焦。 */
+  toggleDisabled?: boolean
 }
 
 /**
@@ -22,6 +24,7 @@ export function PasswordInput({
   label,
   className,
   id,
+  toggleDisabled = false,
   ...props
 }: PasswordInputProps) {
   return (
@@ -36,11 +39,15 @@ export function PasswordInput({
         type="button"
         variant="ghost"
         size="icon-xs"
-        className="absolute top-1/2 right-1 -translate-y-1/2"
+        className={cn('absolute top-1/2 right-1 -translate-y-1/2', toggleDisabled && 'opacity-50')}
         aria-label={`${revealed ? '隐藏' : '显示'}${label}`}
         aria-pressed={revealed}
         aria-controls={id}
-        onClick={() => onRevealedChange(!revealed)}
+        aria-disabled={toggleDisabled || undefined}
+        onClick={() => {
+          if (toggleDisabled) return
+          onRevealedChange(!revealed)
+        }}
       >
         {revealed ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
       </Button>

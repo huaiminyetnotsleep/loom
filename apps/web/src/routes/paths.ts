@@ -4,4 +4,5 @@ export const paths = {
   sites: '/sites',
   accounts: '/accounts',
   operationLogs: '/logs',
+  notifications: '/notifications',
 } as const

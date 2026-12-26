@@ -8,6 +8,7 @@ import DomainsPage from '@/pages/DomainsPage'
 import SitesPage from '@/pages/SitesPage'
 import AccountsPage from '@/pages/AccountsPage'
 import OperationLogsPage from '@/pages/OperationLogsPage'
+import NotificationsPage from '@/pages/NotificationsPage'
 import { paths } from './paths'
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -33,6 +34,7 @@ export function AppRoutes() {
         <Route path={paths.sites} element={<SitesPage />} />
         <Route path={paths.accounts} element={<AccountsPage />} />
         <Route path={paths.operationLogs} element={<OperationLogsPage />} />
+        <Route path={paths.notifications} element={<NotificationsPage />} />
       </Route>
       <Route path="*" element={<Navigate to={paths.home} replace />} />
     </Routes>

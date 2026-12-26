@@ -27,6 +27,9 @@ vi.mock('@/pages/AccountsPage', () => ({ default: () => <div data-testid="accoun
 vi.mock('@/pages/OperationLogsPage', () => ({
   default: () => <div data-testid="operation-logs-page" />,
 }))
+vi.mock('@/pages/NotificationsPage', () => ({
+  default: () => <div data-testid="notifications-page" />,
+}))
 vi.mock('@/pages/LoginPage', () => ({ default: () => <div data-testid="login-page" /> }))
 
 function renderAt(path: string) {
@@ -48,6 +51,14 @@ describe('AppRoutes', () => {
     expect(markup).toContain('data-testid="layout"')
     expect(markup).toContain('data-testid="accounts-page"')
     expect(markup).not.toContain('data-testid="sites-page"')
+  })
+
+  it('renders the notification settings page inside the authed layout at /notifications', () => {
+    const markup = renderAt('/notifications')
+
+    expect(markup).toContain('data-testid="layout"')
+    expect(markup).toContain('data-testid="notifications-page"')
+    expect(markup).not.toContain('data-testid="operation-logs-page"')
   })
 
   it('renders the operation logs page inside the authed layout at /logs', () => {
@@ -73,6 +84,15 @@ describe('AppRoutes', () => {
     const markup = renderAt('/accounts')
 
     expect(markup).not.toContain('data-testid="accounts-page"')
+    expect(markup).not.toContain('data-testid="layout"')
+  })
+
+  it('never mounts the notifications page for unauthenticated visitors', () => {
+    mocks.auth = { initialized: true, isAuthenticated: false }
+
+    const markup = renderAt('/notifications')
+
+    expect(markup).not.toContain('data-testid="notifications-page"')
     expect(markup).not.toContain('data-testid="layout"')
   })
 

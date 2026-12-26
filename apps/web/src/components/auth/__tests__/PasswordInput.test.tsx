@@ -39,4 +39,23 @@ describe('PasswordInput', () => {
     expect(markup).toContain('aria-pressed="true"')
     expect(markup).not.toContain('type="password"')
   })
+
+  it('toggleDisabled 时切换按钮标记 aria-disabled 并呈现禁用样式，按钮仍可聚焦', () => {
+    const markup = renderToStaticMarkup(
+      <PasswordInput
+        id="password"
+        name="password"
+        label="密码"
+        defaultValue="secret"
+        revealed={false}
+        toggleDisabled
+        onRevealedChange={() => {}}
+      />,
+    )
+
+    expect(markup).toContain('aria-disabled="true"')
+    expect(markup).toContain('opacity-50')
+    expect(markup).toContain('aria-label="显示密码"')
+    expect(markup).not.toMatch(/<button[^>]*\sdisabled=""/)
+  })
 })

@@ -1,4 +1,4 @@
-import { AppWindow, Globe, KeyRound, ScrollText, type LucideIcon } from 'lucide-react'
+import { AppWindow, Bell, Globe, KeyRound, ScrollText, type LucideIcon } from 'lucide-react'
 import { paths } from '@/routes/paths'
 
 export interface NavLink {
@@ -23,7 +23,10 @@ export const navGroups: NavGroup[] = [
   },
   {
     title: '系统',
-    items: [{ href: paths.operationLogs, label: '操作日志', icon: ScrollText }],
+    items: [
+      { href: paths.operationLogs, label: '操作日志', icon: ScrollText },
+      { href: paths.notifications, label: '通知设置', icon: Bell },
+    ],
   },
 ]
 

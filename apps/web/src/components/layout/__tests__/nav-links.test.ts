@@ -34,14 +34,19 @@ describe('navGroups', () => {
     expect(management?.items.map((item) => item.label)).toEqual(['域名', '站点', '账号'])
   })
 
-  it('adds a separate system group with the operation log entry after management', () => {
+  it('adds a separate system group with the operation log and notification settings entries after management', () => {
     expect(navGroups.map((group) => group.title)).toEqual(['管理', '系统'])
     const system = navGroups[1]
-    expect(system?.items).toHaveLength(1)
+    expect(system?.items).toHaveLength(2)
     expect(system?.items[0]).toMatchObject({ href: '/logs', label: '操作日志' })
+    expect(system?.items[1]).toMatchObject({ href: '/notifications', label: '通知设置' })
     expect(isActive('/logs', system?.items[0]?.href ?? '')).toBe(true)
     expect(isActive('/logs/1', system?.items[0]?.href ?? '')).toBe(true)
     expect(isActive('/logs-other', system?.items[0]?.href ?? '')).toBe(false)
+    expect(isActive('/notifications', system?.items[1]?.href ?? '')).toBe(true)
+    expect(isActive('/notifications/1', system?.items[1]?.href ?? '')).toBe(true)
+    expect(isActive('/notifications-other', system?.items[1]?.href ?? '')).toBe(false)
     expect(isActive('/sites', '/logs')).toBe(false)
+    expect(isActive('/logs', '/notifications')).toBe(false)
   })
 })
