@@ -28,6 +28,12 @@ import m0025 from '../../../../packages/database/migrations/0025_domain_renewal_
 import m0026 from '../../../../packages/database/migrations/0026_operation_log.sql'
 import m0027 from '../../../../packages/database/migrations/0027_operation_log_occurred_at_index.sql'
 import m0028 from '../../../../packages/database/migrations/0028_operation_log_module_index.sql'
+import m0029 from '../../../../packages/database/migrations/0029_app_settings.sql'
+import m0030 from '../../../../packages/database/migrations/0030_notification_channels.sql'
+import m0031 from '../../../../packages/database/migrations/0031_notification_records.sql'
+import m0032 from '../../../../packages/database/migrations/0032_notification_records_channel_event_index.sql'
+import m0033 from '../../../../packages/database/migrations/0033_notification_records_due_index.sql'
+import m0034 from '../../../../packages/database/migrations/0034_notification_records_created_at_index.sql'
 
 export const D1_MIGRATIONS: Migration[] = [
   { name: '0001_domains.sql', sql: m0001 },
@@ -58,4 +64,10 @@ export const D1_MIGRATIONS: Migration[] = [
   { name: '0026_operation_log.sql', sql: m0026 },
   { name: '0027_operation_log_occurred_at_index.sql', sql: m0027 },
   { name: '0028_operation_log_module_index.sql', sql: m0028 },
+  { name: '0029_app_settings.sql', sql: m0029 },
+  { name: '0030_notification_channels.sql', sql: m0030 },
+  { name: '0031_notification_records.sql', sql: m0031 },
+  { name: '0032_notification_records_channel_event_index.sql', sql: m0032 },
+  { name: '0033_notification_records_due_index.sql', sql: m0033 },
+  { name: '0034_notification_records_created_at_index.sql', sql: m0034 },
 ]

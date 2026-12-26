@@ -1,6 +1,7 @@
-import { todayUtc } from '@loom/contracts/domains'
+import { daysUntilExpiry, todayUtc } from '@loom/contracts/domains'
 
-const DAY_MS = 24 * 60 * 60 * 1000
+export { daysUntilExpiry }
+
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
 
 /** 把 YYYY-MM-DD 解析为 UTC 当日零点的时间戳；格式非法时返回 NaN。 */
@@ -13,13 +14,6 @@ export function formatDomainDate(isoDate: string): string {
   const match = ISO_DATE_PATTERN.exec(isoDate)
   if (!match) return isoDate
   return `${match[1]}/${match[2]}/${match[3]}`
-}
-
-/** 按 UTC 日历日期计算到期日相对今天的天数：负数表示已过期。 */
-export function daysUntilExpiry(expiresOn: string, today: string = todayUtc()): number {
-  const expiresAt = parseUtcDay(expiresOn)
-  const todayAt = parseUtcDay(today)
-  return Math.round((expiresAt - todayAt) / DAY_MS)
 }
 
 /** 生成到期倒计时文案；日期均按 UTC 计算，与「到期当天不算过期」一致。 */

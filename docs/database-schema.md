@@ -135,6 +135,67 @@
 - 过期清理只删除严格早于「30×24 小时前」的 `operation_log` 行（恰在边界保留），每批有界、只访问本表；查询过滤与物理清理相互独立，详见[操作日志](operation-log.md)。
 - 查询限制最近 30×24 小时（默认最近 7×24 小时）；列表投影显式排除 `targets` 大字段，只实时计算 `json_array_length(targets)` 作为目标数量，详情再读取完整快照。筛选与排序语义见[操作日志](operation-log.md)。
 
+## app_settings — 应用设置（键值对）
+
+| 字段       | 类型 | 约束                                 | 说明                            |
+| ---------- | ---- | ------------------------------------ | ------------------------------- |
+| key        | TEXT | PRIMARY KEY，`length(trim(key)) > 0` | 设置键，一行一个键              |
+| value      | TEXT | NOT NULL，`json_valid(value)`        | JSON 文本，由调用方序列化与解析 |
+| updated_at | TEXT | NOT NULL                             | ISO 时间戳，由调用方传入        |
+
+设计要点：
+
+- 通用键值表（迁移 0029），通知设置与后续加密密钥等按 key 存取；仓储只读写 JSON 文本，不解释内容。
+- 写入支持覆盖（`ON CONFLICT(key) DO UPDATE`）与「不存在才插入」（`ON CONFLICT(key) DO NOTHING`）；并发实例同时插入同一键时后到者不报错、不覆盖先写入的值。
+
+## notification_channels — 通知渠道
+
+| 字段             | 类型    | 约束                                                         | 说明                                                               |
+| ---------------- | ------- | ------------------------------------------------------------ | ------------------------------------------------------------------ |
+| id               | INTEGER | PRIMARY KEY（自增）                                          | 主键                                                               |
+| type             | TEXT    | NOT NULL，`webhook`/`telegram`/`discord`/`feishu`/`dingtalk` | 渠道类型（封闭枚举）                                               |
+| name             | TEXT    | NOT NULL，`length(trim(name)) BETWEEN 1 AND 50`              | 渠道名称；去首尾空格后 1–50 个字符                                 |
+| config_encrypted | TEXT    | NOT NULL，`length(config_encrypted) > 0`                     | 加密后的配置文本；仓储只负责存取，不解析内容                       |
+| hint             | TEXT    | NOT NULL，`length(hint) > 0`                                 | 给人看的掩码，只含某个凭据最后 4 位（如 `****1234`），不含完整地址 |
+| enabled          | INTEGER | NOT NULL DEFAULT 1，`CHECK (enabled IN (0, 1))`              | 启用开关；仓储边界与布尔值互转                                     |
+| created_at       | TEXT    | NOT NULL                                                     | ISO 时间戳，由调用方传入                                           |
+| updated_at       | TEXT    | NOT NULL                                                     | ISO 时间戳，由调用方传入                                           |
+
+设计要点：
+
+- 迁移 0030；各类型配置的形状与校验在共享契约 `packages/contracts/src/notifications.ts`（`webhook` 地址拒绝 localhost、回环、链路本地与 `0.0.0.0`，放行私网地址；其余四类校验固定前缀或 Token / Chat ID 形状）。配置整体加密后存 `config_encrypted`，返回给前端的对象只带 `hint`，不下发凭据。
+- 渠道数量上限 20（`NOTIFICATION_CHANNEL_LIMIT`）由服务层校验，数据库不设行数约束。
+- 删除渠道时 `notification_records` 外键 `ON DELETE CASCADE` 连带删除其通知记录；仓储用 `DELETE … RETURNING id` 判断是否实际删除，不依赖两端的 `changes` 口径。
+- 更新支持名称、启用状态、加密配置和掩码；带配置即整体替换，不带保留原值。
+
+## notification_records — 通知记录
+
+| 字段            | 类型    | 约束                                                                                                 | 说明                                                                                  |
+| --------------- | ------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| id              | INTEGER | PRIMARY KEY（自增）                                                                                  | 主键                                                                                  |
+| channel_id      | INTEGER | NOT NULL，REFERENCES notification_channels(id) ON DELETE CASCADE                                     | 所属渠道；删除渠道时连带删除                                                          |
+| event_type      | TEXT    | NOT NULL，`domain_expiry_digest`/`operation`                                                         | 事件类型                                                                              |
+| event_key       | TEXT    | NOT NULL，`length(trim(event_key)) > 0`                                                              | 事件键；与 channel_id 组合唯一，保证同一事件对同一渠道只发一次                        |
+| payload         | TEXT    | NOT NULL，`json_valid` 且为对象                                                                      | 已拼好的通知内容 `{ title, lines, url? }`，不含凭据；读取时按契约校验                 |
+| status          | TEXT    | NOT NULL，`pending`/`sending`/`sent`/`failed`/`expired`/`cancelled`                                  | 发送状态（封闭枚举）                                                                  |
+| attempts        | INTEGER | NOT NULL DEFAULT 0，`CHECK (attempts BETWEEN 0 AND 5)`                                               | 已尝试次数；认领时加 1，上限与 `NOTIFICATION_MAX_ATTEMPTS` 一致（改常量须同时改迁移） |
+| next_attempt_at | TEXT    | 可空；`status = 'pending'` 时必须非空                                                                | 下次可认领时间（ISO 时间戳）                                                          |
+| last_error      | TEXT    | 可空，封闭枚举 `invalid_config`/`rejected`/`rate_limited`/`timeout`/`network`/`http_error`/`unknown` | 最近一次失败错误码，不保存对方原始响应                                                |
+| created_at      | TEXT    | NOT NULL                                                                                             | ISO 时间戳，由调用方传入；按它清理旧记录                                              |
+| updated_at      | TEXT    | NOT NULL                                                                                             | ISO 时间戳，由调用方传入                                                              |
+| sent_at         | TEXT    | 可空                                                                                                 | 发送成功时间；仅 `sent` 时写入                                                        |
+
+设计要点：
+
+- 迁移 0031–0034；通知先以 `pending` 写入，由派发器认领为 `sending` 后发送：成功标 `sent`，临时失败按 `NOTIFICATION_RETRY_DELAYS_MS` 改回 `pending` 并写下次时间，明确拒绝或达到最大尝试次数标 `failed`，超过 24 小时未发出标 `expired`，渠道停用时其 `pending` 记录批量作废为 `cancelled`。
+- 认领是带条件 `UPDATE … RETURNING` 的单条语句（`status = 'pending'`、`next_attempt_at <= 当前时间`、`attempts < 5`）并把 `attempts` 加 1；D1 没有跨语句事务，单句条件更新保证两个调用方同时认领同一条时只有一个成功。认领不清空 `next_attempt_at`，各状态变更也不强制清空该列。
+- `sending` 超过 `NOTIFICATION_STUCK_MS`（5 分钟，按 `updated_at` 早于当前时间减 5 分钟判断）的记录可释放回 `pending` 并立即到点（`next_attempt_at` 置为当前时间），`attempts` 保留。
+- 查询到期记录只返回所属渠道仍启用（`enabled = 1`）的 `pending` 记录，按 `next_attempt_at`、`id` 升序取有界数量；清理按 `created_at` 严格早于截止时间分批删除（用 `RETURNING id` 统计真实删除数）。
+- 索引：`idx_notification_records_channel_event (channel_id, event_key)` 唯一索引（迁移 0032）保证同渠道同事件只发一次，并支持按渠道查找；`idx_notification_records_due (status, next_attempt_at, id)`（迁移 0033）支持找出到期待发送记录并稳定排序；`idx_notification_records_created_at (created_at, id)`（迁移 0034）支持按创建时间升序分批清理旧记录。
+- 状态流转带条件：`markSent`、`markFailed`、`scheduleRetry` 只对 `status = 'sending'` 且 `attempts` 等于本次尝试序号的记录生效（旧尝试迟到的结果不会改写已被重新认领的记录）；`markExpired` 只对 `pending` 状态的记录生效；未命中时返回未修改。
+- 时间戳统一以 `toISOString()` 格式存储；所有表示时刻的仓储参数（`now`、`next_attempt_at`、截止时间等）在仓储入口先归一化为该格式，再写入或用于比较；格式无效、日期或时间的值非法（例如 2 月 30 日、24:00）、归一化后的 UTC 年份超出 0000–9999 或者无法解析时抛出 `RangeError`，非字符串同样抛出 `RangeError`。可接受的写法为：大写 `T`；时区为 `Z`、小写 `z` 或 `±HH:MM`（小时和分钟合法，范围不超过 ±23:59）；小数秒可写 1 到 3 位。
+- 时间一律由调用方通过参数传入（仓储不读当前时间），归一化后的 ISO UTC 文本按字典序比较；`payload` 写入时 JSON 序列化、读取时用共享契约 `notificationContentSchema` 校验，损坏直接抛错暴露。
+
 ## loom_migrations / d1_migrations — 迁移历史
 
 - `loom_migrations`：Node 侧执行器使用（`name` + SHA-256 `checksum`），由 [node-migrations.ts](../packages/database/src/node-migrations.ts) 创建。

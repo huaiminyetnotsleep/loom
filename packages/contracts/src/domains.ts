@@ -290,6 +290,20 @@ export function todayUtc(): string {
   return new Date().toISOString().slice(0, 10)
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** 把 YYYY-MM-DD 解析为 UTC 当日零点的时间戳；格式非法时返回 NaN。 */
+function parseUtcDay(date: string): number {
+  return Date.parse(`${date}T00:00:00Z`)
+}
+
+/** 按 UTC 日历日期计算到期日相对今天的天数：负数表示已过期。 */
+export function daysUntilExpiry(expiresOn: string, today: string = todayUtc()): number {
+  const expiresAt = parseUtcDay(expiresOn)
+  const todayAt = parseUtcDay(today)
+  return Math.round((expiresAt - todayAt) / DAY_MS)
+}
+
 /** 按 UTC 日历日期增减天数并返回 YYYY-MM-DD。 */
 export function addDays(isoDate: string, days: number): string {
   const date = new Date(`${isoDate}T00:00:00Z`)

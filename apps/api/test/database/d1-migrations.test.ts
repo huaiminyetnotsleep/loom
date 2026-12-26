@@ -45,11 +45,14 @@ describe('D1 运行时迁移执行器', () => {
       )
       expect(tables.map((row) => row.name)).toEqual([
         'accounts',
+        'app_settings',
         'app_user',
         'auth_session',
         'domains',
         'login_rate_limit',
         'loom_migrations',
+        'notification_channels',
+        'notification_records',
         'operation_log',
         'sites',
       ])

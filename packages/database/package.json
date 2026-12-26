@@ -10,7 +10,8 @@
     "./node-migrations": "./src/node-migrations.ts",
     "./d1-migrations": "./src/d1-migrations.ts",
     "./migration-shared": "./src/migration-shared.ts",
-    "./operation-logs": "./src/operation-logs.ts"
+    "./operation-logs": "./src/operation-logs.ts",
+    "./notifications": "./src/notifications.ts"
   },
   "dependencies": {
     "@loom/contracts": "workspace:*"
