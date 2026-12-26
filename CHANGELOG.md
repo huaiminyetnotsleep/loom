@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.6.0](https://github.com/huaiminyetnotsleep/loom/compare/v0.5.0...v0.6.0) (2026-12-26)
+
+
+### Features
+
+* **accounts:** 支持在账号表单中快捷新建并关联站点 ([cfaca21](https://github.com/huaiminyetnotsleep/loom/commit/cfaca21d8d4c1898f9557c8e547839ab32840a7f))
+* **accounts:** 统一账号列表与筛选项的加载失败提示和重试交互 ([bd3f7f0](https://github.com/huaiminyetnotsleep/loom/commit/bd3f7f023fa0cabfc012d55073306dd64600de0f))
+* **api:** 新增操作日志存储与只读查询接口 ([7eee059](https://github.com/huaiminyetnotsleep/loom/commit/7eee05912e40fda7e76d5b98d66ba84802222386))
+* **api:** 自动清理超过 30 天的操作日志 ([3b83f49](https://github.com/huaiminyetnotsleep/loom/commit/3b83f497791b9fbf4c88487d2f61d9d8e5636efd))
+* **api:** 记录域名、站点和账号的关键操作及关联变更 ([c517e63](https://github.com/huaiminyetnotsleep/loom/commit/c517e63d9ab3cb5704f2de47263c59bdf68ecf74))
+* **api:** 采集操作设备与可信 IP，记录认证操作日志 ([fe48a64](https://github.com/huaiminyetnotsleep/loom/commit/fe48a64132a1cbb1bbf6f6c346fa81c07c8af9e5))
+* **domains:** 域名列表展示免费状态和购买、续费金额 ([431e5e2](https://github.com/huaiminyetnotsleep/loom/commit/431e5e258aa57340b9cf52e7dc9fda6dae43108b))
+* **domains:** 域名表单支持填写免费状态和购买、续费金额 ([052a551](https://github.com/huaiminyetnotsleep/loom/commit/052a551de47de4e2f237019a67caff07dca6582a))
+* **domains:** 支持在域名表单中快捷新建并关联站点和账号 ([1f47e9a](https://github.com/huaiminyetnotsleep/loom/commit/1f47e9a05e3fbaaddbbbfeecf3bd67dd348d2288))
+* **domains:** 支持记录域名的免费状态和购买、续费金额 ([0c17a75](https://github.com/huaiminyetnotsleep/loom/commit/0c17a754f228f4323f5bc988a22c344ade17c363))
+* **domains:** 统一域名列表与筛选项的加载失败提示和重试交互 ([81a4c81](https://github.com/huaiminyetnotsleep/loom/commit/81a4c815e0e9920f66d7189a1dc756f731c0717e))
+* **sites:** 统一站点列表、分类和常用站点的加载失败提示与重试交互 ([8eefbcb](https://github.com/huaiminyetnotsleep/loom/commit/8eefbcb12e3b66fe4d84a473913231b5bd4eb20e))
+* **web:** 支持快捷新建站点与新建账号时固定所属站点 ([0111def](https://github.com/huaiminyetnotsleep/loom/commit/0111def36d8142363497009651afd06db4ff05a8))
+* **web:** 新增操作日志页面、筛选查询与响应式详情展示 ([78685c3](https://github.com/huaiminyetnotsleep/loom/commit/78685c3e9ec0ea152ae46df0c9e4fde3be1ad626))
+* **web:** 统一数据加载失败状态与弹窗重试提示 ([d335763](https://github.com/huaiminyetnotsleep/loom/commit/d33576344e522013255965f585b83e71f32fa802))
+* **web:** 账号和域名加详情抽屉，统一列表页的工具栏、空态与卡片 ([e133d9a](https://github.com/huaiminyetnotsleep/loom/commit/e133d9a7c69704033bb2346f2aba1aa3e0cf6e84))
+
+
+### Bug Fixes
+
+* **api:** 列表搜索改用字面子串匹配，修复 D1 上长搜索词报错 ([2057c8e](https://github.com/huaiminyetnotsleep/loom/commit/2057c8ed94024d7175ebe454d42697d5546b7254))
+* **domains:** 列表加载失败时隐藏批量操作栏，避免操作不可见的记录 ([d913cc1](https://github.com/huaiminyetnotsleep/loom/commit/d913cc17d8dfd50f277500d21940ac5defaa7b2b))
+* **domains:** 调整域名表格列宽，避免费用列挤压备注 ([2510310](https://github.com/huaiminyetnotsleep/loom/commit/251031015898c73fa5c43b8b2f77fd729e9c8967))
+* **sites:** 常用站点加载失败时锁定星标和排序 ([5561ad0](https://github.com/huaiminyetnotsleep/loom/commit/5561ad012c5f116875cbe5aacd5f1732e94ac49e))
+* **web:** 域名和账号表格固定右侧操作列 ([fc4eee0](https://github.com/huaiminyetnotsleep/loom/commit/fc4eee0b54e33cf4d952c8d756ed8c272bff33eb))
+* **web:** 窄屏卡片骨架按真实卡片结构渲染 ([cdf3a9c](https://github.com/huaiminyetnotsleep/loom/commit/cdf3a9c996c7350fbfc48a26c2def54472608fc4))
+* **web:** 站点表和账号表的列定义统一供表格与骨架使用 ([1e384c6](https://github.com/huaiminyetnotsleep/loom/commit/1e384c60c565b5fef5f404dd797565b3fe53ad81))
+* **web:** 站点表格固定右侧操作列并补充空状态测试 ([a449026](https://github.com/huaiminyetnotsleep/loom/commit/a449026b517dbbdaeba8e415dc9cdab041e9844e))
+* **web:** 表单保存失败提示固定在底部操作按钮上方 ([dd5a6f0](https://github.com/huaiminyetnotsleep/loom/commit/dd5a6f0f39da1b5aa3d56c9340eba9b96fdc0ca8))
+* **web:** 表格骨架按真实单元格内容对齐列宽和行高 ([6ef1b19](https://github.com/huaiminyetnotsleep/loom/commit/6ef1b1998b7eb43f279d4cac1798a30639ded7a0))
+* **web:** 表格骨架改用真表格结构并统一域名表列定义 ([63db794](https://github.com/huaiminyetnotsleep/loom/commit/63db79447f00d514c92f13aa76db20d059ddf652))
+* **web:** 输入法组合期间不发起搜索，优化操作日志窄屏工具栏与卡片复制按钮 ([8fd11e4](https://github.com/huaiminyetnotsleep/loom/commit/8fd11e46b23e67cfa5ee0232086313f96c4d9c7d))
+* **web:** 过期的复制请求不再弹提示 ([9ebb294](https://github.com/huaiminyetnotsleep/loom/commit/9ebb2944ce3a89a4f405c04244ffde3fb9448453))
+
 ## [0.5.0](https://github.com/huaiminyetnotsleep/loom/compare/v0.4.0...v0.5.0) (2026-12-18)
 
 
