@@ -55,9 +55,10 @@ const latestReminderMoment = (
  * 3. 通知记录里已有该日期的有效汇总（任意渠道，状态 pending/sending/sent/failed）→ 跳过
  *    （已经提醒过），不再重算或插入；cancelled 或 expired 的不算，重新入队时由唯一键复活
  *    同渠道的旧记录；
- * 4. 剩余天数仍按 `now` 的 UTC 日期与契约 `daysUntilExpiry` 计算，用 `shouldRemindExpiry`
- *    筛出今天该提醒的域名；按剩余天数升序拼一条汇总，给每个启用渠道插入或复活一条待发送
- *    记录；事件键用提醒所属那一天（`expiry:<localDate>`），同一天重复扫描由有效记录挡住。
+ * 4. 剩余天数按目标提醒时刻的 UTC 日期与契约 `daysUntilExpiry` 计算，用 `shouldRemindExpiry`
+ *    筛出该提醒日期该提醒的域名；按剩余天数升序拼一条汇总，给每个启用渠道插入或复活一条
+ *    待发送记录；事件键用提醒所属那一天（`expiry:<localDate>`），同一天重复扫描由有效记录
+ *    挡住。准点运行与之后补发得到同一份内容，每个提醒日期对应唯一的 UTC 日期。
  */
 export async function runDomainExpiryScan(
   db: Database,
@@ -85,7 +86,7 @@ export async function runDomainExpiryScan(
     return { status: 'skipped', reason: 'already_reminded' }
   }
 
-  const today = new Date(nowMs).toISOString().slice(0, 10)
+  const today = new Date(reminderMs).toISOString().slice(0, 10)
   const due = (await domains(db).listExpiryCandidates())
     .filter((row) => typeof row.expires_on === 'string' && row.expires_on.length > 0)
     .map((row) => ({ ...row, daysLeft: daysUntilExpiry(row.expires_on, today) }))

@@ -371,14 +371,15 @@ for (const [name, createFixture] of fixtures) {
     )
 
     it(
-      'uses the local date for the reminder schedule and event key while days left follow the UTC date of now',
+      'uses the local date for the reminder schedule and event key while days left follow the UTC date of the reminder moment',
       async () => {
         fixture = await createFixture()
         await applyFixtureMigrations(fixture.db)
         // 东八区：UTC 2026-12-26 23:30 已是本地 2026-12-27 07:30。
         await setSettings(fixture.db, settings({ reminderTime: '07:00', tzOffset: 480 }))
         await createChannel(fixture.db, '东八区')
-        // 从 now 的 UTC 日期 2026-12-26 算正好 30 天；若误用本地日期会变成 29 天而漏发。
+        // 目标提醒时刻是本地 12-27 07:00（UTC 12-26 23:00），其 UTC 日期 2026-12-26 正好 30 天；
+        // 若误用本地日期会变成 29 天而漏发。
         await addDomain(fixture.db, 'east.example', '2027-01-25')
 
         const early = await runDomainExpiryScan(fixture.db, new Date('2026-12-26T22:50:00.000Z'))
@@ -407,7 +408,8 @@ for (const [name, createFixture] of fixtures) {
         // UTC-5：UTC 2026-12-27 04:00 是本地 2026-12-26 23:00；UTC 13:59 是本地 08:59。
         await setSettings(fixture.db, settings({ reminderTime: '09:00', tzOffset: -300 }))
         await createChannel(fixture.db, '西五区')
-        // 从 now 的 UTC 日期 2026-12-27 算正好 30 天；若误用本地日期会变成 31 天而漏发。
+        // 目标提醒时刻是本地 12-27 09:00（UTC 12-27 14:00），其 UTC 日期 2026-12-27 正好 30 天；
+        // 若误用本地日期会变成 31 天而漏发。
         await addDomain(fixture.db, 'west.example', '2027-01-26')
 
         const before = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T13:59:00.000Z'))
@@ -463,6 +465,167 @@ for (const [name, createFixture] of fixtures) {
         const nextDay = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T08:00:00.000Z'))
         expect(nextDay).toEqual({ status: 'skipped', reason: 'already_reminded' })
         expect(await recordsOf(fixture.db)).toHaveLength(1)
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'reminds the 30-day milestone only once around local midnight',
+      async () => {
+        fixture = await createFixture()
+        await applyFixtureMigrations(fixture.db)
+        await setSettings(fixture.db, settings({ reminderTime: '23:55', tzOffset: 0 }))
+        await createChannel(fixture.db, '渠道')
+        await addDomain(fixture.db, 'milestone.example', '2027-01-26')
+
+        const dayBefore = await runDomainExpiryScan(
+          fixture.db,
+          new Date('2026-12-26T23:55:00.000Z'),
+        )
+        expect(dayBefore).toEqual({ status: 'skipped', reason: 'no_due_domains' })
+        expect(await recordsOf(fixture.db)).toEqual([])
+
+        const afterMidnight = await runDomainExpiryScan(
+          fixture.db,
+          new Date('2026-12-27T00:00:00.000Z'),
+        )
+        expect(afterMidnight).toEqual({ status: 'skipped', reason: 'no_due_domains' })
+        expect(await recordsOf(fixture.db)).toEqual([])
+
+        const due = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T23:55:00.000Z'))
+        expect(due).toEqual({
+          status: 'completed',
+          localDate: '2026-12-27',
+          domainCount: 1,
+          inserted: 1,
+        })
+        const rows = await recordsOf(fixture.db)
+        expect(rows).toHaveLength(1)
+        const row = rows[0]
+        if (!row) throw new Error('record missing')
+        expect(row.event_key).toBe('expiry:2026-12-27')
+        expect(payloadOf(row).lines).toEqual(['milestone.example：还有 30 天到期'])
+        expect(
+          rows.filter((item) =>
+            payloadOf(item).lines.some((line) => line.includes('还有 30 天到期')),
+          ),
+        ).toHaveLength(1)
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'does not remind the 30-day milestone twice with a positive offset',
+      async () => {
+        fixture = await createFixture()
+        await applyFixtureMigrations(fixture.db)
+        await setSettings(fixture.db, settings({ reminderTime: '03:00', tzOffset: 480 }))
+        await createChannel(fixture.db, '东八区')
+        await addDomain(fixture.db, 'milestone.example', '2027-01-26')
+
+        // 本地 2026-12-27 08:00（UTC 2026-12-27 00:00）：目标提醒时刻是本地 12-27 03:00。
+        const first = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T00:00:00.000Z'))
+        expect(first).toEqual({ status: 'skipped', reason: 'no_due_domains' })
+        expect(await recordsOf(fixture.db)).toEqual([])
+
+        // 本地 2026-12-28 03:00（UTC 2026-12-27 19:00）：准点提醒。
+        const second = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T19:00:00.000Z'))
+        expect(second).toEqual({
+          status: 'completed',
+          localDate: '2026-12-28',
+          domainCount: 1,
+          inserted: 1,
+        })
+        const rows = await recordsOf(fixture.db)
+        expect(rows).toHaveLength(1)
+        const row = rows[0]
+        if (!row) throw new Error('record missing')
+        expect(row.event_key).toBe('expiry:2026-12-28')
+        expect(payloadOf(row).lines).toEqual(['milestone.example：还有 30 天到期'])
+        expect(
+          rows.filter((item) =>
+            payloadOf(item).lines.some((line) => line.includes('还有 30 天到期')),
+          ),
+        ).toHaveLength(1)
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'does not remind the 30-day milestone twice across the catch-up window at a half-hour offset',
+      async () => {
+        fixture = await createFixture()
+        await applyFixtureMigrations(fixture.db)
+        await setSettings(fixture.db, settings({ reminderTime: '00:00', tzOffset: 330 }))
+        await createChannel(fixture.db, '半时区')
+        await addDomain(fixture.db, 'milestone.example', '2027-01-26')
+
+        // 本地 2026-12-27 05:30（UTC 2026-12-27 00:00），仍是 12-27 00:00 提醒的补发窗口。
+        const first = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T00:00:00.000Z'))
+        expect(first).toEqual({ status: 'skipped', reason: 'no_due_domains' })
+        expect(await recordsOf(fixture.db)).toEqual([])
+
+        // 本地 2026-12-28 00:00（UTC 2026-12-27 18:30）：下一天的准点提醒。
+        const second = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T18:30:00.000Z'))
+        expect(second).toEqual({
+          status: 'completed',
+          localDate: '2026-12-28',
+          domainCount: 1,
+          inserted: 1,
+        })
+        const rows = await recordsOf(fixture.db)
+        expect(rows).toHaveLength(1)
+        const row = rows[0]
+        if (!row) throw new Error('record missing')
+        expect(row.event_key).toBe('expiry:2026-12-28')
+        expect(payloadOf(row).lines).toEqual(['milestone.example：还有 30 天到期'])
+        expect(
+          rows.filter((item) =>
+            payloadOf(item).lines.some((line) => line.includes('还有 30 天到期')),
+          ),
+        ).toHaveLength(1)
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'builds the same digest for a catch-up run as for an on-time run',
+      async () => {
+        fixture = await createFixture()
+        await applyFixtureMigrations(fixture.db)
+        await setSettings(fixture.db, settings({ reminderTime: '23:55', tzOffset: 0 }))
+        await createChannel(fixture.db, '渠道')
+        await addDomain(fixture.db, 'catchup.example', '2027-01-03')
+
+        const onTime = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T23:55:00.000Z'))
+        expect(onTime).toEqual({
+          status: 'completed',
+          localDate: '2026-12-27',
+          domainCount: 1,
+          inserted: 1,
+        })
+        const onTimeRows = await recordsOf(fixture.db)
+        expect(onTimeRows).toHaveLength(1)
+        const onTimeRow = onTimeRows[0]
+        if (!onTimeRow) throw new Error('record missing')
+        expect(onTimeRow.event_key).toBe('expiry:2026-12-27')
+        expect(payloadOf(onTimeRow).lines).toEqual(['catchup.example：还有 7 天到期'])
+
+        await fixture.db.run('DELETE FROM notification_records')
+        const catchUp = await runDomainExpiryScan(fixture.db, new Date('2026-12-28T00:30:00.000Z'))
+        expect(catchUp).toEqual({
+          status: 'completed',
+          localDate: '2026-12-27',
+          domainCount: 1,
+          inserted: 1,
+        })
+        const catchUpRows = await recordsOf(fixture.db)
+        expect(catchUpRows).toHaveLength(1)
+        const catchUpRow = catchUpRows[0]
+        if (!catchUpRow) throw new Error('record missing')
+        expect(catchUpRow.event_key).toBe(onTimeRow.event_key)
+        expect(catchUpRow.payload).toBe(onTimeRow.payload)
+        expect(payloadOf(catchUpRow)).toEqual(payloadOf(onTimeRow))
       },
       slowTimeout.timeout,
     )
