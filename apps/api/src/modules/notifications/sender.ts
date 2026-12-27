@@ -1,11 +1,9 @@
 import {
-  NOTIFICATION_CHANNEL_TYPES,
   NOTIFICATION_EVENT_TYPES,
+  isNotificationChannelType,
   normalizeNotificationTimestamp,
   notificationContentSchema,
-  parseNotificationChannelConfig,
-  type NotificationChannelConfig,
-  type NotificationChannelConfigByType,
+  parseTypedNotificationChannelConfig,
   type NotificationChannelType,
   type NotificationContent,
   type NotificationEventType,
@@ -15,12 +13,10 @@ import {
   NOTIFICATION_ADAPTERS,
   type NotificationAdapter,
   type NotificationDeliveryContext,
-  type NotificationUrlConfig,
 } from './adapters.js'
 import { decryptNotificationConfig, readNotificationConfigKey } from './config-crypto.js'
 import { postNotificationRequest } from './http.js'
 import { failure, type NotificationSendResult } from './result.js'
-import { resolveStandardWebhookSecret } from './signatures.js'
 
 export type { NotificationSendResult }
 
@@ -64,21 +60,6 @@ interface DeliveryFields {
   now: string
   fetch?: typeof fetch
 }
-
-const isWebhookConfig = (
-  config: NotificationChannelConfig,
-): config is NotificationChannelConfigByType['webhook'] => 'url' in config
-
-const isTelegramConfig = (
-  config: NotificationChannelConfig,
-): config is NotificationChannelConfigByType['telegram'] => 'botToken' in config
-
-const isUrlConfig = (config: NotificationChannelConfig): config is NotificationUrlConfig =>
-  'webhookUrl' in config
-
-const isNotificationChannelType = (value: unknown): value is NotificationChannelType =>
-  typeof value === 'string' &&
-  NOTIFICATION_CHANNEL_TYPES.some((channelType) => channelType === value)
 
 const validateChannelType = (type: unknown): NotificationChannelType => {
   if (!isNotificationChannelType(type)) {
@@ -156,33 +137,20 @@ const deliverWithType = async (
   rawConfig: unknown,
   context: NotificationDeliveryContext,
 ): Promise<NotificationSendResult> => {
-  const parsed = parseNotificationChannelConfig(type, rawConfig)
-  if (!parsed.success) return failure('invalid_config', false)
-  const config = parsed.data
-  switch (type) {
-    case 'webhook': {
-      if (!isWebhookConfig(config)) return failure('invalid_config', false)
-      if (config.secret !== undefined && resolveStandardWebhookSecret(config.secret) === null) {
-        return failure('invalid_config', false)
-      }
-      return deliverTo(NOTIFICATION_ADAPTERS.webhook, config, context)
-    }
-    case 'telegram': {
-      if (!isTelegramConfig(config)) return failure('invalid_config', false)
-      return deliverTo(NOTIFICATION_ADAPTERS.telegram, config, context)
-    }
-    case 'discord': {
-      if (!isUrlConfig(config)) return failure('invalid_config', false)
-      return deliverTo(NOTIFICATION_ADAPTERS.discord, config, context)
-    }
-    case 'feishu': {
-      if (!isUrlConfig(config)) return failure('invalid_config', false)
-      return deliverTo(NOTIFICATION_ADAPTERS.feishu, config, context)
-    }
-    case 'dingtalk': {
-      if (!isUrlConfig(config)) return failure('invalid_config', false)
-      return deliverTo(NOTIFICATION_ADAPTERS.dingtalk, config, context)
-    }
+  const parsed = parseTypedNotificationChannelConfig(type, rawConfig)
+  if (!parsed.ok) return failure('invalid_config', false)
+  const typedConfig = parsed.value
+  switch (typedConfig.type) {
+    case 'webhook':
+      return deliverTo(NOTIFICATION_ADAPTERS.webhook, typedConfig.config, context)
+    case 'telegram':
+      return deliverTo(NOTIFICATION_ADAPTERS.telegram, typedConfig.config, context)
+    case 'discord':
+      return deliverTo(NOTIFICATION_ADAPTERS.discord, typedConfig.config, context)
+    case 'feishu':
+      return deliverTo(NOTIFICATION_ADAPTERS.feishu, typedConfig.config, context)
+    case 'dingtalk':
+      return deliverTo(NOTIFICATION_ADAPTERS.dingtalk, typedConfig.config, context)
   }
 }
 

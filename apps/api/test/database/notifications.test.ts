@@ -880,7 +880,10 @@ for (const [name, createFixture] of [
       const [tie] = await records.insertMany([
         recordInput(first.id, 'tie', { created_at: T2, payload: payload('tie') }),
       ])
-      expect((await records.latestPerChannel())[0].payload.title).toBe('tie')
+      expect((await records.latestPerChannel())[0]).toMatchObject({
+        id: tie.id,
+        event_key: 'tie',
+      })
       expect(await records.latestPerChannel()).toHaveLength(2)
       expect((await records.latestPerChannel())[0].id).toBe(tie.id)
     })
@@ -1587,6 +1590,7 @@ for (const [name, createFixture] of [
       await expect(insertRecord({ last_error: 'bogus' })).rejects.toThrow()
       await expect(insertRecord({ attempts: 6 })).rejects.toThrow()
       await expect(insertRecord({ next_attempt_at: null })).rejects.toThrow()
+      await expect(insertRecord({ payload: 'not json' })).rejects.toThrow()
       await expect(insertRecord({ payload: '[]' })).rejects.toThrow()
 
       await insertRecord({ event_key: 'unique-event' })

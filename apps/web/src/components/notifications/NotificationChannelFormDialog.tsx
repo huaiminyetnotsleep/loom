@@ -311,6 +311,8 @@ function ChannelFormSession({
 
   const busy = saveMutation.isPending || testMutation.isPending
   const busyNow = () => submittingRef.current || testingRef.current
+  /** 渲染状态或同步 ref 任一表示进行中；事件处理用它拦截重复操作。 */
+  const isBusy = () => busy || busyNow()
 
   const focusField = (field: NotificationChannelFormField) => {
     if (field === 'name') {
@@ -322,7 +324,7 @@ function ChannelFormSession({
   }
 
   const updateField = (field: keyof NotificationChannelFormValues, value: string) => {
-    if (busy || busyNow()) return
+    if (isBusy()) return
     setValues((previous) => ({ ...previous, [field]: value }))
     setErrors((previous) => {
       if (!previous[field]) return previous
@@ -335,7 +337,7 @@ function ChannelFormSession({
   }
 
   const handleTypeChange = (value: string) => {
-    if (busy || busyNow()) return
+    if (isBusy()) return
     const nextType = NOTIFICATION_CHANNEL_TYPES.find((candidate) => candidate === value)
     if (!nextType) return
     setType(nextType)
@@ -348,7 +350,7 @@ function ChannelFormSession({
   }
 
   const toggleReplaceConfig = () => {
-    if (!channel || busy || busyNow()) return
+    if (!channel || isBusy()) return
     const next = !replaceConfig
     setReplaceConfig(next)
     setMessage(null)
@@ -363,7 +365,7 @@ function ChannelFormSession({
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!open || busy || busyNow()) return
+    if (!open || isBusy()) return
     setMessage(null)
     if (!activeType) {
       setTypeError('请选择渠道类型')
@@ -395,7 +397,7 @@ function ChannelFormSession({
   }
 
   const test = () => {
-    if (!open || busy || busyNow()) return
+    if (!open || isBusy()) return
     if (!activeType) {
       setTypeError('请选择渠道类型')
       typeTriggerRef.current?.focus()
@@ -423,7 +425,7 @@ function ChannelFormSession({
 
   // 保存/测试进行中拦截关闭：迟到的响应不能落到下一次打开的表单上。
   const handleOpenChange = (next: boolean) => {
-    if (!next && (busy || busyNow())) return
+    if (!next && isBusy()) return
     onOpenChange(next)
   }
 
@@ -438,10 +440,10 @@ function ChannelFormSession({
         onCloseAutoFocus={onCloseAutoFocus}
         closeDisabled={busy || undefined}
         onEscapeKeyDown={(event) => {
-          if (busy || busyNow()) event.preventDefault()
+          if (isBusy()) event.preventDefault()
         }}
         onInteractOutside={(event) => {
-          if (busy || busyNow()) event.preventDefault()
+          if (isBusy()) event.preventDefault()
         }}
         className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg md:max-w-xl"
       >
@@ -552,7 +554,7 @@ function ChannelFormSession({
                 revealed={revealed}
                 onValueChange={updateField}
                 onRevealChange={(field, next) => {
-                  if (busy || busyNow()) return
+                  if (isBusy()) return
                   setRevealed((previous) => ({ ...previous, [field]: next }))
                 }}
               />

@@ -4,14 +4,9 @@ import { createAccountRoutes } from './modules/accounts/routes.js'
 import { createAuth } from './modules/auth/routes.js'
 import { createDomainRoutes } from './modules/domains/routes.js'
 import { createNotificationRoutes } from './modules/notifications/routes.js'
-import {
-  dispatchNotificationsInBatches,
-  NOTIFICATION_POST_WRITE_DISPATCH_FAILURE_WARNING,
-  NOTIFICATION_POST_WRITE_DISPATCH_LIMIT,
-  NOTIFICATION_POST_WRITE_DISPATCH_MAX_TOTAL,
-} from './modules/notifications/dispatcher.js'
 import { createOperationLogNotifier } from './modules/notifications/enqueue.js'
-import { readNotificationSettings, warnFixed } from './modules/notifications/service.js'
+import { createPostWriteNotificationDispatch } from './modules/notifications/post-write-dispatch.js'
+import { readNotificationSettings } from './modules/notifications/service.js'
 import { createOperationLogClientCollector } from './modules/operation-logs/client.js'
 import { createOperationLogRoutes } from './modules/operation-logs/routes.js'
 import {
@@ -41,16 +36,6 @@ export interface AppOptions {
   scheduleBackgroundTask?: (task: () => Promise<void>, c: Context) => void
 }
 
-const defaultScheduleBackgroundTask = (task: () => Promise<void>, c: Context): void => {
-  const running = task()
-  try {
-    c.executionCtx.waitUntil(running)
-  } catch {
-    // Node 或普通 app.request 没有 executionCtx：后台执行不会影响当前响应。
-    void running
-  }
-}
-
 export function createApp(options: AppOptions) {
   const app = new Hono()
   const { db } = options
@@ -74,34 +59,17 @@ export function createApp(options: AppOptions) {
     await next()
   })
 
-  const scheduleNotificationDispatch = (c: Context): void => {
-    const task = async (): Promise<void> => {
-      try {
-        await dispatchNotificationsInBatches(db, now(), {
-          batchSize: NOTIFICATION_POST_WRITE_DISPATCH_LIMIT,
-          maxTotal: NOTIFICATION_POST_WRITE_DISPATCH_MAX_TOTAL,
-          fetch: options.notificationFetch,
-        })
-      } catch {
-        warnFixed(NOTIFICATION_POST_WRITE_DISPATCH_FAILURE_WARNING)
-      }
-    }
-    const schedule = options.scheduleBackgroundTask ?? defaultScheduleBackgroundTask
-    try {
-      schedule(task, c)
-    } catch {
-      // 调度后台任务失败不得影响已成功的响应
-    }
-  }
-
   // 写操作成功后在后台分批派发到期通知（每批最多 10 条、整轮最多 30 条）：
   // 不等待、不改变响应；失败与读取请求不触发。
-  app.use('/api/*', async (c, next) => {
-    await next()
-    if (!MUTATING_METHODS.has(c.req.method)) return
-    if (c.res.status < 200 || c.res.status >= 300) return
-    scheduleNotificationDispatch(c)
-  })
+  app.use(
+    '/api/*',
+    createPostWriteNotificationDispatch({
+      db,
+      now,
+      fetch: options.notificationFetch,
+      scheduleBackgroundTask: options.scheduleBackgroundTask,
+    }),
+  )
 
   app.get('/api/health', async (c) => {
     try {

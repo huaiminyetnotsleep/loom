@@ -16,19 +16,25 @@ export function AccountEmptyState({
   onCreate,
   className,
 }: AccountEmptyStateProps) {
-  return (
-    <ListEmptyState
-      filtered={filtered}
-      onClearFilters={onClearFilters}
-      className={className}
-      emptyIcon={KeyRound}
-      emptyTitle="还没有账号"
-      emptyDescription="添加第一个账号以关联站点与密码库位置"
-      emptyActionLabel="新建账号"
-      onEmptyAction={onCreate}
-      filteredIcon={SearchX}
-      filteredTitle="没有符合条件的账号"
-      filteredDescription="换个关键词、标签或状态再试试"
-    />
-  )
+  const emptyProps = {
+    className,
+    emptyIcon: KeyRound,
+    emptyTitle: '还没有账号',
+    emptyDescription: '添加第一个账号以关联站点与密码库位置',
+    emptyActionLabel: '新建账号',
+    onEmptyAction: onCreate,
+  }
+  if (filtered) {
+    return (
+      <ListEmptyState
+        {...emptyProps}
+        filtered
+        filteredIcon={SearchX}
+        filteredTitle="没有符合条件的账号"
+        filteredDescription="换个关键词、标签或状态再试试"
+        onClearFilters={onClearFilters}
+      />
+    )
+  }
+  return <ListEmptyState {...emptyProps} />
 }

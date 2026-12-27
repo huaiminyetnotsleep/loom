@@ -1,13 +1,7 @@
-import type { NotificationChannelType, NotificationStatus } from '@loom/contracts/notifications'
+import type { NotificationStatus } from '@loom/contracts/notifications'
 
 /** 渠道类型的中文显示名；与契约的 NOTIFICATION_CHANNEL_TYPES 一一对应。 */
-export const NOTIFICATION_CHANNEL_TYPE_LABELS: Record<NotificationChannelType, string> = {
-  webhook: 'Webhook',
-  telegram: 'Telegram',
-  discord: 'Discord',
-  feishu: '飞书',
-  dingtalk: '钉钉',
-}
+export { NOTIFICATION_CHANNEL_TYPE_LABELS } from '@loom/contracts/notifications'
 
 /** 通知记录状态的中文显示名。 */
 export const NOTIFICATION_STATUS_LABELS: Record<NotificationStatus, string> = {

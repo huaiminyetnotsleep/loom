@@ -5,7 +5,7 @@ import { TableSkeleton } from '@/components/shared/TableSkeleton'
 import { tableHeadAndRowTags } from '@/components/shared/__tests__/table-markup'
 import { TABLE_ROW_REVEAL_CLASS } from '@/components/shared/list-layout'
 import { OPERATION_LOG_TABLE_COLUMNS, OperationLogTable } from '../OperationLogTable'
-import { formatOperationLogLocalTime } from '../operation-log-time'
+import { formatOperationLogLocalTime } from '@/lib/local-time'
 import { makeOperationLogSummary } from './fixtures'
 
 // Tooltip 内容依赖 Portal，替身直接内联渲染以便检查复制提示。

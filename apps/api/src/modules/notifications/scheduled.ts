@@ -7,7 +7,7 @@ import {
   type NotificationDispatchResult,
 } from './dispatcher.js'
 import { runDomainExpiryScan, type DomainExpiryScanResult } from './expiry-scan.js'
-import { warnFixed } from './service.js'
+import { warnFixed } from '../shared/warn.js'
 
 /** 定时任务各步骤失败时的唯一固定告警，不含异常或数据。 */
 export const NOTIFICATION_TICK_EXPIRY_SCAN_FAILURE_WARNING = '通知定时任务：到期扫描失败'

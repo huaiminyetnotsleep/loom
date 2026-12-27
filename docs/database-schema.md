@@ -176,7 +176,7 @@
 | channel_id      | INTEGER | NOT NULL，REFERENCES notification_channels(id) ON DELETE CASCADE                                     | 所属渠道；删除渠道时连带删除                                                                                    |
 | event_type      | TEXT    | NOT NULL，`domain_expiry_digest`/`operation`                                                         | 事件类型                                                                                                        |
 | event_key       | TEXT    | NOT NULL，`length(trim(event_key)) > 0`                                                              | 事件键；与 channel_id 组合唯一，保证同一事件对同一渠道只发一次（到期提醒为 `expiry:<目标提醒时刻的 UTC 日期>`） |
-| payload         | TEXT    | NOT NULL，`json_valid` 且为对象                                                                      | 已拼好的通知内容 `{ title, lines, url? }`，不含凭据；读取时按契约校验                                           |
+| payload         | TEXT    | NOT NULL，`json_valid` 且为对象                                                                      | 已拼好的通知内容 `{ title, lines, url? }`，不含凭据；派发时逐条按契约校验                                       |
 | status          | TEXT    | NOT NULL，`pending`/`sending`/`sent`/`failed`/`expired`/`cancelled`                                  | 发送状态（封闭枚举）                                                                                            |
 | attempts        | INTEGER | NOT NULL DEFAULT 0，`CHECK (attempts BETWEEN 0 AND 5)`                                               | 已尝试次数；认领时加 1，上限与 `NOTIFICATION_MAX_ATTEMPTS` 一致（改常量须同时改迁移）                           |
 | next_attempt_at | TEXT    | 可空；`status = 'pending'` 时必须非空                                                                | 下次可认领时间（ISO 时间戳）                                                                                    |
@@ -193,11 +193,11 @@
 - 认领是带条件 `UPDATE … RETURNING` 的单条语句（`status = 'pending'`、`next_attempt_at <= 当前时间`、`attempts < 5`）并把 `attempts` 加 1；D1 没有跨语句事务，单句条件更新保证两个调用方同时认领同一条时只有一个成功。认领不清空 `next_attempt_at`，各状态变更也不强制清空该列。
 - **卡住与次数用尽的记录**：`releaseStuck(now)` 用单条 `UPDATE … RETURNING` 处理两类行——`status = 'sending'` 且 `updated_at` 早于 `now − NOTIFICATION_STUCK_MS`（5 分钟）的记录：`attempts < 5` 时释放回 `pending` 并把 `next_attempt_at` 置为当前时间（`attempts` 与 `last_error` 保留），`attempts >= 5` 时直接标 `failed` 并写 `last_error = 'unknown'`；以及 `status = 'pending'` 且 `attempts >= 5` 的遗留记录，同样标 `failed`（`unknown`）。只由每 5 分钟的定时任务在派发前调用。
 - **取到期记录**：`listDue(now, limit)` 只返回 `status = 'pending'`、`attempts < 5`、`next_attempt_at <= now` 且所属渠道仍启用（`enabled = 1`）的记录，按 `next_attempt_at`、`id` 升序取最多 `limit` 条；停用渠道的记录、次数已用尽的记录以及 `sending` / `sent` / `failed` / `expired` / `cancelled` 的记录都不会被取出。`payload` 以原始文本返回，由派发器逐条按契约校验。
-- **清理**：`deleteOldBefore(cutoff, limit)` 删除 `created_at` 严格早于截止时间的记录，按 `created_at`、`id` 升序最多删 `limit` 条（调用方传入 30 天前与 10,000），用 `RETURNING id` 统计真实删除数；单次未清完的积压由后续清理轮次继续删。`latestPerChannel()` 为每个有记录的渠道按 `created_at DESC, id DESC` 取最新一条，用作列表的「最近发送」；没有记录的渠道不会返回，界面显示「还没发送过」。
+- **清理**：`deleteOldBefore(cutoff, limit)` 删除 `created_at` 严格早于截止时间的记录，按 `created_at`、`id` 升序最多删 `limit` 条（调用方传入 30 天前与 10,000），用 `RETURNING id` 统计真实删除数；单次未清完的积压由后续清理轮次继续删。`latestPerChannel()` 为每个有记录的渠道按 `created_at DESC, id DESC` 取最新一条的概要列（不读取或解析 `payload`），用作列表与新建/更新渠道响应的「最近发送」；没有记录的渠道不会返回，界面显示「还没发送过」。
 - 索引：`idx_notification_records_channel_event (channel_id, event_key)` 唯一索引（迁移 0032）保证同渠道同事件只发一次（到期提醒的同一个 UTC 日期在同一渠道只有一条），并支持按渠道查找；`idx_notification_records_due (status, next_attempt_at, id)`（迁移 0033）支持找出到期待发送记录并稳定排序；`idx_notification_records_created_at (created_at, id)`（迁移 0034）支持按创建时间升序分批清理旧记录。
 - 状态流转带条件：`markSent`、`markFailed`、`scheduleRetry` 只对 `status = 'sending'` 且 `attempts` 等于本次尝试序号的记录生效（旧尝试迟到的结果不会改写已被重新认领的记录）；`markExpired` 只对 `pending` 状态的记录生效；未命中时返回未修改。
 - 时间戳统一以 `toISOString()` 格式存储；所有表示时刻的仓储参数（`now`、`next_attempt_at`、截止时间等）在仓储入口先归一化为该格式，再写入或用于比较；格式无效、日期或时间的值非法（例如 2 月 30 日、24:00）、归一化后的 UTC 年份超出 0000–9999 或者无法解析时抛出 `RangeError`，非字符串同样抛出 `RangeError`。可接受的写法为：大写 `T`；时区为 `Z`、小写 `z` 或 `±HH:MM`（小时和分钟合法，范围不超过 ±23:59）；小数秒可写 1 到 3 位。
-- 时间一律由调用方通过参数传入（仓储不读当前时间），归一化后的 ISO UTC 文本按字典序比较；`payload` 写入时 JSON 序列化、读取时用共享契约 `notificationContentSchema` 校验，损坏直接抛错暴露。
+- 时间一律由调用方通过参数传入（仓储不读当前时间），归一化后的 ISO UTC 文本按字典序比较；`payload` 写入时 JSON 序列化，派发时逐条按共享契约 `notificationContentSchema` 校验，单条损坏只把该条记为永久失败（`unknown`），不影响同批其他记录；渠道列表及新建/更新渠道响应的「最近发送」只读取状态、错误码与时间等概要列，不解析 `payload`。
 
 ## loom_migrations / d1_migrations — 迁移历史
 

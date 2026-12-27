@@ -7,7 +7,7 @@ import type {
   NotificationEventType,
 } from '@loom/contracts/notifications'
 import type { Database } from '@loom/database/domains'
-import { appSettings } from '@loom/database/notifications'
+import { appSettings, notificationChannels } from '@loom/database/notifications'
 import {
   NOTIFICATION_CONFIG_KEY_SETTING,
   encryptNotificationConfig,
@@ -1768,6 +1768,46 @@ for (const [engineName, createFixture] of [
           retryable: false,
         })
         expect(fake.calls, url).toHaveLength(0)
+      }
+    })
+
+    it('returns permanent invalid_config for a stored malformed whsec_ secret without sending', async () => {
+      const db = requireDb()
+      const encrypted = await encryptFor({
+        url: configs.webhook.url,
+        secret: 'whsec_not!base64',
+      })
+      const channels = notificationChannels(db)
+      const channel = await channels.create(
+        {
+          type: 'webhook',
+          name: '存有非法密钥的渠道',
+          config_encrypted: encrypted,
+          hint: '****1234',
+          enabled: true,
+        },
+        NOW,
+      )
+      try {
+        const fake = createFakeFetch(successResponders.webhook)
+        const result = await sendNotification({
+          db,
+          type: channel.type,
+          configEncrypted: channel.config_encrypted,
+          content: CONTENT,
+          eventId: EVENT_ID,
+          eventType: EVENT_TYPE,
+          now: NOW,
+          fetch: fake.fetch,
+        })
+        expect(result).toEqual({
+          ok: false,
+          error: 'invalid_config',
+          retryable: false,
+        })
+        expect(fake.calls).toHaveLength(0)
+      } finally {
+        await channels.delete(channel.id)
       }
     })
 

@@ -1,6 +1,7 @@
-import type {
-  NotificationBusinessErrorCode,
-  NotificationErrorCode,
+import {
+  NOTIFICATION_CHANNEL_LIMIT,
+  type NotificationBusinessErrorCode,
+  type NotificationErrorCode,
 } from '@loom/contracts/notifications'
 import { ApiError } from '@/api/client'
 import { API_ERROR_TEXT, describeApiError } from '@/lib/api-errors'
@@ -8,7 +9,7 @@ import { API_ERROR_TEXT, describeApiError } from '@/lib/api-errors'
 /** 通知模块错误码的中文提示：三个业务错误码与七个发送失败错误码统一在这里映射。 */
 export const NOTIFICATION_ERROR_TEXT = {
   channel_not_found: '通知渠道不存在或已被删除',
-  channel_limit_reached: '通知渠道数量已达上限（最多 20 个）',
+  channel_limit_reached: `通知渠道数量已达上限（最多 ${NOTIFICATION_CHANNEL_LIMIT} 个）`,
   invalid_request: '请求内容无效，请检查填写内容',
   invalid_config: '配置无效，请检查填写内容',
   rejected: '对方拒绝了请求，请检查凭据或地址是否有效',

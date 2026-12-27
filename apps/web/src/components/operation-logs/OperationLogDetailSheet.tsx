@@ -30,7 +30,8 @@ import {
   summarizeOperationLogChangedFields,
 } from './operation-log-labels'
 import { isOperationLogUnavailableError, selectOperationLogDetail } from './operation-log-query'
-import { describeOperationLogTime, formatOperationLogLocalTime } from './operation-log-time'
+import { formatOperationLogLocalTime } from '@/lib/local-time'
+import { describeOperationLogTime } from './operation-log-time'
 import { useOperationLogDetail } from './use-operation-log-detail'
 
 export interface OperationLogDetailSheetProps {

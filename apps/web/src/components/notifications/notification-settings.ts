@@ -1,5 +1,6 @@
 import {
   DEFAULT_NOTIFICATION_SETTINGS,
+  NOTIFICATION_REMINDER_TIME_PATTERN,
   type NotificationCategories,
   type NotificationSettings,
 } from '@loom/contracts/notifications'
@@ -37,11 +38,11 @@ export function initialSettingsFormValues(
   }
 }
 
-const REMINDER_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
-
 /** 提醒时间校验：必须是 24 小时制 HH:mm；合法返回 null，否则返回提示文案。 */
 export function validateReminderTime(value: string): string | null {
-  return REMINDER_TIME_PATTERN.test(value.trim()) ? null : '提醒时间必须是 HH:mm 格式（例如 09:00）'
+  return NOTIFICATION_REMINDER_TIME_PATTERN.test(value.trim())
+    ? null
+    : '提醒时间必须是 HH:mm 格式（例如 09:00）'
 }
 
 export interface NotificationSettingsSaveContext {

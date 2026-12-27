@@ -22,7 +22,7 @@ import {
 } from './operation-log-labels'
 import { OperationLogObjectValue } from './OperationLogObjectValue'
 import { OperationLogResultBadge } from './OperationLogResultBadge'
-import { formatOperationLogLocalTime } from './operation-log-time'
+import { formatOperationLogLocalTime } from '@/lib/local-time'
 
 /**
  * 操作日志表格的列定义：真实表头、表体单元格与加载骨架共用同一份列顺序和宽度类。

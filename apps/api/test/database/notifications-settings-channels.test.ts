@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_NOTIFICATION_SETTINGS,
+  INVALID_STANDARD_WEBHOOK_SECRET_MESSAGE,
   notificationChannelHint,
   type NotificationChannelDto,
   type NotificationChannelListDto,
@@ -540,6 +541,110 @@ for (const [name, createFixture] of fixtures) {
             }
           }
         }
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'rejects malformed whsec_ secrets before creating a channel or enqueueing notifications',
+      async () => {
+        const setup = await setupApp(createFixture)
+        fixture = setup.fixture
+        const { app, cookie } = setup
+        await createChannel(app, cookie, fixtureOf('webhook'), '已有渠道')
+        const enabled = await request(app, 'PUT', '/api/notification-settings', {
+          cookie,
+          body: { ...DEFAULT_NOTIFICATION_SETTINGS, enabled: true },
+        })
+        expect(enabled.status).toBe(200)
+
+        for (const secret of ['whsec_', 'whsec_abc', 'whsec_not!base64']) {
+          const webhook = fixtureOf('webhook')
+          const response = await post(
+            app,
+            '/api/notification-channels',
+            {
+              ...createChannelBody(webhook, '非法密钥'),
+              config: { ...webhook.config, secret },
+            },
+            cookie,
+          )
+          expect(response.status, secret).toBe(400)
+          const body = await json<{
+            error: string
+            details: { path: string; message: string }[]
+          }>(response)
+          expect(body.error).toBe('invalid_request')
+          expect(body.details).toContainEqual({
+            path: 'config.secret',
+            message: INVALID_STANDARD_WEBHOOK_SECRET_MESSAGE,
+          })
+          expect(await fixture.db.all('SELECT id FROM notification_channels'), secret).toHaveLength(
+            1,
+          )
+          expect(await fixture.db.all('SELECT id FROM notification_records'), secret).toEqual([])
+        }
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'returns channels with a corrupted latest payload in list, create and update responses',
+      async () => {
+        const setup = await setupApp(createFixture)
+        fixture = setup.fixture
+        const { app, cookie } = setup
+        const channel = await createChannel(app, cookie, fixtureOf('webhook'), '内容损坏')
+        const updatedAt = '2026-12-27T08:05:00.000Z'
+        await insertRecords(fixture.db, channel.id, [
+          {
+            key: 'corrupted-content',
+            status: 'failed',
+            createdAt: '2026-12-27T08:00:00.000Z',
+            updatedAt,
+            error: 'timeout',
+          },
+        ])
+        const row = (
+          await fixture.db.all<{ id: number }>(
+            'SELECT id FROM notification_records WHERE channel_id = ? AND event_key = ?',
+            [channel.id, 'corrupted-content'],
+          )
+        )[0]
+        expect(row).toBeDefined()
+        await expect(
+          fixture.db.run('UPDATE notification_records SET payload = ? WHERE id = ?', [
+            'not json',
+            row?.id ?? 0,
+          ]),
+        ).rejects.toThrow()
+        await fixture.db.run('UPDATE notification_records SET payload = ? WHERE id = ?', [
+          JSON.stringify({ title: '', lines: [] }),
+          row?.id ?? 0,
+        ])
+
+        const listResponse = await request(app, 'GET', '/api/notification-channels', { cookie })
+        expect(listResponse.status).toBe(200)
+        const list = await json<NotificationChannelListDto>(listResponse)
+        expect(list.channels).toHaveLength(1)
+        const expectedDelivery = { status: 'failed', at: updatedAt, error: 'timeout' }
+        expect(list.channels[0]).toMatchObject({
+          id: channel.id,
+          lastDelivery: expectedDelivery,
+        })
+
+        const created = await createChannel(app, cookie, fixtureOf('telegram'), '另一个渠道')
+        expect(created.lastDelivery).toBeNull()
+
+        const patchedResponse = await request(
+          app,
+          'PATCH',
+          `/api/notification-channels/${channel.id}`,
+          { cookie, body: { name: '内容损坏改名' } },
+        )
+        expect(patchedResponse.status).toBe(200)
+        const patched = await json<NotificationChannelDto>(patchedResponse)
+        expect(patched.lastDelivery).toEqual(expectedDelivery)
       },
       slowTimeout.timeout,
     )

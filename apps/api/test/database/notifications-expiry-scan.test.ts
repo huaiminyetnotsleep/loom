@@ -18,7 +18,10 @@ import {
 } from '../../src/modules/notifications/config-crypto.js'
 import { dispatchNotifications } from '../../src/modules/notifications/dispatcher.js'
 import { runDomainExpiryScan } from '../../src/modules/notifications/expiry-scan.js'
-import { NOTIFICATION_SETTINGS_KEY } from '../../src/modules/notifications/service.js'
+import {
+  createNotificationService,
+  NOTIFICATION_SETTINGS_KEY,
+} from '../../src/modules/notifications/service.js'
 import {
   applyFixtureMigrations,
   d1Fixture,
@@ -125,6 +128,8 @@ const recordsOf = (db: Database) =>
   db.all<RecordRow>(
     'SELECT id, channel_id, event_type, event_key, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at, sent_at FROM notification_records ORDER BY id',
   )
+
+const parseJson = <T>(text: string): T => JSON.parse(text)
 
 const payloadOf = (row: RecordRow): NotificationContent =>
   notificationContentSchema.parse(JSON.parse(row.payload))
@@ -1120,6 +1125,168 @@ for (const [name, createFixture] of fixtures) {
         )
         expect(fake.calls).toHaveLength(1)
         expect((await recordsOf(db))[0]).toMatchObject({ status: 'sent', attempts: 1 })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'revives a cancelled digest through the settings service flow',
+      async () => {
+        fixture = await createFixture()
+        const { db } = fixture
+        await applyFixtureMigrations(db)
+        let clockMs = Date.parse('2026-12-27T08:00:00.000Z')
+        const service = createNotificationService(db, { now: () => new Date(clockMs) })
+        const created = await service.createChannel({
+          type: 'webhook',
+          name: 'Webhook 渠道',
+          config: { url: 'https://hooks.example.com/notify' },
+        })
+        expect(created.ok).toBe(true)
+        const enabled = await service.updateSettings(
+          settings({ reminderTime: '09:00', tzOffset: 0 }),
+        )
+        expect(enabled.ok).toBe(true)
+        await addDomain(db, 'due.example', expiryFor('2026-12-27', 3))
+
+        const firstScanAt = new Date('2026-12-27T09:05:00.000Z')
+        expect(await runDomainExpiryScan(db, firstScanAt)).toEqual({
+          status: 'completed',
+          localDate: '2026-12-27',
+          domainCount: 1,
+          inserted: 1,
+        })
+        const firstRow = (await recordsOf(db))[0]
+        if (!firstRow) throw new Error('record missing')
+
+        clockMs = Date.parse('2026-12-27T09:06:00.000Z')
+        const off = await service.updateSettings(
+          settings({ enabled: false, reminderTime: '09:00', tzOffset: 0 }),
+        )
+        expect(off.ok).toBe(true)
+        expect((await recordsOf(db))[0]).toMatchObject({ status: 'cancelled' })
+
+        clockMs = Date.parse('2026-12-27T09:10:00.000Z')
+        const backOn = await service.updateSettings(
+          settings({ reminderTime: '09:00', tzOffset: 0 }),
+        )
+        expect(backOn.ok).toBe(true)
+        expect((await recordsOf(db))[0]).toMatchObject({ status: 'cancelled' })
+
+        const rescanAt = new Date('2026-12-27T09:15:00.000Z')
+        expect(await runDomainExpiryScan(db, rescanAt)).toEqual({
+          status: 'completed',
+          localDate: '2026-12-27',
+          domainCount: 1,
+          inserted: 1,
+        })
+        expect((await recordsOf(db))[0]).toMatchObject({
+          id: firstRow.id,
+          status: 'pending',
+          attempts: 0,
+          next_attempt_at: rescanAt.toISOString(),
+          created_at: rescanAt.toISOString(),
+          updated_at: rescanAt.toISOString(),
+        })
+
+        const fake = createFakeFetch()
+        expect(await dispatchNotifications(db, rescanAt, { limit: 10, fetch: fake.fetch })).toEqual(
+          {
+            status: 'completed',
+            sent: 1,
+            failed: 0,
+            retried: 0,
+            expired: 0,
+            skipped: 0,
+          },
+        )
+        expect(fake.calls).toHaveLength(1)
+        expect((await recordsOf(db))[0]).toMatchObject({ status: 'sent', attempts: 1 })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'revives a digest cancelled by disabling and re-enabling the channel through the service flow',
+      async () => {
+        fixture = await createFixture()
+        const { db } = fixture
+        await applyFixtureMigrations(db)
+        let clockMs = Date.parse('2026-12-27T08:00:00.000Z')
+        const service = createNotificationService(db, { now: () => new Date(clockMs) })
+        const created = await service.createChannel({
+          type: 'webhook',
+          name: 'Webhook 渠道',
+          config: { url: 'https://hooks.example.com/notify' },
+        })
+        if (!created.ok) throw new Error('channel create failed')
+        const channelId = created.value.id
+        const enabled = await service.updateSettings(
+          settings({ reminderTime: '09:00', tzOffset: 0 }),
+        )
+        expect(enabled.ok).toBe(true)
+        await addDomain(db, 'due.example', expiryFor('2026-12-27', 3))
+
+        const firstScanAt = new Date('2026-12-27T09:05:00.000Z')
+        expect(await runDomainExpiryScan(db, firstScanAt)).toEqual({
+          status: 'completed',
+          localDate: '2026-12-27',
+          domainCount: 1,
+          inserted: 1,
+        })
+        const firstRow = (await recordsOf(db))[0]
+        if (!firstRow) throw new Error('record missing')
+
+        clockMs = Date.parse('2026-12-27T09:06:00.000Z')
+        const disabled = await service.patchChannel(String(channelId), { enabled: false })
+        expect(disabled.ok).toBe(true)
+        const afterDisable = await recordsOf(db)
+        expect(afterDisable).toHaveLength(1)
+        expect(afterDisable[0]).toMatchObject({ id: firstRow.id, status: 'cancelled' })
+
+        clockMs = Date.parse('2026-12-27T09:10:00.000Z')
+        const reEnabled = await service.patchChannel(String(channelId), { enabled: true })
+        expect(reEnabled.ok).toBe(true)
+        const beforeRescan = await recordsOf(db)
+        expect(beforeRescan.map((row) => row.status)).toEqual(['cancelled', 'pending'])
+
+        const rescanAt = new Date('2026-12-27T09:15:00.000Z')
+        expect(await runDomainExpiryScan(db, rescanAt)).toEqual({
+          status: 'completed',
+          localDate: '2026-12-27',
+          domainCount: 1,
+          inserted: 1,
+        })
+        const revived = (await recordsOf(db)).filter(
+          (row) => row.event_type === 'domain_expiry_digest',
+        )
+        expect(revived).toHaveLength(1)
+        expect(revived[0]).toMatchObject({
+          id: firstRow.id,
+          status: 'pending',
+          attempts: 0,
+          next_attempt_at: rescanAt.toISOString(),
+          created_at: rescanAt.toISOString(),
+          updated_at: rescanAt.toISOString(),
+        })
+
+        const fake = createFakeFetch()
+        expect(await dispatchNotifications(db, rescanAt, { limit: 10, fetch: fake.fetch })).toEqual(
+          {
+            status: 'completed',
+            sent: 2,
+            failed: 0,
+            retried: 0,
+            expired: 0,
+            skipped: 0,
+          },
+        )
+        expect(fake.calls).toHaveLength(2)
+        const titles = fake.calls.map(
+          (call) => parseJson<{ data: NotificationContent }>(String(call.init.body)).data.title,
+        )
+        expect(titles).toContain('域名到期提醒（共 1 个）')
+        expect((await recordsOf(db)).every((row) => row.status === 'sent')).toBe(true)
       },
       slowTimeout.timeout,
     )

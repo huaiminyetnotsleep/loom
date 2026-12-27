@@ -72,6 +72,19 @@ export const NOTIFICATION_CHANNEL_TYPES = [
 ] as const
 export type NotificationChannelType = (typeof NOTIFICATION_CHANNEL_TYPES)[number]
 
+/** 渠道类型的中文显示名；与 `NOTIFICATION_CHANNEL_TYPES` 一一对应。 */
+export const NOTIFICATION_CHANNEL_TYPE_LABELS: Record<NotificationChannelType, string> = {
+  webhook: 'Webhook',
+  telegram: 'Telegram',
+  discord: 'Discord',
+  feishu: '飞书',
+  dingtalk: '钉钉',
+}
+
+/** 是否为契约里的渠道类型。 */
+export const isNotificationChannelType = (value: unknown): value is NotificationChannelType =>
+  typeof value === 'string' && NOTIFICATION_CHANNEL_TYPES.some((type) => type === value)
+
 /** 渠道数量上限。 */
 export const NOTIFICATION_CHANNEL_LIMIT = 20
 export const NOTIFICATION_CHANNEL_NAME_MAX_LENGTH = 50
@@ -231,12 +244,55 @@ const siteUrlValueSchema = z
     }
   })
 
-const notificationSecretSchema = z
+const secretStringSchema = z
   .string()
   .trim()
   .max(NOTIFICATION_SECRET_MAX_LENGTH, `密钥最多 ${NOTIFICATION_SECRET_MAX_LENGTH} 个字符`)
-  .transform((value) => (value.length > 0 ? value : undefined))
-  .optional()
+
+const optionalSecretSchema = <T extends z.ZodType<string>>(schema: T) =>
+  schema.transform((value) => (value.length > 0 ? value : undefined)).optional()
+
+const notificationSecretSchema = optionalSecretSchema(secretStringSchema)
+
+const STANDARD_WEBHOOK_SECRET_PREFIX = 'whsec_'
+const WEBHOOK_SECRET_BASE64_PATTERN =
+  /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+export const INVALID_STANDARD_WEBHOOK_SECRET_MESSAGE =
+  '以 whsec_ 开头的签名密钥，后面必须是 Base64 编码的内容'
+
+/**
+ * 解析 Standard Webhooks 签名密钥：`whsec_` 前缀后为严格 base64 编码的原始字节；
+ * 无前缀时直接使用 UTF-8 文本。前缀后 base64 非法或解码为空时返回 null。
+ * 契约校验、渠道保存和发送适配器共用这一份判定。
+ */
+export function resolveStandardWebhookSecret(secret: string): Uint8Array | null {
+  if (!secret.startsWith(STANDARD_WEBHOOK_SECRET_PREFIX)) return new TextEncoder().encode(secret)
+  const encoded = secret.slice(STANDARD_WEBHOOK_SECRET_PREFIX.length)
+  if (encoded.length % 4 !== 0 || !WEBHOOK_SECRET_BASE64_PATTERN.test(encoded)) return null
+  let binary: string
+  try {
+    binary = atob(encoded)
+  } catch {
+    return null
+  }
+  if (binary.length === 0) return null
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+  return bytes
+}
+
+const webhookSecretSchema = optionalSecretSchema(
+  secretStringSchema.superRefine((value, ctx) => {
+    if (
+      value.startsWith(STANDARD_WEBHOOK_SECRET_PREFIX) &&
+      resolveStandardWebhookSecret(value) === null
+    ) {
+      ctx.addIssue({ code: 'custom', message: INVALID_STANDARD_WEBHOOK_SECRET_MESSAGE })
+    }
+  }),
+)
 
 const officialWebhookUrlSchema = (
   label: string,
@@ -246,18 +302,18 @@ const officialWebhookUrlSchema = (
   z
     .string()
     .trim()
-    .max(NOTIFICATION_URL_MAX_LENGTH, `${label}最多 ${NOTIFICATION_URL_MAX_LENGTH} 个字符`)
+    .max(NOTIFICATION_URL_MAX_LENGTH, `${label} 地址最多 ${NOTIFICATION_URL_MAX_LENGTH} 个字符`)
     .superRefine((value, ctx) => {
       const issue = (message: string) => ctx.addIssue({ code: 'custom', message })
       if (!/^https:\/\//i.test(value) || /\s/.test(value)) {
-        issue(`${label}地址必须是 https:// 开头的完整网址`)
+        issue(`${label} 地址必须是 https:// 开头的完整网址`)
         return
       }
       let url: URL
       try {
         url = new URL(value)
       } catch {
-        issue(`${label}地址格式无效`)
+        issue(`${label} 地址格式无效`)
         return
       }
       if (
@@ -267,7 +323,7 @@ const officialWebhookUrlSchema = (
         !hosts.includes(url.hostname) ||
         !validate(url, value)
       ) {
-        issue(`${label}地址格式无效`)
+        issue(`${label} 地址格式无效`)
       }
     })
 
@@ -313,7 +369,7 @@ const telegramChatIdSchema = z
 
 const webhookConfigSchema = z.strictObject({
   url: webhookUrlSchema,
-  secret: notificationSecretSchema,
+  secret: webhookSecretSchema,
 })
 
 const telegramConfigSchema = z.strictObject({
@@ -353,13 +409,72 @@ export interface NotificationChannelConfigByType {
 }
 export type NotificationChannelConfig = NotificationChannelConfigByType[NotificationChannelType]
 
+export type NotificationChannelTypedConfig = {
+  [K in NotificationChannelType]: { type: K; config: NotificationChannelConfigByType[K] }
+}[NotificationChannelType]
+
 /** 按渠道类型取对应的配置校验 schema。 */
-export const notificationChannelConfigSchema = (type: NotificationChannelType) =>
+const notificationChannelConfigSchema = (type: NotificationChannelType) =>
   NOTIFICATION_CHANNEL_CONFIG_SCHEMAS[type]
 
-/** 按渠道类型校验配置；更新渠道时服务层先读取原渠道类型再调用。 */
-export const parseNotificationChannelConfig = (type: NotificationChannelType, input: unknown) =>
-  notificationChannelConfigSchema(type).safeParse(input)
+/** 按渠道类型校验配置；问题路径统一带 `config.` 前缀，与接口错误明细一致。 */
+export const parseNotificationChannelConfig = (type: NotificationChannelType, input: unknown) => {
+  const parsed = z
+    .strictObject({ config: notificationChannelConfigSchema(type) })
+    .safeParse({ config: input })
+  return parsed.success ? { success: true as const, data: parsed.data.config } : parsed
+}
+
+/** 配置校验明细的最小形状，与 zod issue 结构兼容。 */
+export interface NotificationChannelConfigIssue {
+  code?: string
+  keys?: readonly string[]
+  path: readonly PropertyKey[]
+  message: string
+}
+
+export type NotificationTypedConfigParseResult =
+  | { ok: true; value: NotificationChannelTypedConfig }
+  | { ok: false; issues: readonly NotificationChannelConfigIssue[] }
+
+/** 按渠道类型校验配置，并把结果收窄为带类型标签的配置对象。 */
+export function parseTypedNotificationChannelConfig(
+  type: NotificationChannelType,
+  input: unknown,
+): NotificationTypedConfigParseResult {
+  switch (type) {
+    case 'webhook': {
+      const parsed = webhookConfigSchema.safeParse(input)
+      return parsed.success
+        ? { ok: true, value: { type, config: parsed.data } }
+        : { ok: false, issues: parsed.error.issues }
+    }
+    case 'telegram': {
+      const parsed = telegramConfigSchema.safeParse(input)
+      return parsed.success
+        ? { ok: true, value: { type, config: parsed.data } }
+        : { ok: false, issues: parsed.error.issues }
+    }
+    case 'discord': {
+      const parsed = discordConfigSchema.safeParse(input)
+      return parsed.success
+        ? { ok: true, value: { type, config: parsed.data } }
+        : { ok: false, issues: parsed.error.issues }
+    }
+    case 'feishu': {
+      const parsed = feishuConfigSchema.safeParse(input)
+      return parsed.success
+        ? { ok: true, value: { type, config: parsed.data } }
+        : { ok: false, issues: parsed.error.issues }
+    }
+    case 'dingtalk': {
+      const parsed = dingtalkConfigSchema.safeParse(input)
+      return parsed.success
+        ? { ok: true, value: { type, config: parsed.data } }
+        : { ok: false, issues: parsed.error.issues }
+    }
+  }
+}
 
 const channelNameSchema = z
   .string()
@@ -413,10 +528,6 @@ export const notificationChannelTestRequestSchema = z.discriminatedUnion('type',
 ])
 export type NotificationChannelTestRequest = z.infer<typeof notificationChannelTestRequestSchema>
 
-export type NotificationChannelTypedConfig = {
-  [K in NotificationChannelType]: { type: K; config: NotificationChannelConfigByType[K] }
-}[NotificationChannelType]
-
 /** 掩码只保留某个凭据的最后 4 位；凭据不超过 8 位时全部隐藏，避免短地址露出大半。 */
 const maskTail = (value: string) => (value.length > 8 ? `****${value.slice(-4)}` : '****')
 
@@ -444,10 +555,11 @@ export function notificationChannelHint({ type, config }: NotificationChannelTyp
 // ---------------------------------------------------------------------------
 
 /** 提醒时刻（本地时间）格式 HH:mm；默认每天 09:00。 */
+export const NOTIFICATION_REMINDER_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
 const reminderTimeSchema = z
   .string()
   .trim()
-  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, '提醒时间必须是 HH:mm 格式')
+  .regex(NOTIFICATION_REMINDER_TIME_PATTERN, '提醒时间必须是 HH:mm 格式')
   .default('09:00')
 
 /** 与操作日志的 tzOffset 同一口径：本地时间相对 UTC 的分钟偏移，东为正，-840..840。 */

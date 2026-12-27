@@ -36,6 +36,9 @@ const parseJson = <T>(text: string): T => JSON.parse(text)
 const SCHEDULED_PATH = '/cdn-cgi/local/scheduled'
 const triggerScheduled = (mf: ReturnType<typeof createD1Miniflare>, cron = '0 3 * * *') =>
   mf.dispatchFetch(`http://localhost${SCHEDULED_PATH}?cron=${encodeURIComponent(cron)}&format=json`)
+/** 不带 cron 查询参数的 scheduled 事件，对应控制器没有 cron 信息的情况。 */
+const triggerScheduledWithoutCron = (mf: ReturnType<typeof createD1Miniflare>) =>
+  mf.dispatchFetch(`http://localhost${SCHEDULED_PATH}?format=json`)
 
 interface Delivery {
   url: string
@@ -428,6 +431,15 @@ describe('Worker scheduled operation log cleanup', () => {
     )
     expect(batchAttempts).toBe(2)
 
+    await expect(worker.scheduled({ cron: '*/5 * * * *' }, { DB: binding })).rejects.toThrow(
+      'migration-batch-failed secret',
+    )
+    expect(batchAttempts).toBe(3)
+    expect(opened.some((sql) => sql.startsWith('DELETE FROM operation_log'))).toBe(false)
+    expect(opened.some((sql) => sql.includes('FROM notification_records'))).toBe(false)
+    expect(opened.some((sql) => sql.includes('FROM notification_channels'))).toBe(false)
+    expect(opened.some((sql) => sql.includes('FROM domains'))).toBe(false)
+
     await expect(worker.scheduled(undefined, {})).rejects.toThrow('database_unavailable')
   })
 
@@ -466,6 +478,59 @@ describe('Worker scheduled operation log cleanup', () => {
         'SELECT event_key FROM notification_records ORDER BY id',
       )
       expect(remaining.map((row) => row.event_key)).toEqual(['fresh'])
+    } finally {
+      await mf.dispose()
+    }
+  }, 30000)
+
+  it('treats a missing or empty cron as the daily cleanup path', async () => {
+    const mf = createD1Miniflare(
+      script,
+      {},
+      { cronTriggers: ['0 3 * * *', '*/5 * * * *'], unsafeTriggerHandlers: true },
+    )
+    try {
+      expect((await triggerScheduledWithoutCron(mf)).status).toBe(200)
+      const db = d1Database(await mf.getD1Database('DB'))
+      const nowMs = Date.now()
+      const nowIso = new Date(nowMs).toISOString()
+      const oldAt = new Date(nowMs - OPERATION_LOG_MAX_WINDOW_MS - DAY_MS).toISOString()
+      await db.run(
+        `INSERT INTO notification_channels (type, name, config_encrypted, hint, enabled, created_at, updated_at)
+         VALUES ('webhook', 'Webhook', 'v1:AAAA', '****1234', 1, ?, ?)`,
+        [nowIso, nowIso],
+      )
+      const [channel] = await db.all<{ id: number }>(
+        'SELECT id FROM notification_channels ORDER BY id LIMIT 1',
+      )
+      if (!channel) throw new Error('channel missing')
+      const insertOldRows = async (occurredAt: string) => {
+        await db.run(
+          "INSERT INTO operation_log (occurred_at, module, action, result) VALUES (?, 'auth', 'login', 'success')",
+          [occurredAt],
+        )
+        await db.run(
+          `INSERT INTO notification_records (channel_id, event_type, event_key, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at, sent_at)
+           VALUES (?, 'operation', 'old-missing-cron', ?, 'sent', 1, NULL, NULL, ?, ?, ?)`,
+          [
+            channel.id,
+            JSON.stringify({ title: '记录', lines: [] }),
+            occurredAt,
+            occurredAt,
+            occurredAt,
+          ],
+        )
+      }
+
+      await insertOldRows(oldAt)
+      expect((await triggerScheduledWithoutCron(mf)).status).toBe(200)
+      expect(await db.all('SELECT occurred_at FROM operation_log')).toEqual([])
+      expect(await db.all('SELECT event_key FROM notification_records')).toEqual([])
+
+      await insertOldRows(oldAt)
+      expect((await triggerScheduled(mf, '')).status).toBe(200)
+      expect(await db.all('SELECT occurred_at FROM operation_log')).toEqual([])
+      expect(await db.all('SELECT event_key FROM notification_records')).toEqual([])
     } finally {
       await mf.dispose()
     }

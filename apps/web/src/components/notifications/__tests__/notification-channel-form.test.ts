@@ -98,7 +98,7 @@ describe('channel field definitions', () => {
     expect(CHANNEL_TYPE_GUIDES.telegram.join(' ')).toContain('@BotFather')
     expect(CHANNEL_TYPE_GUIDES.telegram.join(' ')).toContain('/newbot')
     expect(CHANNEL_TYPE_GUIDES.telegram.join(' ')).toContain('getUpdates')
-    expect(CHANNEL_TYPE_GUIDES.telegram.join(' ')).toContain('message.chat.id')
+    expect(CHANNEL_TYPE_GUIDES.telegram.join(' ')).toContain('result[].message.chat.id')
     expect(CHANNEL_TYPE_GUIDES.discord.join(' ')).toContain('整合')
     expect(CHANNEL_TYPE_GUIDES.feishu.join(' ')).toContain('自定义关键词')
     expect(CHANNEL_TYPE_GUIDES.feishu.join(' ')).toContain('签名校验')
@@ -174,6 +174,21 @@ describe('validateChannelConfig', () => {
     ).toBeUndefined()
   })
 
+  it('validates whsec_ webhook secrets as strict non-empty base64', () => {
+    for (const secret of ['whsec_', 'whsec_abc', 'whsec_====', 'whsec_not!base64']) {
+      expect(
+        validateChannelConfig('webhook', { ...validValues.webhook, secret }).secret,
+        secret,
+      ).toBe('以 whsec_ 开头的签名密钥，后面必须是 Base64 编码的内容')
+    }
+    expect(
+      validateChannelConfig('webhook', { ...validValues.webhook, secret: 'whsec_YWJjZA==' }),
+    ).toEqual({})
+    expect(
+      validateChannelConfig('webhook', { ...validValues.webhook, secret: 'plain ! secret' }),
+    ).toEqual({})
+  })
+
   it('validates telegram token and chat id', () => {
     expect(
       validateChannelConfig('telegram', { ...validValues.telegram, botToken: '' }).botToken,
@@ -241,6 +256,34 @@ describe('validateChannelConfig', () => {
         webhookUrl: 'https://example.com/robot/send?access_token=0123456789abcdef0123456789abcdef',
       }).webhookUrl,
     ).toBe('钉钉 Webhook 地址格式无效')
+  })
+
+  it('reports every invalid config field and treats whitespace-only required values as missing', () => {
+    expect(
+      validateChannelConfig('telegram', {
+        ...validValues.telegram,
+        botToken: '   ',
+        chatId: 'abc',
+      }),
+    ).toEqual({
+      botToken: '请输入 Bot Token',
+      chatId: 'Chat ID 只能包含数字，可带负号',
+    })
+    expect(validateChannelConfig('discord', { ...validValues.discord, webhookUrl: '  ' })).toEqual({
+      webhookUrl: '请输入Discord Webhook 地址',
+    })
+    expect(validateChannelConfig('feishu', { ...validValues.feishu, webhookUrl: '  ' })).toEqual({
+      webhookUrl: '请输入飞书 Webhook 地址',
+    })
+    expect(
+      validateChannelConfig('dingtalk', { ...validValues.dingtalk, webhookUrl: '  ' }),
+    ).toEqual({ webhookUrl: '请输入钉钉 Webhook 地址' })
+    expect(
+      validateChannelConfig('webhook', { ...validValues.webhook, secret: 's'.repeat(200) }),
+    ).toEqual({})
+    expect(
+      validateChannelConfig('webhook', { ...validValues.webhook, secret: 's'.repeat(201) }),
+    ).toEqual({ secret: '密钥最多 200 个字符' })
   })
 })
 
@@ -378,6 +421,112 @@ describe('validation parity with the contract parser', () => {
       type: 'discord',
       patch: { webhookUrl: 'https://discord.com/api/webhooks/@123/abc' },
       accept: false,
+    },
+    {
+      name: 'Discord URL with a non-default port',
+      type: 'discord',
+      patch: { webhookUrl: `https://discord.com:8443/api/webhooks/${discordPath}` },
+      accept: false,
+    },
+    {
+      name: 'Feishu URL on the larksuite host',
+      type: 'feishu',
+      patch: {
+        webhookUrl: 'https://open.larksuite.com/open-apis/bot/v2/hook/0123456789abcdef0123',
+      },
+      accept: true,
+    },
+    {
+      name: 'Dingtalk URL with an extra query parameter',
+      type: 'dingtalk',
+      patch: {
+        webhookUrl: 'https://oapi.dingtalk.com/robot/send?access_token=0123456789abcdef&extra=1',
+      },
+      accept: false,
+    },
+    {
+      name: 'Webhook URL at the 2048 character limit',
+      type: 'webhook',
+      patch: { url: `https://example.com/${'a'.repeat(2028)}` },
+      accept: true,
+    },
+    {
+      name: 'Webhook URL over the 2048 character limit',
+      type: 'webhook',
+      patch: { url: `https://example.com/${'a'.repeat(2029)}` },
+      accept: false,
+    },
+    {
+      name: 'Webhook URL with a trailing-dot localhost host',
+      type: 'webhook',
+      patch: { url: 'http://localhost./hook' },
+      accept: false,
+    },
+    {
+      name: 'Webhook URL with a decimal IPv4 host',
+      type: 'webhook',
+      patch: { url: 'http://2130706433/hook' },
+      accept: false,
+    },
+    {
+      name: 'Telegram Bot Token at the 512 character limit',
+      type: 'telegram',
+      patch: { botToken: `123:${'a'.repeat(508)}` },
+      accept: true,
+    },
+    {
+      name: 'Telegram Bot Token over the 512 character limit',
+      type: 'telegram',
+      patch: { botToken: `123:${'a'.repeat(509)}` },
+      accept: false,
+    },
+    {
+      name: 'Telegram Chat ID with a leading plus sign',
+      type: 'telegram',
+      patch: { chatId: '+123456' },
+      accept: false,
+    },
+    {
+      name: 'Telegram Chat ID at the 64 character limit',
+      type: 'telegram',
+      patch: { chatId: `-${'1'.repeat(63)}` },
+      accept: true,
+    },
+    {
+      name: 'Telegram Chat ID over the 64 character limit',
+      type: 'telegram',
+      patch: { chatId: `-${'1'.repeat(64)}` },
+      accept: false,
+    },
+    {
+      name: 'Webhook whsec_ secret with valid base64',
+      type: 'webhook',
+      patch: { secret: 'whsec_YWJjZA==' },
+      accept: true,
+    },
+    {
+      name: 'Webhook whsec_ secret with invalid characters',
+      type: 'webhook',
+      patch: { secret: 'whsec_not!base64' },
+      accept: false,
+    },
+    {
+      name: 'Webhook whsec_ secret with invalid length',
+      type: 'webhook',
+      patch: { secret: 'whsec_abc' },
+      accept: false,
+    },
+    {
+      name: 'Webhook whsec_ prefix with empty encoded content',
+      type: 'webhook',
+      patch: { secret: 'whsec_' },
+      accept: false,
+    },
+    {
+      name: 'Webhook plain secret that only contains whsec in the middle',
+      type: 'webhook',
+      patch: { secret: 'plain-whsec_value' },
+      accept: true,
     },
   ]
 

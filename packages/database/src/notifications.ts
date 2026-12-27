@@ -278,6 +278,9 @@ export interface NotificationRecord extends Omit<NotificationRawRecord, 'payload
   payload: NotificationContent
 }
 
+/** 渠道「最近发送」概要：不含 payload，列表与渠道响应无需解析或校验通知内容。 */
+export type NotificationLatestRecord = Omit<NotificationRawRecord, 'payload'>
+
 interface NotificationRecordRow {
   id: number
   channel_id: number
@@ -310,6 +313,10 @@ const RECORD_COLUMNS = [
 
 const recordSelect = (alias = '') =>
   RECORD_COLUMNS.map((column) => (alias ? `${alias}.${column}` : column)).join(', ')
+
+const LATEST_RECORD_COLUMNS = RECORD_COLUMNS.filter((column) => column !== 'payload')
+const latestRecordSelect = (alias = '') =>
+  LATEST_RECORD_COLUMNS.map((column) => (alias ? `${alias}.${column}` : column)).join(', ')
 
 const parsePayload = (raw: string): NotificationContent => {
   const result = notificationContentSchema.safeParse(JSON.parse(raw))
@@ -400,8 +407,11 @@ export interface NotificationRecordsRepository {
   existsByEvent(eventType: NotificationEventType, eventKey: string): Promise<boolean>
   /** 删除创建时间严格早于截止时间的最多 `limit` 条记录；返回实际删除条数。 */
   deleteOldBefore(cutoff: string, limit: number): Promise<number>
-  /** 每个渠道最近一条记录（按 created_at、id 降序取第一条），按渠道 id 升序。 */
-  latestPerChannel(): Promise<NotificationRecord[]>
+  /**
+   * 每个渠道最近一条记录的概要（按 created_at、id 降序取第一条），按渠道 id 升序；
+   * 只查状态、错误码与时间等概要列，不读取也不解析 payload。
+   */
+  latestPerChannel(): Promise<NotificationLatestRecord[]>
 }
 
 export function notificationRecords(db: Database): NotificationRecordsRepository {
@@ -604,8 +614,8 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
     },
 
     async latestPerChannel() {
-      const rows = await db.all<NotificationRecordRow>(
-        `SELECT ${recordSelect('r')}
+      return db.all<NotificationLatestRecord>(
+        `SELECT ${latestRecordSelect('r')}
          FROM notification_channels AS c
          JOIN notification_records AS r ON r.id = (
            SELECT r2.id FROM notification_records AS r2
@@ -615,7 +625,6 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
          )
          ORDER BY c.id ASC`,
       )
-      return rows.map(toRecord)
     },
   }
 }

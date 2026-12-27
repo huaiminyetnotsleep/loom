@@ -1,4 +1,4 @@
-import { base64ToBytes, bytesToBase64, toArrayBuffer, utf8Encode } from './encoding.js'
+import { bytesToBase64, toArrayBuffer, utf8Encode } from './encoding.js'
 
 const hmacSha256Base64 = async (key: Uint8Array, message: Uint8Array): Promise<string> => {
   const cryptoKey = await crypto.subtle.importKey(
@@ -25,22 +25,6 @@ export const signFeishuRequest = (secret: string, timestampSeconds: string): Pro
  */
 export const signDingTalkRequest = (secret: string, timestampMs: string): Promise<string> =>
   hmacSha256Base64(utf8Encode(secret), utf8Encode(`${timestampMs}\n${secret}`))
-
-const STANDARD_WEBHOOK_SECRET_PREFIX = 'whsec_'
-
-/**
- * 解析 Standard Webhooks 签名密钥：`whsec_` 前缀后为严格 base64 编码的原始字节；
- * 无前缀时直接使用 UTF-8 文本。前缀后 base64 非法或解码为空时返回 null。
- */
-export const resolveStandardWebhookSecret = (secret: string): Uint8Array | null => {
-  if (!secret.startsWith(STANDARD_WEBHOOK_SECRET_PREFIX)) return utf8Encode(secret)
-  try {
-    const decoded = base64ToBytes(secret.slice(STANDARD_WEBHOOK_SECRET_PREFIX.length))
-    return decoded.byteLength === 0 ? null : decoded
-  } catch {
-    return null
-  }
-}
 
 /**
  * Standard Webhooks 对称签名：用解析后的密钥字节对 `id.timestamp.payload` 做

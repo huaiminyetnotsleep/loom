@@ -1,18 +1,14 @@
-import type {
-  NotificationChannelConfigByType,
-  NotificationContent,
-  NotificationEventType,
+import {
+  resolveStandardWebhookSecret,
+  type NotificationChannelConfigByType,
+  type NotificationContent,
+  type NotificationEventType,
 } from '@loom/contracts/notifications'
 import { adaptNotificationContent, formatNotificationText } from './content.js'
 import { utf8Encode } from './encoding.js'
 import type { NotificationHttpResponse } from './http.js'
 import { failure, type NotificationSendResult } from './result.js'
-import {
-  resolveStandardWebhookSecret,
-  signDingTalkRequest,
-  signFeishuRequest,
-  signStandardWebhook,
-} from './signatures.js'
+import { signDingTalkRequest, signFeishuRequest, signStandardWebhook } from './signatures.js'
 
 export interface NotificationDeliveryContext {
   content: NotificationContent
@@ -36,7 +32,7 @@ export interface NotificationAdapter<C> {
 }
 
 /** 飞书、钉钉与 Discord 配置共有的 URL 形态；secret 仅飞书/钉钉存在。 */
-export interface NotificationUrlConfig {
+interface NotificationUrlConfig {
   webhookUrl: string
   secret?: string
 }
@@ -100,6 +96,26 @@ const isServerErrorStatus = (status: number): boolean => status >= 500 && status
 const isPermanentRejectionStatus = (status: number): boolean =>
   status >= 300 && status < 500 && status !== 408 && status !== 425 && status !== 429
 
+/**
+ * 非成功状态码的通用失败分类：429、408、425、3xx/4xx 拒绝与 5xx；
+ * 2xx 及其它状态码返回 null，由适配器按自己的成功条件判定。
+ */
+const failForStatus = (
+  status: number,
+  headers: Headers,
+  nowMs: number,
+  retryAfterMs?: number,
+): NotificationSendResult | null => {
+  if (status === 429) {
+    return failure('rate_limited', true, retryAfterMs ?? retryAfterHeaderMs(headers, nowMs))
+  }
+  if (status === 408) return failure('timeout', true)
+  if (status === 425) return failure('unknown', true)
+  if (isPermanentRejectionStatus(status)) return failure('rejected', false)
+  if (isServerErrorStatus(status)) return failure('http_error', true)
+  return null
+}
+
 /** 同时受码点数与 UTF-16 码元数限制，两者都不能超过预算。 */
 const fitsCharacterBudget = (text: string, maxLength: number): boolean =>
   text.length <= maxLength && Array.from(text).length <= maxLength
@@ -142,10 +158,8 @@ const telegramAdapter: NotificationAdapter<NotificationChannelConfigByType['tele
         secondsToMs(parameters?.retry_after) ?? retryAfterHeaderMs(headers, nowMs),
       )
     }
-    if (status === 408) return failure('timeout', true)
-    if (status === 425) return failure('unknown', true)
-    if (isPermanentRejectionStatus(status)) return failure('rejected', false)
-    if (isServerErrorStatus(status)) return failure('http_error', true)
+    const failed = failForStatus(status, headers, nowMs)
+    if (failed) return failed
     if (status === 200 && parsed?.ok === true) return { ok: true }
     return failure('unknown', true)
   },
@@ -171,11 +185,7 @@ const discordAdapter: NotificationAdapter<NotificationUrlConfig> = {
       )
     }
     if (isSuccessStatus(status)) return { ok: true }
-    if (status === 408) return failure('timeout', true)
-    if (status === 425) return failure('unknown', true)
-    if (isPermanentRejectionStatus(status)) return failure('rejected', false)
-    if (isServerErrorStatus(status)) return failure('http_error', true)
-    return failure('unknown', true)
+    return failForStatus(status, headers, nowMs) ?? failure('unknown', true)
   },
 }
 
@@ -335,12 +345,7 @@ const webhookAdapter: NotificationAdapter<NotificationChannelConfigByType['webho
 
   interpret({ status, headers }, nowMs) {
     if (isSuccessStatus(status)) return { ok: true }
-    if (status === 429) return failure('rate_limited', true, retryAfterHeaderMs(headers, nowMs))
-    if (status === 408) return failure('timeout', true)
-    if (status === 425) return failure('unknown', true)
-    if (status >= 300 && status < 500) return failure('rejected', false)
-    if (isServerErrorStatus(status)) return failure('http_error', true)
-    return failure('unknown', true)
+    return failForStatus(status, headers, nowMs) ?? failure('unknown', true)
   },
 }
 

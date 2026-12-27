@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { OperationLogCardList } from '../OperationLogCardList'
-import { formatOperationLogLocalTime } from '../operation-log-time'
+import { formatOperationLogLocalTime } from '@/lib/local-time'
 import { makeOperationLogSummary } from './fixtures'
 
 vi.mock('@/components/ui/tooltip', () => ({

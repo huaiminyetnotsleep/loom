@@ -2,7 +2,7 @@ import {
   NOTIFICATION_CHANNEL_NAME_MAX_LENGTH,
   NOTIFICATION_SECRET_MAX_LENGTH,
   NOTIFICATION_URL_MAX_LENGTH,
-  isBlockedWebhookHost,
+  parseNotificationChannelConfig,
   type NotificationChannelConfigByType,
   type NotificationChannelCreateInput,
   type NotificationChannelDto,
@@ -125,7 +125,7 @@ export const CHANNEL_TYPE_GUIDES: Record<NotificationChannelType, readonly strin
   telegram: [
     '在 Telegram 里找 @BotFather 发送 /newbot，按提示创建机器人并复制得到的 token。',
     '用你自己或目标群给这个 bot 发一条消息。',
-    '在浏览器打开 https://api.telegram.org/bot<你的 token>/getUpdates，在返回的 JSON 里找 message.chat.id。',
+    '在浏览器打开 https://api.telegram.org/bot<你的 token>/getUpdates，在返回的 JSON 里找 result[].message.chat.id。',
   ],
   discord: ['在 Discord 服务器设置 → 整合 → Webhook → 新建 Webhook → 复制 Webhook URL。'],
   feishu: [
@@ -150,160 +150,56 @@ export function emptyChannelFormValues(): NotificationChannelFormValues {
   }
 }
 
+const channelFormWithName = (name: string): NotificationChannelFormValues => ({
+  ...emptyChannelFormValues(),
+  name,
+})
+
 /** 编辑时的初始草稿：只回填名称，凭据不回显（也不进入表单值）。 */
 export function initialChannelFormValues(
   channel?: NotificationChannelDto | null,
 ): NotificationChannelFormValues {
-  return { ...emptyChannelFormValues(), name: channel?.name ?? '' }
+  return channelFormWithName(channel?.name ?? '')
 }
 
 /** 切换渠道类型时保留名称、清空配置字段，避免把上一类型的输入带到新类型。 */
 export function withChannelTypeChanged(
   values: NotificationChannelFormValues,
 ): NotificationChannelFormValues {
-  return { ...emptyChannelFormValues(), name: values.name }
+  return channelFormWithName(values.name)
 }
 
-const parseHttpUrl = (value: string): URL | null => {
-  if (!/^https?:\/\//i.test(value)) return null
-  try {
-    const url = new URL(value)
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url : null
-  } catch {
-    return null
-  }
+/** 各渠道类型必填配置字段为空时的提示。 */
+const REQUIRED_CONFIG_MESSAGES: Record<
+  NotificationChannelType,
+  Partial<Record<NotificationChannelConfigField, string>>
+> = {
+  webhook: { url: '请输入接收地址' },
+  telegram: { botToken: '请输入 Bot Token', chatId: '请输入 Chat ID' },
+  discord: { webhookUrl: '请输入Discord Webhook 地址' },
+  feishu: { webhookUrl: '请输入飞书 Webhook 地址' },
+  dingtalk: { webhookUrl: '请输入钉钉 Webhook 地址' },
 }
 
-const hasUrlCredentials = (url: URL) => url.username.length > 0 || url.password.length > 0
-
-function webhookUrlError(value: string): string | null {
-  const trimmed = value.trim()
-  if (trimmed.length === 0) return '请输入接收地址'
-  if (trimmed.length > NOTIFICATION_URL_MAX_LENGTH)
-    return `Webhook 地址最多 ${NOTIFICATION_URL_MAX_LENGTH} 个字符`
-  const url = parseHttpUrl(trimmed)
-  if (!url) return 'Webhook 地址必须是 http:// 或 https:// 开头的完整网址'
-  if (hasUrlCredentials(url)) return 'Webhook 地址不能包含用户名或密码'
-  if (isBlockedWebhookHost(url.hostname)) return 'Webhook 地址不能指向本机、回环或链路本地主机'
-  return null
-}
-
-const hasNoQueryOrHash = (url: URL, value: string) =>
-  url.search === '' && url.hash === '' && !value.includes('?') && !value.includes('#')
-
-function officialWebhookUrlError(
-  label: string,
-  value: string,
-  hosts: readonly string[],
-  validate: (url: URL, value: string) => boolean,
-): string | null {
-  const trimmed = value.trim()
-  if (trimmed.length === 0) return `请输入${label}`
-  if (trimmed.length > NOTIFICATION_URL_MAX_LENGTH)
-    return `${label}最多 ${NOTIFICATION_URL_MAX_LENGTH} 个字符`
-  if (!/^https:\/\//i.test(trimmed) || /\s/.test(trimmed))
-    return `${label}必须是 https:// 开头的完整网址`
-  let url: URL
-  try {
-    url = new URL(trimmed)
-  } catch {
-    return `${label}格式无效`
-  }
-  if (
-    url.protocol !== 'https:' ||
-    hasUrlCredentials(url) ||
-    url.port !== '' ||
-    !hosts.includes(url.hostname) ||
-    !validate(url, trimmed)
-  ) {
-    return `${label}格式无效`
-  }
-  return null
-}
-
-function discordWebhookUrlError(value: string): string | null {
-  return officialWebhookUrlError(
-    'Discord Webhook 地址',
-    value,
-    ['discord.com'],
-    (url, raw) =>
-      hasNoQueryOrHash(url, raw) &&
-      /^\/api\/webhooks\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(url.pathname),
-  )
-}
-
-function feishuWebhookUrlError(value: string): string | null {
-  return officialWebhookUrlError(
-    '飞书 Webhook 地址',
-    value,
-    ['open.feishu.cn', 'open.larksuite.com'],
-    (url, raw) =>
-      hasNoQueryOrHash(url, raw) &&
-      /^\/open-apis\/bot\/v2\/hook\/[A-Za-z0-9-]{16,64}$/.test(url.pathname),
-  )
-}
-
-function dingtalkWebhookUrlError(value: string): string | null {
-  return officialWebhookUrlError('钉钉 Webhook 地址', value, ['oapi.dingtalk.com'], (url, raw) => {
-    return (
-      url.pathname === '/robot/send' &&
-      !raw.includes('#') &&
-      /^\?access_token=[A-Za-z0-9]{16,128}$/.test(url.search)
-    )
-  })
-}
-
-function secretError(value: string): string | null {
-  return value.trim().length > NOTIFICATION_SECRET_MAX_LENGTH
-    ? `密钥最多 ${NOTIFICATION_SECRET_MAX_LENGTH} 个字符`
-    : null
-}
-
-function telegramBotTokenError(value: string): string | null {
-  const trimmed = value.trim()
-  if (trimmed.length === 0) return '请输入 Bot Token'
-  if (trimmed.length > 512) return 'Bot Token 最多 512 个字符'
-  if (!/^\d+:[A-Za-z0-9_-]+$/.test(trimmed)) return 'Bot Token 格式无效'
-  return null
-}
-
-function telegramChatIdError(value: string): string | null {
-  const trimmed = value.trim()
-  if (trimmed.length === 0) return '请输入 Chat ID'
-  if (trimmed.length > 64) return 'Chat ID 最多 64 个字符'
-  if (!/^-?\d+$/.test(trimmed)) return 'Chat ID 只能包含数字，可带负号'
-  return null
-}
-
-/** 校验渠道配置字段（不含名称）；规则与契约的配置校验保持一致。 */
+/** 校验渠道配置字段（不含名称）；规则与文案直接复用契约的配置校验。 */
 export function validateChannelConfig(
   type: NotificationChannelType,
   values: NotificationChannelFormValues,
 ): NotificationChannelFormErrors {
   const errors: NotificationChannelFormErrors = {}
-  const setError = (field: NotificationChannelConfigField, message: string | null) => {
-    if (message) errors[field] = message
-  }
-  switch (type) {
-    case 'webhook':
-      setError('url', webhookUrlError(values.url))
-      setError('secret', secretError(values.secret))
-      break
-    case 'telegram':
-      setError('botToken', telegramBotTokenError(values.botToken))
-      setError('chatId', telegramChatIdError(values.chatId))
-      break
-    case 'discord':
-      setError('webhookUrl', discordWebhookUrlError(values.webhookUrl))
-      break
-    case 'feishu':
-      setError('webhookUrl', feishuWebhookUrlError(values.webhookUrl))
-      setError('secret', secretError(values.secret))
-      break
-    case 'dingtalk':
-      setError('webhookUrl', dingtalkWebhookUrlError(values.webhookUrl))
-      setError('secret', secretError(values.secret))
-      break
+  const required = REQUIRED_CONFIG_MESSAGES[type]
+  const parsed = parseNotificationChannelConfig(type, buildChannelConfig(type, values))
+  for (const field of CHANNEL_CONFIG_FIELDS[type]) {
+    const requiredMessage = required[field.key]
+    if (requiredMessage !== undefined && values[field.key].trim().length === 0) {
+      errors[field.key] = requiredMessage
+      continue
+    }
+    if (parsed.success) continue
+    const issue = parsed.error.issues.find(
+      (candidate) => candidate.path[0] === 'config' && candidate.path[1] === field.key,
+    )
+    if (issue !== undefined) errors[field.key] = issue.message
   }
   return errors
 }

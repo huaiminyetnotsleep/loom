@@ -1,7 +1,8 @@
 import { domains, type Database } from '@loom/database/domains'
-import { notificationChannels, notificationRecords } from '@loom/database/notifications'
-import { daysUntilExpiry } from '@loom/contracts/domains'
+import { notificationRecords } from '@loom/database/notifications'
+import { daysUntilExpiry, formatExpiryDays } from '@loom/contracts/domains'
 import { shouldRemindExpiry, type NotificationContent } from '@loom/contracts/notifications'
+import { enqueueToEnabledChannels } from './enqueue.js'
 import { readNotificationSettings, siteHomeLink } from './service.js'
 
 /** 汇总里最多逐行列出的域名数，超出只追加总数量行（发送核心还会按渠道上限再截）。 */
@@ -18,11 +19,8 @@ export type DomainExpiryScanResult =
   | { status: 'skipped'; reason: DomainExpiryScanSkipReason }
   | { status: 'completed'; localDate: string; domainCount: number; inserted: number }
 
-const expiryLine = (name: string, daysLeft: number): string => {
-  if (daysLeft > 0) return `${name}：还有 ${daysLeft} 天到期`
-  if (daysLeft === 0) return `${name}：今天到期`
-  return `${name}：已过期 ${-daysLeft} 天`
-}
+const expiryLine = (name: string, daysLeft: number): string =>
+  `${name}：${formatExpiryDays(daysLeft)}`
 
 /**
  * 求最近一个不晚于现在的本地提醒时刻：现在的本地时间已过今天的提醒时刻就是今天的，
@@ -107,17 +105,12 @@ export async function runDomainExpiryScan(
   }
 
   const nowIso = new Date(nowMs).toISOString()
-  const enabled = await notificationChannels(db).listEnabled()
-  const inserted = await records.insertMany(
-    enabled.map((channel) => ({
-      channel_id: channel.id,
-      event_type: 'domain_expiry_digest',
-      event_key: eventKey,
-      payload: content,
-      next_attempt_at: nowIso,
-      created_at: nowIso,
-      updated_at: nowIso,
-    })),
+  const inserted = await enqueueToEnabledChannels(
+    db,
+    'domain_expiry_digest',
+    eventKey,
+    content,
+    nowIso,
   )
-  return { status: 'completed', localDate, domainCount: due.length, inserted: inserted.length }
+  return { status: 'completed', localDate, domainCount: due.length, inserted }
 }

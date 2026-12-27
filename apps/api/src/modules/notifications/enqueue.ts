@@ -1,9 +1,11 @@
-import type {
-  NotificationChannelType,
-  NotificationContent,
-  NotificationEventType,
-  NotificationSettings,
+import {
+  NOTIFICATION_CHANNEL_TYPE_LABELS,
+  type NotificationChannelType,
+  type NotificationContent,
+  type NotificationEventType,
+  type NotificationSettings,
 } from '@loom/contracts/notifications'
+import { toHex } from '@loom/contracts/auth'
 import type {
   OperationLogBrowser,
   OperationLogDeviceType,
@@ -18,19 +20,8 @@ import type { OperationLogRecordedListener } from '../operation-logs/service.js'
 export const OPERATION_NOTIFICATION_TITLE = 'Loom 关键操作'
 
 /** 生成指定字节数的随机小写十六进制串，用于测试消息 id 与渠道变更事件键后缀。 */
-export const randomHex = (byteLength: number): string => {
-  const bytes = new Uint8Array(byteLength)
-  crypto.getRandomValues(bytes)
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
-}
-
-export const NOTIFICATION_CHANNEL_TYPE_LABELS: Record<NotificationChannelType, string> = {
-  webhook: 'Webhook',
-  telegram: 'Telegram',
-  discord: 'Discord',
-  feishu: '飞书',
-  dingtalk: '钉钉',
-}
+export const randomHex = (byteLength: number): string =>
+  toHex(crypto.getRandomValues(new Uint8Array(byteLength)))
 
 const DEVICE_TYPE_LABELS: Record<OperationLogDeviceType, string> = {
   desktop: '桌面',
@@ -197,17 +188,17 @@ const notifiableOperation = (event: OperationLogEvent): NotifiableOperation | nu
   }
 }
 
-/** 给当前全部启用渠道各插一条待发送记录；没有启用渠道时不调用写入。 */
-const enqueueToEnabledChannels = async (
+/** 给当前全部启用渠道各插一条待发送记录并返回插入条数；没有启用渠道时不调用写入。 */
+export const enqueueToEnabledChannels = async (
   db: Database,
   eventType: NotificationEventType,
   eventKey: string,
   payload: NotificationContent,
   nowIso: string,
-): Promise<void> => {
+): Promise<number> => {
   const channels = await notificationChannels(db).listEnabled()
-  if (channels.length === 0) return
-  await notificationRecords(db).insertMany(
+  if (channels.length === 0) return 0
+  const inserted = await notificationRecords(db).insertMany(
     channels.map((channel) => ({
       channel_id: channel.id,
       event_type: eventType,
@@ -218,6 +209,7 @@ const enqueueToEnabledChannels = async (
       updated_at: nowIso,
     })),
   )
+  return inserted.length
 }
 
 export interface OperationLogNotifierOptions {

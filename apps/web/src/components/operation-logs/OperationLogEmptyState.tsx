@@ -14,17 +14,23 @@ export function OperationLogEmptyState({
   onClearFilters,
   className,
 }: OperationLogEmptyStateProps) {
-  return (
-    <ListEmptyState
-      filtered={filtered}
-      emptyIcon={History}
-      emptyTitle="暂无操作日志"
-      emptyDescription="操作记录自动保留 30 天，当前时间范围内还没有记录。"
-      filteredIcon={SearchX}
-      filteredTitle="没有符合条件的操作记录"
-      filteredDescription="试试调整时间范围、搜索词或筛选条件。"
-      onClearFilters={onClearFilters}
-      className={className}
-    />
-  )
+  const emptyProps = {
+    className,
+    emptyIcon: History,
+    emptyTitle: '暂无操作日志',
+    emptyDescription: '操作记录自动保留 30 天，当前时间范围内还没有记录。',
+  }
+  if (filtered) {
+    return (
+      <ListEmptyState
+        {...emptyProps}
+        filtered
+        filteredIcon={SearchX}
+        filteredTitle="没有符合条件的操作记录"
+        filteredDescription="试试调整时间范围、搜索词或筛选条件。"
+        onClearFilters={onClearFilters}
+      />
+    )
+  }
+  return <ListEmptyState {...emptyProps} />
 }

@@ -1,5 +1,5 @@
 import type { NotificationLastDeliveryDto, NotificationStatus } from '@loom/contracts/notifications'
-import { formatOperationLogLocalTime } from '@/components/operation-logs/operation-log-time'
+import { formatOperationLogLocalTime } from '@/lib/local-time'
 import { describeNotificationCode } from './notification-errors'
 import { NOTIFICATION_STATUS_LABELS } from './notification-labels'
 

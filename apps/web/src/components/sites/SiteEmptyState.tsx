@@ -16,19 +16,25 @@ export function SiteEmptyState({
   onCreate,
   className,
 }: SiteEmptyStateProps) {
-  return (
-    <ListEmptyState
-      filtered={filtered}
-      onClearFilters={onClearFilters}
-      className={className}
-      emptyIcon={AppWindow}
-      emptyTitle="还没有站点"
-      emptyDescription="添加第一个站点以集中管理入口与关联账号"
-      emptyActionLabel="新建站点"
-      onEmptyAction={onCreate}
-      filteredIcon={SearchX}
-      filteredTitle="没有符合条件的站点"
-      filteredDescription="换个关键词、分类或状态再试试"
-    />
-  )
+  const emptyProps = {
+    className,
+    emptyIcon: AppWindow,
+    emptyTitle: '还没有站点',
+    emptyDescription: '添加第一个站点以集中管理入口与关联账号',
+    emptyActionLabel: '新建站点',
+    onEmptyAction: onCreate,
+  }
+  if (filtered) {
+    return (
+      <ListEmptyState
+        {...emptyProps}
+        filtered
+        filteredIcon={SearchX}
+        filteredTitle="没有符合条件的站点"
+        filteredDescription="换个关键词、分类或状态再试试"
+        onClearFilters={onClearFilters}
+      />
+    )
+  }
+  return <ListEmptyState {...emptyProps} />
 }

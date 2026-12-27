@@ -376,7 +376,7 @@ describe('NotificationChannelFormDialog create rendering', () => {
     expect(markup).toContain('@BotFather')
     expect(markup).toContain('/newbot')
     expect(markup).toContain('https://api.telegram.org/bot&lt;你的 token&gt;/getUpdates')
-    expect(markup).toContain('message.chat.id')
+    expect(markup).toContain('result[].message.chat.id')
     // 群与频道的 Chat ID 是负数：不用数字键盘，保留可输入负号的默认键盘。
     expect(markup).not.toContain('inputmode="numeric"')
   })
@@ -497,6 +497,21 @@ describe('NotificationChannelFormDialog validation', () => {
     expect(markup).toContain('id="channel-form-botToken-error"')
     expect(markup).toContain('id="channel-form-chatId-error"')
     expect(markup).toContain('aria-describedby="channel-form-botToken-error"')
+    expect(mocks.mutateSave).not.toHaveBeenCalled()
+  })
+
+  it('shows an invalid whsec_ secret error under the secret field', () => {
+    chooseType('webhook')
+    changeField('channel-form-name', '通知')
+    changeField('channel-form-url', 'https://example.com/hook')
+    changeField('channel-form-secret', 'whsec_not!base64')
+    renderDialog()
+    submitForm()
+
+    const markup = renderDialog()
+    expect(markup).toContain('id="channel-form-secret-error"')
+    expect(markup).toContain('aria-describedby="channel-form-secret-error"')
+    expect(markup).toContain('以 whsec_ 开头的签名密钥，后面必须是 Base64 编码的内容')
     expect(mocks.mutateSave).not.toHaveBeenCalled()
   })
 

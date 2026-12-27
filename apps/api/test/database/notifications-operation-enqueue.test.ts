@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_NOTIFICATION_SETTINGS,
   type NotificationChannelDto,
+  type NotificationChannelListDto,
   type NotificationChannelType,
   type NotificationContent,
   type NotificationSettings,
@@ -809,6 +810,13 @@ for (const [name, createFixture] of fixtures) {
         )
         expect(createdResponse.status).toBe(201)
         const newChannel = await json<NotificationChannelDto>(createdResponse)
+        expect(newChannel.lastDelivery).toEqual({ status: 'pending', at: NOW_ISO, error: null })
+        const listResponse = await request(app, 'GET', '/api/notification-channels', { cookie })
+        expect(listResponse.status).toBe(200)
+        const listed = await json<NotificationChannelListDto>(listResponse)
+        expect(
+          listed.channels.find((channel) => channel.id === newChannel.id)?.lastDelivery,
+        ).toEqual(newChannel.lastDelivery)
         await expectChannelChangeRecords(
           fixture.db,
           'create',
@@ -831,6 +839,7 @@ for (const [name, createFixture] of fixtures) {
         )
         expect(createdDisabledResponse.status).toBe(201)
         const createdDisabled = await json<NotificationChannelDto>(createdDisabledResponse)
+        expect(createdDisabled.lastDelivery).toBeNull()
         await expectChannelChangeRecords(
           fixture.db,
           'create',

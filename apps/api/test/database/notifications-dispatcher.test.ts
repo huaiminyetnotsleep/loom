@@ -25,6 +25,7 @@ import {
   dispatchNotifications,
   dispatchNotificationsInBatches,
   NOTIFICATION_DISPATCH_PAYLOAD_FAILURE_WARNING,
+  NOTIFICATION_DISPATCH_RECORD_FAILURE_WARNING,
   NOTIFICATION_DISPATCH_SEND_FAILURE_WARNING,
   NOTIFICATION_DISPATCH_SETTINGS_FAILURE_WARNING,
   NOTIFICATION_RECORD_CLEANUP_LIMIT,
@@ -631,6 +632,62 @@ for (const [engine, createFixture] of fixtures) {
           updated_at: NOW,
         })
         expect(warn).toHaveBeenCalledWith(NOTIFICATION_DISPATCH_SETTINGS_FAILURE_WARNING)
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'warns and leaves the record claimed when handling one record throws, without blocking others',
+      async () => {
+        const { db } = fixture
+        await setSettings(db)
+        const failingChannel = await createChannel(db, { name: '渠道甲' })
+        const healthyChannel = await createChannel(db, { name: '渠道乙' })
+        const failingRecord = await insertRecord(db, failingChannel.id, 'failing-channel')
+        const healthyRecord = await insertRecord(db, healthyChannel.id, 'healthy-channel')
+        const fake = createFakeFetch(() => okResponse())
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+        const wrapped: Database = {
+          run(sql, parameters) {
+            return db.run(sql, parameters)
+          },
+          all<T>(sql: string, parameters?: SqlValue[]): Promise<T[]> {
+            if (
+              sql.includes('FROM notification_channels WHERE id = ?') &&
+              parameters?.[0] === failingChannel.id
+            ) {
+              return Promise.reject(new Error('SECRET-DB-CHANNEL-FAILURE'))
+            }
+            return db.all<T>(sql, parameters)
+          },
+        }
+
+        const result = await dispatchNotifications(wrapped, new Date(NOW_MS), {
+          limit: 10,
+          fetch: fake.fetch,
+        })
+
+        expect(result).toEqual({
+          status: 'completed',
+          sent: 1,
+          failed: 0,
+          retried: 0,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(fake.calls).toHaveLength(1)
+        expect(await readRecord(db, healthyRecord.id)).toMatchObject({
+          status: 'sent',
+          attempts: 1,
+          sent_at: NOW,
+        })
+        expect(await readRecord(db, failingRecord.id)).toMatchObject({
+          status: 'sending',
+          attempts: 1,
+          sent_at: null,
+        })
+        expect(warn.mock.calls).toEqual([[NOTIFICATION_DISPATCH_RECORD_FAILURE_WARNING]])
+        expect(JSON.stringify(warn.mock.calls)).not.toContain('SECRET-DB-CHANNEL-FAILURE')
       },
       slowTimeout.timeout,
     )

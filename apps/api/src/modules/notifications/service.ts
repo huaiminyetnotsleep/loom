@@ -5,17 +5,18 @@ import {
   notificationRecords,
   type NotificationChannelRecord,
   type NotificationChannelUpdateInput,
-  type NotificationRecord,
+  type NotificationLatestRecord,
 } from '@loom/database/notifications'
 import {
-  NOTIFICATION_CHANNEL_CONFIG_SCHEMAS,
-  NOTIFICATION_CHANNEL_TYPES,
+  NOTIFICATION_CHANNEL_TYPE_LABELS,
+  isNotificationChannelType,
   notificationChannelCreateSchema,
   notificationChannelHint,
   notificationChannelPatchSchema,
   notificationChannelTestRequestSchema,
   notificationSettingsSchema,
   parseNotificationSettings,
+  parseTypedNotificationChannelConfig,
   type NotificationChannelDto,
   type NotificationChannelListDto,
   type NotificationChannelTestResultDto,
@@ -26,12 +27,7 @@ import {
   type NotificationSettings,
 } from '@loom/contracts/notifications'
 import { encryptNotificationConfig, getOrCreateNotificationConfigKey } from './config-crypto.js'
-import {
-  enqueueChannelChange,
-  NOTIFICATION_CHANNEL_TYPE_LABELS,
-  randomHex,
-  type ChannelChangeNotification,
-} from './enqueue.js'
+import { enqueueChannelChange, randomHex, type ChannelChangeNotification } from './enqueue.js'
 import {
   sendNotification,
   sendNotificationWithConfig,
@@ -43,6 +39,7 @@ import {
   type ServiceIssues,
   type ServiceResult,
 } from '../shared/service-result.js'
+import { warnFixed } from '../shared/warn.js'
 
 /** 通知设置存在 app_settings 的固定键下，值即设置对象的 JSON。 */
 export const NOTIFICATION_SETTINGS_KEY = 'notifications.settings'
@@ -87,15 +84,6 @@ const testMessageContent = (
 const toTestResult = (result: NotificationSendResult): NotificationChannelTestResultDto =>
   result.ok ? { ok: true } : { ok: false, error: result.error }
 
-/** 输出固定告警；告警输出本身失败也不能掩盖读取失败或影响调用方。 */
-export const warnFixed = (message: string) => {
-  try {
-    console.warn(message)
-  } catch {
-    // 告警输出本身失败时忽略
-  }
-}
-
 const corruptedSettings = (): never => {
   warnFixed(NOTIFICATION_SETTINGS_CORRUPTED_WARNING)
   throw new Error('notification_settings_corrupted')
@@ -124,12 +112,9 @@ export async function readNotificationSettings(db: Database): Promise<Notificati
   }
 }
 
-const isChannelType = (value: unknown): value is NotificationChannelType =>
-  typeof value === 'string' && NOTIFICATION_CHANNEL_TYPES.some((type) => type === value)
-
 const channelTypeOf = (body: unknown): NotificationChannelType | null => {
   if (typeof body !== 'object' || body === null || !('type' in body)) return null
-  return isChannelType(body.type) ? body.type : null
+  return isNotificationChannelType(body.type) ? body.type : null
 }
 
 type ValidationIssue = {
@@ -189,38 +174,10 @@ const parseTypedChannelConfig = (
   type: NotificationChannelType,
   input: unknown,
 ): TypedConfigParseResult => {
-  switch (type) {
-    case 'webhook': {
-      const parsed = NOTIFICATION_CHANNEL_CONFIG_SCHEMAS.webhook.safeParse(input)
-      return parsed.success
-        ? { ok: true, value: { type, config: parsed.data } }
-        : { ok: false, issues: configIssues(type, parsed.error) }
-    }
-    case 'telegram': {
-      const parsed = NOTIFICATION_CHANNEL_CONFIG_SCHEMAS.telegram.safeParse(input)
-      return parsed.success
-        ? { ok: true, value: { type, config: parsed.data } }
-        : { ok: false, issues: configIssues(type, parsed.error) }
-    }
-    case 'discord': {
-      const parsed = NOTIFICATION_CHANNEL_CONFIG_SCHEMAS.discord.safeParse(input)
-      return parsed.success
-        ? { ok: true, value: { type, config: parsed.data } }
-        : { ok: false, issues: configIssues(type, parsed.error) }
-    }
-    case 'feishu': {
-      const parsed = NOTIFICATION_CHANNEL_CONFIG_SCHEMAS.feishu.safeParse(input)
-      return parsed.success
-        ? { ok: true, value: { type, config: parsed.data } }
-        : { ok: false, issues: configIssues(type, parsed.error) }
-    }
-    case 'dingtalk': {
-      const parsed = NOTIFICATION_CHANNEL_CONFIG_SCHEMAS.dingtalk.safeParse(input)
-      return parsed.success
-        ? { ok: true, value: { type, config: parsed.data } }
-        : { ok: false, issues: configIssues(type, parsed.error) }
-    }
-  }
+  const parsed = parseTypedNotificationChannelConfig(type, input)
+  return parsed.ok
+    ? { ok: true, value: parsed.value }
+    : { ok: false, issues: configIssues(type, { issues: parsed.issues }) }
 }
 
 /** 取或创建配置加密密钥；密钥不可用属于基础设施故障，向上抛出由入口按意外错误处理。 */
@@ -230,12 +187,14 @@ const loadConfigKey = async (db: Database, nowIso: string) => {
   return result.key
 }
 
-const deliveryOf = (record: NotificationRecord | undefined): NotificationLastDeliveryDto | null =>
+const deliveryOf = (
+  record: NotificationLatestRecord | undefined,
+): NotificationLastDeliveryDto | null =>
   record ? { status: record.status, at: record.updated_at, error: record.last_error } : null
 
 const toChannelDto = (
   record: NotificationChannelRecord,
-  latest: NotificationRecord | undefined,
+  latest: NotificationLatestRecord | undefined,
 ): NotificationChannelDto => ({
   id: record.id,
   type: record.type,
@@ -258,7 +217,7 @@ export function createNotificationService(db: Database, options: NotificationSer
   const recordsRepo = notificationRecords(db)
 
   const latestByChannel = async () => {
-    const latest = new Map<number, NotificationRecord>()
+    const latest = new Map<number, NotificationLatestRecord>()
     for (const record of await recordsRepo.latestPerChannel()) {
       latest.set(record.channel_id, record)
     }
@@ -279,6 +238,25 @@ export function createNotificationService(db: Database, options: NotificationSer
     } catch {
       warnFixed(NOTIFICATION_CHANNEL_CHANGE_ENQUEUE_FAILURE_WARNING)
     }
+  }
+
+  /** 发送一条测试消息（保存前测试与已保存渠道测试共用），不落库、不写通知记录。 */
+  const runTest = async (
+    type: NotificationChannelType,
+    send: (test: {
+      content: NotificationContent
+      eventId: string
+      now: string
+    }) => Promise<NotificationSendResult>,
+  ): Promise<NotificationServiceResult<NotificationChannelTestResultDto>> => {
+    const settings = await readNotificationSettings(db)
+    const current = now()
+    const result = await send({
+      content: testMessageContent(type, settings.siteUrl),
+      eventId: testEventId(current),
+      now: current.toISOString(),
+    })
+    return { ok: true, value: toTestResult(result) }
   }
 
   return {
@@ -340,7 +318,8 @@ export function createNotificationService(db: Database, options: NotificationSer
         { action: 'create', channelId: record.id, name: record.name, type: record.type },
         current,
       )
-      return { ok: true, value: toChannelDto(record, undefined) }
+      const latest = (await latestByChannel()).get(record.id)
+      return { ok: true, value: toChannelDto(record, latest) }
     },
 
     /**
@@ -423,18 +402,15 @@ export function createNotificationService(db: Database, options: NotificationSer
           error: 'invalid_request',
           issues: requestIssues(channelTypeOf(body), parsed.error),
         }
-      const settings = await readNotificationSettings(db)
-      const current = now()
-      const result = await sendNotificationWithConfig({
-        type: parsed.data.type,
-        config: parsed.data.config,
-        content: testMessageContent(parsed.data.type, settings.siteUrl),
-        eventId: testEventId(current),
-        eventType: 'test',
-        now: current.toISOString(),
-        fetch: options.fetch,
-      })
-      return { ok: true, value: toTestResult(result) }
+      return runTest(parsed.data.type, (test) =>
+        sendNotificationWithConfig({
+          type: parsed.data.type,
+          config: parsed.data.config,
+          eventType: 'test',
+          fetch: options.fetch,
+          ...test,
+        }),
+      )
     },
 
     /** 已保存渠道测试：解密该渠道配置发测试消息，不落库、不写通知记录。 */
@@ -445,19 +421,16 @@ export function createNotificationService(db: Database, options: NotificationSer
       if (id === null) return { ok: false, error: 'channel_not_found' }
       const channel = await channelsRepo.get(id)
       if (!channel) return { ok: false, error: 'channel_not_found' }
-      const settings = await readNotificationSettings(db)
-      const current = now()
-      const result = await sendNotification({
-        db,
-        type: channel.type,
-        configEncrypted: channel.config_encrypted,
-        content: testMessageContent(channel.type, settings.siteUrl),
-        eventId: testEventId(current),
-        eventType: 'test',
-        now: current.toISOString(),
-        fetch: options.fetch,
-      })
-      return { ok: true, value: toTestResult(result) }
+      return runTest(channel.type, (test) =>
+        sendNotification({
+          db,
+          type: channel.type,
+          configEncrypted: channel.config_encrypted,
+          eventType: 'test',
+          fetch: options.fetch,
+          ...test,
+        }),
+      )
     },
   }
 }

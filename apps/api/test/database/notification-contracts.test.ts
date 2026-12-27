@@ -3,6 +3,7 @@ import {
   DEFAULT_NOTIFICATION_SETTINGS,
   EXPIRY_REMINDER_DAILY_WINDOW_DAYS,
   EXPIRY_REMINDER_MILESTONE_DAYS,
+  INVALID_STANDARD_WEBHOOK_SECRET_MESSAGE,
   NOTIFICATION_MAX_ATTEMPTS,
   NOTIFICATION_RETRY_DELAYS_MS,
   NOTIFICATION_STUCK_MS,
@@ -60,6 +61,40 @@ describe('notification channel config contract', () => {
         webhookUrl: 'https://discord.com/api/webhooks/123456/abcDEF_-123',
       }).success,
     ).toBe(true)
+  })
+
+  it('validates whsec_ webhook secrets as strict non-empty base64 while allowing plain strings', () => {
+    for (const secret of ['whsec_YWJjZA==', 'whsec_AAAA', 'plain secret ! not base64']) {
+      expect(create('webhook', { url: validConfigs.webhook.url, secret }).success, secret).toBe(
+        true,
+      )
+    }
+    for (const secret of ['whsec_', 'whsec_abc', 'whsec_====', 'whsec_not!base64']) {
+      const result = create('webhook', { url: validConfigs.webhook.url, secret })
+      expect(result.success, secret).toBe(false)
+      if (!result.success) {
+        expect(result.error.issues, secret).toContainEqual(
+          expect.objectContaining({
+            path: ['config', 'secret'],
+            message: INVALID_STANDARD_WEBHOOK_SECRET_MESSAGE,
+          }),
+        )
+      }
+
+      const configResult = parseNotificationChannelConfig('webhook', {
+        url: validConfigs.webhook.url,
+        secret,
+      })
+      expect(configResult.success, secret).toBe(false)
+      if (!configResult.success) {
+        expect(configResult.error.issues, secret).toContainEqual(
+          expect.objectContaining({
+            path: ['config', 'secret'],
+            message: INVALID_STANDARD_WEBHOOK_SECRET_MESSAGE,
+          }),
+        )
+      }
+    }
   })
 
   it('rejects wrong host prefixes and empty suffixes', () => {

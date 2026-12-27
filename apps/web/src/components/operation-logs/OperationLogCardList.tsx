@@ -14,7 +14,7 @@ import {
 } from './operation-log-labels'
 import { OperationLogObjectValue } from './OperationLogObjectValue'
 import { OperationLogResultBadge } from './OperationLogResultBadge'
-import { formatOperationLogLocalTime } from './operation-log-time'
+import { formatOperationLogLocalTime } from '@/lib/local-time'
 
 export interface OperationLogCardListProps {
   logs: readonly OperationLogSummaryDto[]

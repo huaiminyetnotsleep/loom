@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { describeOperationLogTime, formatOperationLogLocalTime } from '../operation-log-time'
+import { formatOperationLogLocalTime } from '@/lib/local-time'
+import { describeOperationLogTime } from '../operation-log-time'
 
 const NEW_YORK = 'America/New_York'
 const KOLKATA = 'Asia/Kolkata'

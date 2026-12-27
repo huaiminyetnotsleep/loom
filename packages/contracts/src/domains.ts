@@ -293,7 +293,7 @@ export function todayUtc(): string {
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /** 把 YYYY-MM-DD 解析为 UTC 当日零点的时间戳；格式非法时返回 NaN。 */
-function parseUtcDay(date: string): number {
+export function parseUtcDay(date: string): number {
   return Date.parse(`${date}T00:00:00Z`)
 }
 
@@ -302,6 +302,13 @@ export function daysUntilExpiry(expiresOn: string, today: string = todayUtc()): 
   const expiresAt = parseUtcDay(expiresOn)
   const todayAt = parseUtcDay(today)
   return Math.round((expiresAt - todayAt) / DAY_MS)
+}
+
+/** 剩余天数的中文到期倒计时文案；负数表示已过期。 */
+export function formatExpiryDays(daysLeft: number): string {
+  if (daysLeft < 0) return `已过期 ${Math.abs(daysLeft)} 天`
+  if (daysLeft === 0) return '今天到期'
+  return `还有 ${daysLeft} 天到期`
 }
 
 /** 按 UTC 日历日期增减天数并返回 YYYY-MM-DD。 */

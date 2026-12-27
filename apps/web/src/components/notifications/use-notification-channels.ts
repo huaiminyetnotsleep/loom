@@ -1,4 +1,3 @@
-import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { NotificationChannelDto } from '@loom/contracts/notifications'
 import {
@@ -8,6 +7,7 @@ import {
   updateNotificationChannel,
 } from '@/api'
 import { ApiError } from '@/api/client'
+import { usePendingIds } from '@/components/shared/use-pending-ids'
 import {
   describeNotificationCode,
   describeNotificationError,
@@ -25,30 +25,6 @@ interface ToggleChannelVariables {
   enabled: boolean
 }
 
-/** 记录正在进行中的渠道 id：ref 同步拦截重复触发，state 驱动按钮/开关的进行中外观。 */
-function usePendingChannelIds() {
-  const [ids, setIds] = useState<ReadonlySet<number>>(() => new Set())
-  const pendingRef = useRef<Set<number>>(new Set())
-
-  const begin = (id: number) => {
-    if (pendingRef.current.has(id)) return false
-    pendingRef.current.add(id)
-    setIds((previous) => new Set(previous).add(id))
-    return true
-  }
-
-  const end = (id: number) => {
-    pendingRef.current.delete(id)
-    setIds((previous) => {
-      const next = new Set(previous)
-      next.delete(id)
-      return next
-    })
-  }
-
-  return { ids, begin, end }
-}
-
 /**
  * 通知渠道列表与行内操作：启用开关直接 PATCH { enabled }，发送测试走渠道的 /test 接口。
  * 同一渠道正在请求时忽略重复触发（ref 同步拦截），其他渠道互不影响，结果统一用 toast 提示；
@@ -60,8 +36,8 @@ export function useNotificationChannels() {
     queryKey: notificationChannelsQueryKey,
     queryFn: listNotificationChannels,
   })
-  const toggling = usePendingChannelIds()
-  const testing = usePendingChannelIds()
+  const toggling = usePendingIds()
+  const testing = usePendingIds()
 
   const invalidateChannels = () =>
     queryClient.invalidateQueries({ queryKey: notificationChannelsQueryKey })
@@ -84,7 +60,7 @@ export function useNotificationChannels() {
       notifyChannelToggleFailed(channel.name, enabled, describeNotificationError(error, '操作失败'))
     },
     onSettled: (_data, _error, { channel }) => {
-      toggling.end(channel.id)
+      toggling.release(channel.id)
     },
   })
 
@@ -100,7 +76,7 @@ export function useNotificationChannels() {
       notifyChannelTestFailed(channel.name, describeNotificationError(error, '发送测试失败'))
     },
     onSettled: (_data, _error, channel) => {
-      testing.end(channel.id)
+      testing.release(channel.id)
     },
   })
 

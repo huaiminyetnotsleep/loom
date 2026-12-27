@@ -15,7 +15,8 @@ import {
   type NotificationRecordsRepository,
 } from '@loom/database/notifications'
 import { sendNotification, type NotificationSendResult } from './sender.js'
-import { readNotificationSettings, warnFixed } from './service.js'
+import { readNotificationSettings } from './service.js'
+import { warnFixed } from '../shared/warn.js'
 
 /** 写操作成功后在后台派发时每批最多处理的记录数。 */
 export const NOTIFICATION_POST_WRITE_DISPATCH_LIMIT = 10

@@ -20,6 +20,7 @@ import {
   startNotificationTick,
   startOperationLogCleanup,
 } from '../src/platform/node-runtime.js'
+import { startNodeBackgroundTasks } from '../src/node-background.js'
 import { applyFixtureMigrations, sqliteFixture } from './helpers/database.js'
 
 /** 构造一个真实请求上下文，供平台辅助函数直接调用。 */
@@ -243,6 +244,72 @@ describe('startOperationLogCleanup', () => {
       expect(await names()).toEqual(['fresh.example'])
       expect(console.warn).not.toHaveBeenCalledWith(OPERATION_LOG_CLEANUP_FAILURE_WARNING)
       stop()
+    } finally {
+      await fixture.close()
+    }
+  })
+})
+
+describe('startNodeBackgroundTasks', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('wires startup operation log cleanup, notification cleanup and five-minute ticks', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-27T10:32:00.000Z'))
+    const fixture = await sqliteFixture()
+    try {
+      await applyFixtureMigrations(fixture.db)
+      const nowMs = Date.parse('2026-12-27T10:32:00.000Z')
+      const nowIso = new Date(nowMs).toISOString()
+      const oldIso = new Date(nowMs - 31 * OPERATION_LOG_DAY_MS).toISOString()
+      const stuckIso = new Date(nowMs - 6 * 60 * 1000).toISOString()
+      await fixture.db.run(
+        `INSERT INTO notification_channels (type, name, config_encrypted, hint, enabled, created_at, updated_at)
+         VALUES ('webhook', 'Webhook', 'v1:AAAA', '****1234', 1, ?, ?)`,
+        [nowIso, nowIso],
+      )
+      const [channel] = await fixture.db.all<{ id: number }>(
+        'SELECT id FROM notification_channels ORDER BY id LIMIT 1',
+      )
+      if (!channel) throw new Error('channel missing')
+      const payload = JSON.stringify({ title: '记录', lines: [] })
+      const insertRecord = (eventKey: string, status: string, attempts: number, at: string) =>
+        fixture.db.run(
+          `INSERT INTO notification_records (channel_id, event_type, event_key, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at, sent_at)
+           VALUES (?, 'operation', ?, ?, ?, ?, ?, NULL, ?, ?, NULL)`,
+          [channel.id, eventKey, payload, status, attempts, at, at, at],
+        )
+      await insertRecord('old-record', 'sent', 1, oldIso)
+      await insertRecord('stuck-record', 'sending', 1, stuckIso)
+
+      const cleanupRun = vi.fn(async () => ({ ok: true }))
+      const stop = startNodeBackgroundTasks(fixture.db, { run: cleanupRun })
+      expect(cleanupRun).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(0)
+
+      const events = () =>
+        fixture.db.all<{ event_key: string; status: string; updated_at: string }>(
+          'SELECT event_key, status, updated_at FROM notification_records ORDER BY id',
+        )
+      expect(await events()).toEqual([
+        { event_key: 'stuck-record', status: 'sending', updated_at: stuckIso },
+      ])
+
+      await vi.advanceTimersByTimeAsync(3 * 60 * 1000)
+      expect(await events()).toEqual([
+        {
+          event_key: 'stuck-record',
+          status: 'pending',
+          updated_at: '2026-12-27T10:35:00.000Z',
+        },
+      ])
+      expect(cleanupRun).toHaveBeenCalledTimes(1)
+
+      stop()
+      expect(vi.getTimerCount()).toBe(0)
     } finally {
       await fixture.close()
     }
