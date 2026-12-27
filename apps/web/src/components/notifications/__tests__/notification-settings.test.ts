@@ -26,6 +26,24 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const TZ_CASES = [
+  { timeZone: 'Asia/Shanghai', jsOffset: -480, expected: 480 },
+  { timeZone: 'America/New_York', jsOffset: 300, expected: -300 },
+  { timeZone: 'UTC', jsOffset: 0, expected: 0 },
+] as const
+
+/** 临时钉死进程时区，结束后恢复原值，避免断言依赖运行机器的时区。 */
+function withSystemTimeZone<T>(timeZone: string, run: () => T): T {
+  const original = process.env.TZ
+  process.env.TZ = timeZone
+  try {
+    return run()
+  } finally {
+    if (original === undefined) delete process.env.TZ
+    else process.env.TZ = original
+  }
+}
+
 describe('initialSettingsFormValues', () => {
   it('copies only the editable fields from the settings object', () => {
     const values = initialSettingsFormValues(settings)
@@ -68,21 +86,42 @@ describe('contractTzOffset', () => {
 })
 
 describe('settingsClientContext', () => {
-  it('uses -getTimezoneOffset() and the provided origin', () => {
-    const now = new Date()
-    const context = settingsClientContext(now, 'https://loom.example')
+  it.each(TZ_CASES)(
+    'converts $timeZone to the east-positive tzOffset $expected with the provided origin',
+    ({ timeZone, jsOffset, expected }) => {
+      const context = withSystemTimeZone(timeZone, () => {
+        const now = new Date('2026-12-27T12:00:00.000Z')
+        // 先确认进程已按钉死的时区计算 JS 偏移，避免断言跟随运行环境。
+        expect(now.getTimezoneOffset()).toBe(jsOffset)
+        return settingsClientContext(now, 'https://loom.example')
+      })
 
-    expect(context.tzOffset).toBe(-now.getTimezoneOffset())
-    expect(context.tzOffset).toBe(contractTzOffset(now.getTimezoneOffset()))
-    expect(context.siteUrl).toBe('https://loom.example')
+      expect(context.tzOffset).toBe(expected)
+      expect(context.siteUrl).toBe('https://loom.example')
+    },
+  )
+
+  it('returns positive zero rather than -0 in UTC', () => {
+    const context = withSystemTimeZone('UTC', () => {
+      const now = new Date('2026-12-27T12:00:00.000Z')
+      expect(now.getTimezoneOffset()).toBe(0)
+      return settingsClientContext(now, 'https://loom.example')
+    })
+
+    expect(Object.is(context.tzOffset, 0)).toBe(true)
   })
 
   it('reads window.location.origin when no origin is passed', () => {
     vi.stubGlobal('window', { location: { origin: 'https://app.example' } })
-    const now = new Date()
 
-    expect(settingsClientContext(now)).toEqual({
-      tzOffset: -now.getTimezoneOffset(),
+    const context = withSystemTimeZone('Asia/Shanghai', () => {
+      const now = new Date('2026-12-27T12:00:00.000Z')
+      expect(now.getTimezoneOffset()).toBe(-480)
+      return settingsClientContext(now)
+    })
+
+    expect(context).toEqual({
+      tzOffset: 480,
       siteUrl: 'https://app.example',
     })
   })
