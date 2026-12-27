@@ -52,13 +52,14 @@ const latestReminderMoment = (
  * 到期提醒扫描（可被定时任务用注入的当前时间直接调用）：
  * 1. 总开关关闭 → 跳过，不读域名表；
  * 2. 取最近一个不晚于现在的本地提醒时刻；现在比它晚超过 6 小时 → 跳过（太晚了，不补发）；
- * 3. 通知记录里已有该日期的有效汇总（任意渠道，状态 pending/sending/sent/failed）→ 跳过
- *    （已经提醒过），不再重算或插入；cancelled 或 expired 的不算，重新入队时由唯一键复活
- *    同渠道的旧记录；
+ * 3. 通知记录里已有目标提醒时刻所属 UTC 日期的有效汇总（任意渠道，状态
+ *    pending/sending/sent/failed）→ 跳过（已经提醒过），不再重算或插入；cancelled 或 expired
+ *    的不算，重新入队时由唯一键复活同渠道的旧记录；
  * 4. 剩余天数按目标提醒时刻的 UTC 日期与契约 `daysUntilExpiry` 计算，用 `shouldRemindExpiry`
  *    筛出该提醒日期该提醒的域名；按剩余天数升序拼一条汇总，给每个启用渠道插入或复活一条
- *    待发送记录；事件键用提醒所属那一天（`expiry:<localDate>`），同一天重复扫描由有效记录
- *    挡住。准点运行与之后补发得到同一份内容，每个提醒日期对应唯一的 UTC 日期。
+ *    待发送记录；事件键同样用目标提醒时刻的 UTC 日期（`expiry:<YYYY-MM-DD>`），同一 UTC 日期
+ *    重复扫描（包括改提醒时间或时区后仍落在同一 UTC 日期）由有效记录挡住。准点运行与之后
+ *    补发得到同一份内容，每个提醒日期对应唯一的 UTC 日期。
  */
 export async function runDomainExpiryScan(
   db: Database,
@@ -80,16 +81,16 @@ export async function runDomainExpiryScan(
     return { status: 'skipped', reason: 'too_late' }
   }
 
-  const eventKey = `expiry:${localDate}`
+  const reminderDate = new Date(reminderMs).toISOString().slice(0, 10)
+  const eventKey = `expiry:${reminderDate}`
   const records = notificationRecords(db)
   if (await records.existsByEvent('domain_expiry_digest', eventKey)) {
     return { status: 'skipped', reason: 'already_reminded' }
   }
 
-  const today = new Date(reminderMs).toISOString().slice(0, 10)
   const due = (await domains(db).listExpiryCandidates())
     .filter((row) => typeof row.expires_on === 'string' && row.expires_on.length > 0)
-    .map((row) => ({ ...row, daysLeft: daysUntilExpiry(row.expires_on, today) }))
+    .map((row) => ({ ...row, daysLeft: daysUntilExpiry(row.expires_on, reminderDate) }))
     .filter((row) => shouldRemindExpiry(row.daysLeft))
     .sort((a, b) => a.daysLeft - b.daysLeft || a.id - b.id)
   if (due.length === 0) return { status: 'skipped', reason: 'no_due_domains' }

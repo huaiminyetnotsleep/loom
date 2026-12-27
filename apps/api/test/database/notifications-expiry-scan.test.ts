@@ -371,7 +371,7 @@ for (const [name, createFixture] of fixtures) {
     )
 
     it(
-      'uses the local date for the reminder schedule and event key while days left follow the UTC date of the reminder moment',
+      'uses the local date for the reminder schedule while days left and event key follow the UTC date of the reminder moment',
       async () => {
         fixture = await createFixture()
         await applyFixtureMigrations(fixture.db)
@@ -379,7 +379,7 @@ for (const [name, createFixture] of fixtures) {
         await setSettings(fixture.db, settings({ reminderTime: '07:00', tzOffset: 480 }))
         await createChannel(fixture.db, '东八区')
         // 目标提醒时刻是本地 12-27 07:00（UTC 12-26 23:00），其 UTC 日期 2026-12-26 正好 30 天；
-        // 若误用本地日期会变成 29 天而漏发。
+        // 若误用本地日期会变成 29 天而漏发。事件键也使用这个 UTC 日期。
         await addDomain(fixture.db, 'east.example', '2027-01-25')
 
         const early = await runDomainExpiryScan(fixture.db, new Date('2026-12-26T22:50:00.000Z'))
@@ -394,7 +394,7 @@ for (const [name, createFixture] of fixtures) {
           inserted: 1,
         })
         const rows = await recordsOf(fixture.db)
-        expect(rows[0].event_key).toBe('expiry:2026-12-27')
+        expect(rows[0].event_key).toBe('expiry:2026-12-26')
         expect(payloadOf(rows[0]).lines).toEqual(['east.example：还有 30 天到期'])
       },
       slowTimeout.timeout,
@@ -457,7 +457,7 @@ for (const [name, createFixture] of fixtures) {
         })
         const rows = await recordsOf(fixture.db)
         expect(rows).toHaveLength(1)
-        expect(rows[0].event_key).toBe('expiry:2026-12-26')
+        expect(rows[0].event_key).toBe('expiry:2026-12-27')
         expect(payloadOf(rows[0]).lines).toEqual(['west8.example：还有 30 天到期'])
 
         // 跨过本地午夜进入 2026-12-27 00:00，当天 23:00 还没到：最近提醒仍是前一天 23:00，
@@ -540,7 +540,7 @@ for (const [name, createFixture] of fixtures) {
         expect(rows).toHaveLength(1)
         const row = rows[0]
         if (!row) throw new Error('record missing')
-        expect(row.event_key).toBe('expiry:2026-12-28')
+        expect(row.event_key).toBe('expiry:2026-12-27')
         expect(payloadOf(row).lines).toEqual(['milestone.example：还有 30 天到期'])
         expect(
           rows.filter((item) =>
@@ -577,13 +577,167 @@ for (const [name, createFixture] of fixtures) {
         expect(rows).toHaveLength(1)
         const row = rows[0]
         if (!row) throw new Error('record missing')
-        expect(row.event_key).toBe('expiry:2026-12-28')
+        expect(row.event_key).toBe('expiry:2026-12-27')
         expect(payloadOf(row).lines).toEqual(['milestone.example：还有 30 天到期'])
         expect(
           rows.filter((item) =>
             payloadOf(item).lines.some((line) => line.includes('还有 30 天到期')),
           ),
         ).toHaveLength(1)
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'does not remind the 30-day milestone twice when the reminder time moves earlier on the same UTC date',
+      async () => {
+        fixture = await createFixture()
+        await applyFixtureMigrations(fixture.db)
+        await setSettings(fixture.db, settings({ reminderTime: '09:00', tzOffset: 480 }))
+        await createChannel(fixture.db, '东八区')
+        await addDomain(fixture.db, 'milestone.example', '2027-01-26')
+
+        // 本地 2026-12-27 09:00（UTC 2026-12-27 01:00）：准点提醒。
+        const first = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T01:00:00.000Z'))
+        expect(first).toEqual({
+          status: 'completed',
+          localDate: '2026-12-27',
+          domainCount: 1,
+          inserted: 1,
+        })
+        const firstRows = await recordsOf(fixture.db)
+        expect(firstRows).toHaveLength(1)
+        const firstRow = firstRows[0]
+        if (!firstRow) throw new Error('record missing')
+        expect(firstRow.event_key).toBe('expiry:2026-12-27')
+        expect(payloadOf(firstRow).lines).toEqual(['milestone.example：还有 30 天到期'])
+
+        // 同一天把提醒时间改到 00:30：本地 2026-12-28 00:30（UTC 2026-12-27 16:30），
+        // 目标提醒时刻的 UTC 日期仍是 2026-12-27，不该再提醒一次。
+        await setSettings(fixture.db, settings({ reminderTime: '00:30', tzOffset: 480 }))
+        const second = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T16:30:00.000Z'))
+        expect(second).toEqual({ status: 'skipped', reason: 'already_reminded' })
+        const rows = await recordsOf(fixture.db)
+        expect(rows).toHaveLength(1)
+        expect(rows[0]).toEqual(firstRow)
+        expect(
+          rows.filter((item) =>
+            payloadOf(item).lines.some((line) => line.includes('还有 30 天到期')),
+          ),
+        ).toHaveLength(1)
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'does not remind the 14-day milestone twice when the reminder time moves earlier on the same UTC date',
+      async () => {
+        fixture = await createFixture()
+        await applyFixtureMigrations(fixture.db)
+        await setSettings(fixture.db, settings({ reminderTime: '09:00', tzOffset: 480 }))
+        await createChannel(fixture.db, '东八区')
+        await addDomain(fixture.db, 'milestone.example', '2027-01-10')
+
+        // 本地 2026-12-27 09:00（UTC 2026-12-27 01:00）：准点提醒。
+        const first = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T01:00:00.000Z'))
+        expect(first).toEqual({
+          status: 'completed',
+          localDate: '2026-12-27',
+          domainCount: 1,
+          inserted: 1,
+        })
+        const firstRows = await recordsOf(fixture.db)
+        expect(firstRows).toHaveLength(1)
+        const firstRow = firstRows[0]
+        if (!firstRow) throw new Error('record missing')
+        expect(firstRow.event_key).toBe('expiry:2026-12-27')
+        expect(payloadOf(firstRow).lines).toEqual(['milestone.example：还有 14 天到期'])
+
+        // 同一天把提醒时间改到 00:30：本地 2026-12-28 00:30（UTC 2026-12-27 16:30），
+        // 目标提醒时刻的 UTC 日期仍是 2026-12-27，不该再提醒一次。
+        await setSettings(fixture.db, settings({ reminderTime: '00:30', tzOffset: 480 }))
+        const second = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T16:30:00.000Z'))
+        expect(second).toEqual({ status: 'skipped', reason: 'already_reminded' })
+        const rows = await recordsOf(fixture.db)
+        expect(rows).toHaveLength(1)
+        expect(rows[0]).toEqual(firstRow)
+        expect(
+          rows.filter((item) =>
+            payloadOf(item).lines.some((line) => line.includes('还有 14 天到期')),
+          ),
+        ).toHaveLength(1)
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'does not remind the same milestone twice after the timezone offset changes from +480 to 0',
+      async () => {
+        fixture = await createFixture()
+        await applyFixtureMigrations(fixture.db)
+        await setSettings(fixture.db, settings({ reminderTime: '00:30', tzOffset: 480 }))
+        await createChannel(fixture.db, '东八区')
+        await addDomain(fixture.db, 'milestone.example', '2027-01-26')
+
+        // 本地 2026-12-28 00:30（UTC 2026-12-27 16:30）：准点提醒。
+        const first = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T16:30:00.000Z'))
+        expect(first).toEqual({
+          status: 'completed',
+          localDate: '2026-12-28',
+          domainCount: 1,
+          inserted: 1,
+        })
+        const firstRows = await recordsOf(fixture.db)
+        expect(firstRows).toHaveLength(1)
+        const firstRow = firstRows[0]
+        if (!firstRow) throw new Error('record missing')
+        expect(firstRow.event_key).toBe('expiry:2026-12-27')
+        expect(payloadOf(firstRow).lines).toEqual(['milestone.example：还有 30 天到期'])
+
+        // 时区改成 UTC，提醒时间 23:00：UTC 2026-12-27 23:00 的本地日期是 2026-12-27，
+        // 目标提醒时刻的 UTC 日期仍是 2026-12-27，不该再提醒一次。
+        await setSettings(fixture.db, settings({ reminderTime: '23:00', tzOffset: 0 }))
+        const second = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T23:00:00.000Z'))
+        expect(second).toEqual({ status: 'skipped', reason: 'already_reminded' })
+        const rows = await recordsOf(fixture.db)
+        expect(rows).toHaveLength(1)
+        expect(rows[0]).toEqual(firstRow)
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'does not remind the same milestone twice after the timezone offset changes from +480 to -480',
+      async () => {
+        fixture = await createFixture()
+        await applyFixtureMigrations(fixture.db)
+        await setSettings(fixture.db, settings({ reminderTime: '09:00', tzOffset: 480 }))
+        await createChannel(fixture.db, '跨时区')
+        await addDomain(fixture.db, 'milestone.example', '2027-01-26')
+
+        // 本地 2026-12-27 09:00（UTC 2026-12-27 01:00）：准点提醒。
+        const first = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T01:00:00.000Z'))
+        expect(first).toEqual({
+          status: 'completed',
+          localDate: '2026-12-27',
+          domainCount: 1,
+          inserted: 1,
+        })
+        const firstRows = await recordsOf(fixture.db)
+        expect(firstRows).toHaveLength(1)
+        const firstRow = firstRows[0]
+        if (!firstRow) throw new Error('record missing')
+        expect(firstRow.event_key).toBe('expiry:2026-12-27')
+        expect(payloadOf(firstRow).lines).toEqual(['milestone.example：还有 30 天到期'])
+
+        // 时区改成 UTC-8，提醒时间 23:00：本地 2026-12-26 23:00（UTC 2026-12-27 07:00），
+        // 目标提醒时刻的 UTC 日期仍是 2026-12-27，不该再提醒一次。
+        await setSettings(fixture.db, settings({ reminderTime: '23:00', tzOffset: -480 }))
+        const second = await runDomainExpiryScan(fixture.db, new Date('2026-12-27T07:00:00.000Z'))
+        expect(second).toEqual({ status: 'skipped', reason: 'already_reminded' })
+        const rows = await recordsOf(fixture.db)
+        expect(rows).toHaveLength(1)
+        expect(rows[0]).toEqual(firstRow)
       },
       slowTimeout.timeout,
     )
