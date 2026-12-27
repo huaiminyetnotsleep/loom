@@ -39,6 +39,7 @@
 | sites    | `create` success、`update` success、`toggle_active` success、`delete` success、`batch_delete` success、`set_accounts` success / partial | 实际新建、编辑、仅启停、确实删除一行、批量删除 1–1000 行、站点账号名单的实际增减与部分完成 |
 | accounts | `create` success、`update` success、`toggle_active` success、`delete` success                                                           | 实际新建、编辑、仅启停、确实删除一行；账号事件只有编号，`object_name` 恒为 null            |
 
+- 通知渠道与通知设置不在上表模块中：新建、更新、删除通知渠道和保存通知设置都不写操作日志。通知渠道的变更在请求内直接入队通知，见[通知](notifications.md)。
 - 实际变化与归因（只依据本请求已确认的写入与规范化快照，不让事后的整行回读决定归因）：
   - 单对象 `update` 只把白名单中确实变化的字段名按固定顺序写入 `changed_fields`，不写字段值。域名与站点比较更新前读取的记录与本次请求合并后的规范化快照（`existing → merged`）；账号只比较本请求实际提供的字段与更新前记录（`undefined` 表示未提供、不参与比较，`null` 表示显式清空），另一请求并发修改的未提供字段不会被归因到本请求。同值 PATCH、只刷新 `updated_at`、规范化后等价的输入不写日志。站点与账号的混合编辑（包括同时改 `is_active` 和其他字段）只记一条 `update` 并列出全部变化字段，不再额外记 `toggle_active`；只有 `is_active` 是唯一实际变化时才记 `toggle_active`，同值启停不记。
   - `toggle_active` 的方向写在 `changed_fields` 第二项：启用为 `['is_active', 'is_active:enabled']`，停用为 `['is_active', 'is_active:disabled']`，不保存前后值或当前状态。旧记录可能只有 `['is_active']`，仍可读取展示但方向未知；任何读取方都不得根据当前实体状态反推方向。
@@ -174,8 +175,8 @@
 
 触发时机（共享控制器 `createOperationLogCleanup`，使用可注入时钟；同一控制器内并发调用共享进行中的一轮，不重复启动）：
 
-- **Node / Docker**：入口在 `openSqliteDatabase` 完成迁移后创建控制器并启动调度：立即清理一次，此后每 24 小时一次；定时器调用 `unref()`，不阻止进程退出。进程或容器停止期间不会清理。
-- **Cloudflare Workers**：`wrangler.jsonc` 内置每日 Cron（UTC 03:00，`0 3 * * *`）触发 `scheduled`；无需手动配置，无请求也会运行。`scheduled` 先执行与 `fetch` 共用的迁移就绪检查（首次触发早于任何请求时也会自动迁移），再等待本轮清理完成；迁移失败向上抛出交由平台记录，不当作清理失败吞掉。
+- **Node / Docker**：入口在 `openSqliteDatabase` 完成迁移后创建控制器并启动调度：立即清理一次，此后每 24 小时一次；定时器调用 `unref()`，不阻止进程退出。每轮操作日志清理结束后还会顺带执行一次通知记录（30 天前）的清理，两者互不影响；读访问触发的兜底清理不触发通知记录清理。进程或容器停止期间不会清理。
+- **Cloudflare Workers**：`wrangler.jsonc` 内置两条 Cron（每日 UTC 03:00 的 `0 3 * * *` 与每 5 分钟的 `*/5 * * * *`）触发 `scheduled`；无需手动配置，无请求也会运行。`scheduled` 先执行与 `fetch` 共用的迁移就绪检查（首次触发早于任何请求时也会自动迁移）；迁移失败向上抛出交由平台记录，不当作清理失败吞掉。`*/5 * * * *` 那条只跑通知的到期扫描、释放卡住记录与派发，不清理操作日志；`0 3 * * *` 那条（以及拿不到或不认识 Cron 表达式时）先等待操作日志清理完成，再执行 30 天前的通知记录清理（见[通知](notifications.md)）。
 - **读访问兜底**：仅在已认证且成功的操作日志列表 / 详情读取后触发，由控制器按内存时钟限频（同一控制器即同一 Node/Docker 进程或单个 Worker isolate 内至少间隔 1 小时；多个 isolate 各自计时），在响应之外后台执行一轮同样有界的清理；Worker 通过 `executionCtx.waitUntil` 等待后台任务，Node 不阻塞响应。每轮在开始时固定本次事件的数据库适配器，本轮所有批次都使用同一适配器。限频检查只在内存中进行，不为每个请求查库或写库；失败隔离不影响响应。
 
 局限：

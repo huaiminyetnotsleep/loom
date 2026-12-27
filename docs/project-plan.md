@@ -33,15 +33,15 @@ Loom 是自托管的域名与站点管理工具，开发时参考了同级 `doma
 | 数据访问          | 原生 SQL 仓储                | 在 `packages/database` 中按功能提供仓储，D1 与 node:sqlite 共用同一组语句；未采用 ORM。                           |
 | Cloudflare 数据库 | D1                           | 通过 Worker binding 访问托管数据库。                                                                              |
 | Docker 数据库     | SQLite                       | 评估 Node SQLite 驱动，数据库文件放入持久化 volume。                                                              |
-| Cloudflare 部署   | Workers + Wrangler           | 托管 API 和静态资源，使用 Cron Triggers 调度任务。                                                                |
-| Docker 部署       | Node.js + Docker Compose     | 运行应用；调度器单独配置，避免多实例重复执行。                                                                    |
-| 邮件              | HTTP 邮件服务适配器（待选）  | 优先选择两端都能访问的服务；如需 SMTP 须单独验证。                                                                |
+| Cloudflare 部署   | Workers + Wrangler           | 托管 API 和静态资源，使用 Cron Triggers 调度任务（每日清理与每 5 分钟的通知定时）。                               |
+| Docker 部署       | Node.js + Docker Compose     | 运行应用；通知与清理的定时器在应用进程内，不依赖外部调度器。                                                      |
+| 邮件              | 未实现                       | 本轮通知只做了通用 Webhook、Telegram、Discord、飞书、钉钉五种渠道，不含邮件；后续若要做需另行选型和验证。         |
 | 认证              | 单用户密码 + 服务端会话      | PBKDF2-SHA256、初始化令牌（LOOM_SETUP_TOKEN）、HttpOnly Cookie、8 小时会话、按来源限速；多用户与 Passkey 未实现。 |
 | 包管理            | pnpm workspace               | 管理前端、API 与共享包。                                                                                          |
 | 测试              | Vitest + Playwright          | 单元、集成测试及关键浏览器流程；D1 和 SQLite 共用业务测试。                                                       |
 | 工程质量          | ESLint + TypeScript 类型检查 | 基础代码规范和静态检查，后续接入 CI。                                                                             |
 
-表中标注为已落地的选型已通过双端验证，明细见各验证文档；图表、邮件和 Cron 调度仍属后续方向，尚未安装或验证。不必为未来功能预先创建空模块。
+表中标注为已落地的选型已通过双端验证，明细见各验证文档；图表和邮件仍属后续方向，尚未安装或验证。Cron 调度已用于操作日志/通知记录清理和每 5 分钟的通知定时（Node/Docker 用应用进程内定时器）；本地已用自动化测试验证，真实 Cloudflare 账号上的 Cron 触发尚未验证。不必为未来功能预先创建空模块。
 
 ## 项目结构
 
@@ -350,7 +350,7 @@ Loom/
 2. **数据库验证**：以独立测试数据完成 D1 和本地 SQLite 域名 CRUD、约束、迁移及同一组集成测试，明确驱动加载与事务差异。
 3. **部署验证**：Docker 镜像和 SQLite volume 持久化；Workers 静态资源、API、D1 binding 与真实测试环境验证。创建云资源或产生费用前先确认。
 4. **基础业务**：确认数据模型及认证策略，逐步实现域名管理；服务端重新校验所有输入。状态从到期日期推导。
-5. **后续功能**：根据优先级补充 DNS、账号、仪表盘、Passkey、到期巡检和通知。
+5. **后续功能**：根据优先级补充 DNS、账号、仪表盘、Passkey 等（到期提醒与通知已实现，见[通知](notifications.md)）。
 6. **发布运维**：基础 CI、安装升级、备份恢复和部署说明；数据库迁移与应用回滚分别规划。
 
 日常可用 Node + SQLite 开发，但每完成涉及数据库或运行时的功能，应同时验证本地 D1 和 Worker 构建；里程碑再测试 Docker 和真实 Cloudflare。

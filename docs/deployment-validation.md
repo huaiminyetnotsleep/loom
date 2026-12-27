@@ -1,6 +1,6 @@
 # 部署验证
 
-本文记录的都是开发期验证，全部使用独立测试数据。远程 Cloudflare 的部署链路已实测（见下）；备份相关能力（Time Travel 恢复与导出）尚未在真实库上验证，不要在验证环境导入真实数据。
+本文记录的都是开发期验证，全部使用独立测试数据。远程 Cloudflare 的部署链路已实测（见下）；真实 Cloudflare 账号上的定时任务自动触发、备份相关能力（Time Travel 恢复与导出）尚未在真实库上验证，不要在验证环境导入真实数据。
 
 ## 本地 Cloudflare Workers
 
@@ -13,6 +13,8 @@ pnpm dev:worker
 它会构建前端、启动本地 Worker（数据隔离在 `.wrangler/local-dev`，不创建云资源）。注意：wrangler CLI 迁移时代留下的旧本地库（有业务表但没有 `loom_migrations` 记录）无法被运行时执行器接管，迁移会报 "table already exists"——删除对应的本地状态目录后重跑本命令即可。2026-12-09 在本机验证：空库首次访问自动完成迁移；静态首页、SPA 深链接回退 `index.html`、带 D1 的 `/api/health` 返回数据库正常、初始化/登录/建域名全流程、不存在 API 路由返回 404 而非页面；`pnpm build` 的 dry-run 能用根配置打包 Worker（前端产物必须先存在，`pnpm build` 已按此排序）。缺失数据库绑定时默认健康检查仅表示服务进程可用，并不证明数据库可用。
 
 2026-12-25 新增的自动化测试通过 Miniflare 的 scheduled 触发入口验证：没有任何 fetch 时由 `scheduled` 先完成迁移再清理过期操作日志、删除失败输出固定告警且下一轮恢复、迁移失败不被吞掉；Node/Docker 启动后立即清理与每 24 小时调度、读访问兜底限频用可控时钟与假定时器验证。真实 Cloudflare 账号上的 Cron 触发、D1 清理行为尚未验证。
+
+2026-12-27 的通知功能沿用同一套 Miniflare scheduled 入口，在本地 Worker 运行时里验证了三条路径：`0 3 * * *` 那条清理 30 天前的通知记录，并清理操作日志；未知 Cron 表达式按每日清理路径处理；`*/5 * * * *` 那条完成到期扫描、释放卡住的记录与派发，并能把一条到期 Webhook 通知真正发出去（请求由本地出站记录器截获，检查了 POST 方法、Standard Webhooks 请求头、`webhook-signature` 的 HMAC 计算、请求体与记录状态变为 `sent`）。Node/Docker 侧的通知 5 分钟定时器（对齐到 5 分钟整倍数、启动不立即跑）与挂在操作日志清理后的 30 天通知记录清理用可控时钟与假定时器验证；所有对外请求都是假 `fetch` 或本地出站记录器，没有访问真实接收端。真实 Cloudflare 账号上的两条 Cron 自动触发、生产 D1 上的定时派发，以及对真实 Telegram / Discord / 飞书 / 钉钉 / 公网 Webhook 接收端的送达仍未验证。
 
 ## 真实 Cloudflare 首次部署（2026-12-09）
 
@@ -32,7 +34,7 @@ pnpm dev:worker
 
 用另一个全新的 Cloudflare 账号完整走通一键部署：部署配置页出现 `LOOM_SETUP_TOKEN` 填写栏；Worker 与数据库名可自定义（默认 loom）；构建与部署命令自动预填、流程与 [cloudflare-deploy.md](cloudflare-deploy.md) 描述一致。填入的令牌以**普通变量**形式落到 Worker（控制台明文可见，非 Secret）。用户删除了命令行部署的实例，以按钮部署的实例取代。
 
-尚未验证：Workers Builds 推送部署、自定义域名、Time Travel 恢复与导出。
+尚未验证：Workers Builds 推送部署、自定义域名、Time Travel 恢复与导出、两条 Cron 的自动触发。
 
 ## Docker
 
@@ -69,4 +71,4 @@ docker compose -f deploy/docker/compose.yaml up -d
 
 ## 远程 Cloudflare
 
-部署链路（自动建库、自动迁移、Secret、初始化与登录）已于 2026-12-09 在真实账号实测，见上文；自定义域名、Workers Builds 推送部署与 Time Travel 恢复、导出尚未验证。创建云资源前须取得明确确认。
+部署链路（自动建库、自动迁移、Secret、初始化与登录）已于 2026-12-09 在真实账号实测，见上文；自定义域名、Workers Builds 推送部署、Time Travel 恢复/导出、定时任务（两条 Cron）在真实账号上的自动触发，以及真实通知渠道的送达尚未验证。创建云资源前须取得明确确认。

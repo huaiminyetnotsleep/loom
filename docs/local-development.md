@@ -48,7 +48,7 @@ pnpm dev
 pnpm dev:worker
 ```
 
-命令先构建前端，再启动 Worker。日志显示在终端，按 Ctrl+C 停止。首次请求或定时触发时自动迁移本地数据库。Node/Docker 启动并迁移成功后会自动清理操作日志（立即一次、此后每日，见[操作日志](operation-log.md)）；Worker 的每日 Cron 在本地 `wrangler dev` 默认不自动按点触发。
+命令先构建前端，再启动 Worker。日志显示在终端，按 Ctrl+C 停止。首次请求或定时触发时自动迁移本地数据库。Node/Docker 启动并迁移成功后会自动清理操作日志（立即一次、此后每日，见[操作日志](operation-log.md)），并运行通知的 5 分钟定时器与挂在每日清理后的通知记录清理（见[通知](notifications.md)）。Worker 的两条 Cron（每日清理 `0 3 * * *` 与每 5 分钟的通知定时 `*/5 * * * *`）在本地 `wrangler dev` 默认不自动按点触发。
 
 ### Docker
 
@@ -67,6 +67,14 @@ pnpm stop:docker
 ```bash
 docker compose -f deploy/docker/compose.yaml logs -f
 ```
+
+## 本地试定时任务
+
+`wrangler dev` 不自动触发 Cron；Node/Docker 的 5 分钟定时器要等到下一个 5 分钟整倍数才会跑。想马上验证定时逻辑，沿用现有测试里的办法，不发真实对外请求：
+
+- **Worker 的 `scheduled` 两条路径**：`apps/api/test/database/worker-scheduled.test.ts` 用 Miniflare 的本地 scheduled 入口 `http://localhost/cdn-cgi/local/scheduled?cron=<表达式>&format=json`（构造 Miniflare 时开 `unsafeTriggerHandlers: true`）分别以 `0 3 * * *` 与 `*/5 * * * *` 触发，出站请求由本地出站记录器截获并检查。单独运行该文件：`pnpm --filter @loom/api test test/database/worker-scheduled.test.ts`。
+- **Node 的通知定时流程**：`apps/api/test/database/notifications-scheduled.test.ts` 直接调用 `runScheduledNotificationTick(db, now)` 与 `runNotificationRecordCleanup(db, now)`，用指定时间与假 `fetch` 验证到期扫描、释放卡住记录、派发（上限 20 条）与 30 天清理；到期扫描、派发和写操作后派发分别另有 `notifications-expiry-scan.test.ts`、`notifications-dispatcher.test.ts`、`notifications-immediate-dispatch.test.ts` 覆盖。这些测试都在 Node SQLite 与本地 D1 上双端运行。
+- **在 `pnpm dev` 里实际走一趟**：可以在「通知设置」把提醒时间设到下一个 5 分钟整倍数、造一条剩余天数为 30 或 14、或在 -7 到 7 之间的域名并配置一个启用渠道，等定时器到点后查看「最近发送」。注意通用 Webhook 的地址校验拒绝 localhost / 回环地址，本地起接收端时要用局域网地址或容器名（见[通知](notifications.md#安全)）。
 
 ## 清空本地数据
 
