@@ -255,6 +255,18 @@ for (const [name, createFixture] of fixtures) {
           lines: ['收到这条消息，说明「Webhook」的通知配置可以正常工作'],
           url: 'https://loom.example/',
         })
+        expect(webhookCall.init.body).toBe(
+          JSON.stringify({
+            id: webhookBody.id,
+            type: 'test',
+            created_at: NOW_ISO,
+            data: {
+              title: 'Loom 测试消息',
+              lines: ['收到这条消息，说明「Webhook」的通知配置可以正常工作'],
+              url: 'https://loom.example/',
+            },
+          }),
+        )
         expect(new Headers(webhookCall.init.headers).get('webhook-id')).toBe(webhookBody.id)
 
         // 清空站点地址后，测试消息不带链接。
@@ -276,14 +288,29 @@ for (const [name, createFixture] of fixtures) {
         )
         expect(noLink.status).toBe(200)
         expect(await noLink.json()).toEqual({ ok: true })
-        const noLinkBody = parseJson<{ data: Record<string, unknown> }>(
-          String(fake.calls.at(-1)?.init.body),
-        )
+        const noLinkCall = fake.calls.at(-1)
+        const noLinkBody = parseJson<{
+          id: string
+          type: string
+          created_at: string
+          data: Record<string, unknown>
+        }>(String(noLinkCall?.init.body))
         expect(noLinkBody.data).toEqual({
           title: 'Loom 测试消息',
           lines: ['收到这条消息，说明「Webhook」的通知配置可以正常工作'],
         })
         expect('url' in noLinkBody.data).toBe(false)
+        expect(noLinkCall?.init.body).toBe(
+          JSON.stringify({
+            id: noLinkBody.id,
+            type: 'test',
+            created_at: NOW_ISO,
+            data: {
+              title: 'Loom 测试消息',
+              lines: ['收到这条消息，说明「Webhook」的通知配置可以正常工作'],
+            },
+          }),
+        )
 
         expect(await countRows(fixture, 'notification_channels')).toBe(0)
         expect(await countRows(fixture, 'notification_records')).toBe(0)

@@ -328,7 +328,7 @@ for (const [name, createFixture] of fixtures) {
     const expectOperationNotification = async (
       db: Database,
       enabledIds: readonly number[],
-      expected: { module: string; action: string; line: string },
+      expected: { module: string; action: string; line: string; url?: string },
     ) => {
       const log = await latestLog(db)
       expect({ module: log.module, action: log.action, result: log.result }).toEqual({
@@ -339,6 +339,7 @@ for (const [name, createFixture] of fixtures) {
       await expectEventRecords(db, `op:${log.id}`, enabledIds, {
         title: 'Loom 关键操作',
         lines: [expected.line],
+        ...(expected.url === undefined ? {} : { url: expected.url }),
       })
       return log
     }
@@ -1499,6 +1500,230 @@ for (const [name, createFixture] of fixtures) {
         expect(JSON.parse(rows[1].payload)).toEqual({
           title: 'Loom 关键操作',
           lines: ['站点「站点甲」账号名单变更（部分完成）'],
+        })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'adds the normalized site home link to key operation notifications and omits it without siteUrl',
+      async () => {
+        const homeLink = 'https://loom.example/'
+        const { app, cookie, channels } = await setup({
+          channels: [DEFAULT_CHANNELS[0]],
+          settings: { enabled: true, siteUrl: 'https://loom.example/app' },
+        })
+        const enabledIds = [channels[0].id]
+
+        const login = await post(app, '/api/auth/login', { password: PASSWORD })
+        expect(login.status).toBe(200)
+        await expectOperationNotification(fixture.db, enabledIds, {
+          module: 'auth',
+          action: 'login',
+          line: '登录成功',
+          url: homeLink,
+        })
+
+        const domainResponse = await post(
+          app,
+          '/api/domains',
+          { name: 'linked.example', expires_on: '2030-01-01' },
+          cookie,
+        )
+        expect(domainResponse.status).toBe(201)
+        await expectOperationNotification(fixture.db, enabledIds, {
+          module: 'domains',
+          action: 'create',
+          line: '新建域名 linked.example',
+          url: homeLink,
+        })
+
+        const siteResponse = await post(
+          app,
+          '/api/sites',
+          { name: '链接站点', url: 'https://sites.example/a' },
+          cookie,
+        )
+        expect(siteResponse.status).toBe(201)
+        const site = await json<{ id: number }>(siteResponse)
+        const accountResponse = await post(
+          app,
+          '/api/accounts',
+          { identifier: 'linked-account' },
+          cookie,
+        )
+        expect(accountResponse.status).toBe(201)
+        const account = await json<{ id: number }>(accountResponse)
+        const setAccounts = await request(app, 'PUT', `/api/sites/${site.id}/accounts`, {
+          cookie,
+          body: { account_ids: [account.id] },
+        })
+        expect(setAccounts.status).toBe(200)
+        await expectOperationNotification(fixture.db, enabledIds, {
+          module: 'sites',
+          action: 'set_accounts',
+          line: '站点「链接站点」账号名单变更（新增 1 个账号）',
+          url: homeLink,
+        })
+
+        const notifier = createOperationLogNotifier(fixture.db, {
+          now: () => new Date(NOW_MS),
+          readSettings: async () => ({
+            ...DEFAULT_NOTIFICATION_SETTINGS,
+            enabled: true,
+            categories: allCategories(),
+            siteUrl: 'https://loom.example/app',
+          }),
+        })
+        await notifier({
+          id: 201,
+          event: operationLogEventSchema.parse({
+            module: 'sites',
+            action: 'set_accounts',
+            object_id: 7,
+            object_name: '链接站点',
+            changed_fields: null,
+            ...emptyOperationLogClient(),
+            result: 'partial',
+            reason_code: 'partial_completion',
+            targets: [
+              { type: 'account', id: 1, change: 'removed' },
+              { type: 'account', id: 2, change: 'added' },
+            ],
+          }),
+        })
+        const partialRows = await recordsForEvent(fixture.db, 'op:201')
+        expect(partialRows).toHaveLength(1)
+        const partialPayload: unknown = JSON.parse(partialRows[0]?.payload ?? 'null')
+        expect(partialPayload).toEqual({
+          title: 'Loom 关键操作',
+          lines: ['站点「链接站点」账号名单变更（新增 1 个账号，移除 1 个账号）（部分完成）'],
+          url: homeLink,
+        })
+
+        const cleared = await request(app, 'PUT', '/api/notification-settings', {
+          cookie,
+          body: {
+            ...DEFAULT_NOTIFICATION_SETTINGS,
+            enabled: true,
+            categories: allCategories(),
+            siteUrl: null,
+          },
+        })
+        expect(cleared.status).toBe(200)
+        const unlinkedResponse = await post(
+          app,
+          '/api/domains',
+          { name: 'unlinked.example', expires_on: '2030-01-01' },
+          cookie,
+        )
+        expect(unlinkedResponse.status).toBe(201)
+        const unlinkedLog = await expectOperationNotification(fixture.db, enabledIds, {
+          module: 'domains',
+          action: 'create',
+          line: '新建域名 unlinked.example',
+        })
+        const unlinkedRows = await recordsForEvent(fixture.db, `op:${unlinkedLog.id}`)
+        expect(unlinkedRows).toHaveLength(1)
+        const unlinkedPayload: unknown = JSON.parse(unlinkedRows[0]?.payload ?? 'null')
+        expect(unlinkedPayload).not.toHaveProperty('url')
+        expect(unlinkedPayload).toEqual({
+          title: 'Loom 关键操作',
+          lines: ['新建域名 unlinked.example'],
+        })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'adds the normalized site home link to channel change notifications only when siteUrl is set',
+      async () => {
+        const homeLink = 'https://loom.example/'
+        const { app, cookie, channels } = await setup({
+          channels: [DEFAULT_CHANNELS[0]],
+          settings: { enabled: true, siteUrl: 'https://loom.example/app' },
+        })
+        const robot = channels[0]
+
+        const createdResponse = await post(
+          app,
+          '/api/notification-channels',
+          { type: 'feishu', name: '带链接渠道', config: CHANNEL_CONFIGS.feishu },
+          cookie,
+        )
+        expect(createdResponse.status).toBe(201)
+        const created = await json<NotificationChannelDto>(createdResponse)
+        await expectChannelChangeRecords(fixture.db, 'create', created.id, [robot.id, created.id], {
+          title: 'Loom 关键操作',
+          lines: ['新建通知渠道「带链接渠道」(飞书)'],
+          url: homeLink,
+        })
+
+        const renamedResponse = await request(
+          app,
+          'PATCH',
+          `/api/notification-channels/${created.id}`,
+          { cookie, body: { name: '带链接新名字' } },
+        )
+        expect(renamedResponse.status).toBe(200)
+        await expectChannelChangeRecords(fixture.db, 'update', created.id, [robot.id, created.id], {
+          title: 'Loom 关键操作',
+          lines: ['通知渠道「带链接新名字」已更新（改名）'],
+          url: homeLink,
+        })
+
+        const deletedResponse = await request(
+          app,
+          'DELETE',
+          `/api/notification-channels/${created.id}`,
+          { cookie },
+        )
+        expect(deletedResponse.status).toBe(204)
+        await expectChannelChangeRecords(fixture.db, 'delete', created.id, [robot.id], {
+          title: 'Loom 关键操作',
+          lines: ['删除通知渠道「带链接新名字」'],
+          url: homeLink,
+        })
+
+        const cleared = await request(app, 'PUT', '/api/notification-settings', {
+          cookie,
+          body: { ...DEFAULT_NOTIFICATION_SETTINGS, enabled: true, siteUrl: null },
+        })
+        expect(cleared.status).toBe(200)
+
+        const plainResponse = await post(
+          app,
+          '/api/notification-channels',
+          { type: 'webhook', name: '无链接渠道', config: CHANNEL_CONFIGS.webhook },
+          cookie,
+        )
+        expect(plainResponse.status).toBe(201)
+        const plain = await json<NotificationChannelDto>(plainResponse)
+        await expectChannelChangeRecords(fixture.db, 'create', plain.id, [robot.id, plain.id], {
+          title: 'Loom 关键操作',
+          lines: ['新建通知渠道「无链接渠道」(Webhook)'],
+        })
+
+        const plainRenamed = await request(app, 'PATCH', `/api/notification-channels/${plain.id}`, {
+          cookie,
+          body: { name: '无链接新名字' },
+        })
+        expect(plainRenamed.status).toBe(200)
+        await expectChannelChangeRecords(fixture.db, 'update', plain.id, [robot.id, plain.id], {
+          title: 'Loom 关键操作',
+          lines: ['通知渠道「无链接新名字」已更新（改名）'],
+        })
+
+        const plainDeleted = await request(
+          app,
+          'DELETE',
+          `/api/notification-channels/${plain.id}`,
+          { cookie },
+        )
+        expect(plainDeleted.status).toBe(204)
+        await expectChannelChangeRecords(fixture.db, 'delete', plain.id, [robot.id], {
+          title: 'Loom 关键操作',
+          lines: ['删除通知渠道「无链接新名字」'],
         })
       },
       slowTimeout.timeout,

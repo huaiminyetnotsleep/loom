@@ -166,7 +166,7 @@
 - 迁移 0030；各类型配置的形状与校验在共享契约 `packages/contracts/src/notifications.ts`（`webhook` 地址拒绝字面上的 localhost、回环、链路本地与 `0.0.0.0`，放行私网地址，不做 DNS 解析检查；其余四类校验官方域名、固定路径或 Token / Chat ID 形状）。配置整体用 AES-256-GCM 加密后存 `config_encrypted`（密钥在 `app_settings` 的 `notifications.config_key`，首次加密时自动生成）；返回给前端的对象只带 `hint`，不下发凭据。`hint` 取主凭据最后 4 位并加 `****`，主凭据不超过 8 位时只显示 `****`。
 - 渠道数量上限 20（`NOTIFICATION_CHANNEL_LIMIT`）由服务层校验；创建使用带数量的单条 `INSERT … SELECT … WHERE (SELECT COUNT(*) …) < 20` 原子检查，数据库不设行数约束。
 - 删除渠道时 `notification_records` 外键 `ON DELETE CASCADE` 连带删除其通知记录；仓储用 `DELETE … RETURNING id` 判断是否实际删除，不依赖两端的 `changes` 口径。
-- 更新支持名称、启用状态、加密配置和掩码；带配置即整体替换，不带保留原值。停用渠道前服务层先把该渠道的 `pending` 通知记录批量标为 `cancelled`（作废失败则不改渠道）。
+- 更新支持名称、启用状态、加密配置和掩码；带配置即整体替换，不带保留原值。停用渠道前服务层先把该渠道的 `pending` 通知记录批量标为 `cancelled`（作废失败则不改渠道）；已在发送（`sending`）的记录之后若可重试失败，派发器会重新读取渠道启用状态与总开关，因渠道已停用直接标 `failed`、不排重试。
 
 ## notification_records — 通知记录
 
@@ -187,7 +187,7 @@
 
 设计要点：
 
-- 迁移 0031–0034；通知先以 `pending` 写入，由派发器认领为 `sending` 后发送：成功标 `sent`，临时失败按 `NOTIFICATION_RETRY_DELAYS_MS` 改回 `pending` 并写下次时间，明确拒绝、达到最大尝试次数或下一次重试会落在创建后 24 小时及以后时标 `failed`，满 24 小时（创建时间起算 24 小时及以后）未发出标 `expired`，渠道停用或关闭总开关时相关 `pending` 记录批量作废为 `cancelled`。
+- 迁移 0031–0034；通知先以 `pending` 写入，由派发器认领为 `sending` 后发送：成功标 `sent`，临时失败按 `NOTIFICATION_RETRY_DELAYS_MS` 改回 `pending` 并写下次时间，明确拒绝、达到最大尝试次数或下一次重试会落在创建后 24 小时及以后时标 `failed`，满 24 小时（创建时间起算 24 小时及以后）未发出标 `expired`，渠道停用或关闭总开关时相关 `pending` 记录批量作废为 `cancelled`。可重试失败在安排重试前会重新读取渠道启用状态与总开关（设置读取或校验失败按轮次开头同样的固定告警处理，视为无法确认总开关开启）：若渠道此刻已停用、总开关此刻已关闭或设置不可读，不再排重试，直接由 `sending` 标为 `failed` 并保留本次错误码（`last_error`），成功的结果不受影响仍标 `sent`。
 - **入队与复活**：`insertMany` 逐条按 `(channel_id, event_key)` 插入，初始为 `pending`、`attempts = 0`、`last_error = NULL`、`sent_at = NULL`。唯一键冲突时，仅当已有记录状态为 `cancelled` 或 `expired` 才复活：重置为 `pending`、`attempts = 0`、清空 `last_error` 与 `sent_at`，并用本次内容覆盖 `event_type`、`payload`、`next_attempt_at`、`created_at`、`updated_at`；已有记录处于 `pending`、`sending`、`sent`、`failed` 时直接跳过，不更新也不报错。返回值是实际插入或复活的行（`RETURNING`），不依赖 `changes`。
 - **判断某个事件是否已提醒**：`existsByEvent(event_type, event_key)` 只检查是否存在状态属于 `pending`、`sending`、`sent`、`failed` 的记录（不限渠道）；`cancelled` 与 `expired` 不算有效记录，到期扫描会重新生成并通过上面的复活逻辑把这些旧记录改回 `pending`。到期扫描用 `expiry:<目标提醒时刻的 UTC 日期>` 作为事件键；只要任意渠道在这个事件键上存在一条有效记录，就视为该 UTC 日期已提醒，扫描整体跳过。
 - 认领是带条件 `UPDATE … RETURNING` 的单条语句（`status = 'pending'`、`next_attempt_at <= 当前时间`、`attempts < 5`）并把 `attempts` 加 1；D1 没有跨语句事务，单句条件更新保证两个调用方同时认领同一条时只有一个成功。认领不清空 `next_attempt_at`，各状态变更也不强制清空该列。
@@ -195,7 +195,7 @@
 - **取到期记录**：`listDue(now, limit)` 只返回 `status = 'pending'`、`attempts < 5`、`next_attempt_at <= now` 且所属渠道仍启用（`enabled = 1`）的记录，按 `next_attempt_at`、`id` 升序取最多 `limit` 条；停用渠道的记录、次数已用尽的记录以及 `sending` / `sent` / `failed` / `expired` / `cancelled` 的记录都不会被取出。`payload` 以原始文本返回，由派发器逐条按契约校验。
 - **清理**：`deleteOldBefore(cutoff, limit)` 删除 `created_at` 严格早于截止时间的记录，按 `created_at`、`id` 升序最多删 `limit` 条（调用方传入 30 天前与 10,000），用 `RETURNING id` 统计真实删除数；单次未清完的积压由后续清理轮次继续删。`latestPerChannel()` 为每个有记录的渠道按 `created_at DESC, id DESC` 取最新一条的概要列（不读取或解析 `payload`），用作列表与新建/更新渠道响应的「最近发送」；没有记录的渠道不会返回，界面显示「还没发送过」。
 - 索引：`idx_notification_records_channel_event (channel_id, event_key)` 唯一索引（迁移 0032）保证同渠道同事件只发一次（到期提醒的同一个 UTC 日期在同一渠道只有一条），并支持按渠道查找；`idx_notification_records_due (status, next_attempt_at, id)`（迁移 0033）支持找出到期待发送记录并稳定排序；`idx_notification_records_created_at (created_at, id)`（迁移 0034）支持按创建时间升序分批清理旧记录。
-- 状态流转带条件：`markSent`、`markFailed`、`scheduleRetry` 只对 `status = 'sending'` 且 `attempts` 等于本次尝试序号的记录生效（旧尝试迟到的结果不会改写已被重新认领的记录）；`markExpired` 只对 `pending` 状态的记录生效；未命中时返回未修改。
+- 状态流转带条件：`markSent`、`markFailed`、`scheduleRetry` 只对 `status = 'sending'` 且 `attempts` 等于本次尝试序号的记录生效（旧尝试迟到的结果不会改写已被重新认领的记录）；`markExpired` 只对 `pending` 状态的记录生效；未命中时返回未修改。可重试失败只有在重新确认渠道仍启用且总开关仍开启时才调用 `scheduleRetry`，否则调用 `markFailed`（`sending` → `failed`）并写入本次错误码。
 - 时间戳统一以 `toISOString()` 格式存储；所有表示时刻的仓储参数（`now`、`next_attempt_at`、截止时间等）在仓储入口先归一化为该格式，再写入或用于比较；格式无效、日期或时间的值非法（例如 2 月 30 日、24:00）、归一化后的 UTC 年份超出 0000–9999 或者无法解析时抛出 `RangeError`，非字符串同样抛出 `RangeError`。可接受的写法为：大写 `T`；时区为 `Z`、小写 `z` 或 `±HH:MM`（小时和分钟合法，范围不超过 ±23:59）；小数秒可写 1 到 3 位。
 - 时间一律由调用方通过参数传入（仓储不读当前时间），归一化后的 ISO UTC 文本按字典序比较；`payload` 写入时 JSON 序列化，派发时逐条按共享契约 `notificationContentSchema` 校验，单条损坏只把该条记为永久失败（`unknown`），不影响同批其他记录；渠道列表及新建/更新渠道响应的「最近发送」只读取状态、错误码与时间等概要列，不解析 `payload`。
 

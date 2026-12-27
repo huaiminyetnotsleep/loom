@@ -1517,6 +1517,18 @@ describe('notification sender adapters', () => {
           }
         })
 
+        it('keeps the site link at the end when long content is truncated', async () => {
+          const content: NotificationContent = {
+            title: 'Loom 关键操作',
+            lines: Array.from({ length: 200 }, () => '中'.repeat(1000)),
+            url: 'https://loom.example/',
+          }
+          const payload = await runContentScenario(type, content)
+          expectTruncatedContent(type, payload, content)
+          expect(payload.url, type).toBe(content.url)
+          expect(payload.renderedText.split('\n').at(-1), type).toBe(content.url)
+        })
+
         it('keeps a 200-character title ahead of content lines', async () => {
           const content: NotificationContent = {
             title: '标'.repeat(200),

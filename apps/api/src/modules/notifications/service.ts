@@ -27,6 +27,7 @@ import {
   type NotificationSettings,
 } from '@loom/contracts/notifications'
 import { encryptNotificationConfig, getOrCreateNotificationConfigKey } from './config-crypto.js'
+import { notificationContentWithSiteLink } from './content.js'
 import { enqueueChannelChange, randomHex, type ChannelChangeNotification } from './enqueue.js'
 import {
   sendNotification,
@@ -61,25 +62,17 @@ export interface NotificationServiceOptions {
   fetch?: typeof fetch
 }
 
-/** 指向站点首页的链接；未设置访问地址时为 null。 */
-export const siteHomeLink = (siteUrl: string | null): string | null =>
-  siteUrl === null ? null : new URL('/', siteUrl).href
-
 const testEventId = (current: Date): string => `test-${current.getTime()}-${randomHex(8)}`
 
 const testMessageContent = (
   type: NotificationChannelType,
   siteUrl: string | null,
-): NotificationContent => {
-  const homeLink = siteHomeLink(siteUrl)
-  return {
-    title: 'Loom 测试消息',
-    lines: [
-      `收到这条消息，说明「${NOTIFICATION_CHANNEL_TYPE_LABELS[type]}」的通知配置可以正常工作`,
-    ],
-    ...(homeLink === null ? {} : { url: homeLink }),
-  }
-}
+): NotificationContent =>
+  notificationContentWithSiteLink(
+    'Loom 测试消息',
+    [`收到这条消息，说明「${NOTIFICATION_CHANNEL_TYPE_LABELS[type]}」的通知配置可以正常工作`],
+    siteUrl,
+  )
 
 const toTestResult = (result: NotificationSendResult): NotificationChannelTestResultDto =>
   result.ok ? { ok: true } : { ok: false, error: result.error }

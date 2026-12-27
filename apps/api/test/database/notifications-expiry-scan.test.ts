@@ -254,6 +254,7 @@ for (const [name, createFixture] of fixtures) {
           expect(row.created_at).toBe(now.toISOString())
           expect(row.updated_at).toBe(now.toISOString())
           expect(payloadOf(row)).toEqual(expected)
+          expect(row.payload).toBe(JSON.stringify(expected))
         }
       },
       slowTimeout.timeout,
@@ -277,6 +278,12 @@ for (const [name, createFixture] of fixtures) {
           title: '域名到期提醒（共 1 个）',
           lines: ['today.example：今天到期'],
         })
+        expect(rows[0].payload).toBe(
+          JSON.stringify({
+            title: '域名到期提醒（共 1 个）',
+            lines: ['today.example：今天到期'],
+          }),
+        )
       },
       slowTimeout.timeout,
     )

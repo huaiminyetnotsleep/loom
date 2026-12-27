@@ -1,5 +1,19 @@
 import type { NotificationContent } from '@loom/contracts/notifications'
 
+/** 指向站点首页的链接；未设置访问地址时为 null。 */
+export const siteHomeLink = (siteUrl: string | null): string | null =>
+  siteUrl === null ? null : new URL('/', siteUrl).href
+
+/** 组装通知内容：设置了站点访问地址时在末尾带上站点首页链接，否则不带 url。 */
+export const notificationContentWithSiteLink = (
+  title: string,
+  lines: readonly string[],
+  siteUrl: string | null,
+): NotificationContent => {
+  const url = siteHomeLink(siteUrl)
+  return url === null ? { title, lines: [...lines] } : { title, lines: [...lines], url }
+}
+
 /** 所有渠道共用的通知正文：标题、各行内容、可选站点链接依次换行拼接。 */
 export const formatNotificationText = (content: NotificationContent): string => {
   const lines = [content.title, ...content.lines]

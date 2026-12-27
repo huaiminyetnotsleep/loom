@@ -1,9 +1,10 @@
 import { domains, type Database } from '@loom/database/domains'
 import { notificationRecords } from '@loom/database/notifications'
 import { daysUntilExpiry, formatExpiryDays } from '@loom/contracts/domains'
-import { shouldRemindExpiry, type NotificationContent } from '@loom/contracts/notifications'
+import { shouldRemindExpiry } from '@loom/contracts/notifications'
+import { notificationContentWithSiteLink } from './content.js'
 import { enqueueToEnabledChannels } from './enqueue.js'
-import { readNotificationSettings, siteHomeLink } from './service.js'
+import { readNotificationSettings } from './service.js'
 
 /** 汇总里最多逐行列出的域名数，超出只追加总数量行（发送核心还会按渠道上限再截）。 */
 export const EXPIRY_DIGEST_MAX_LISTED = 50
@@ -97,12 +98,11 @@ export async function runDomainExpiryScan(
     .slice(0, EXPIRY_DIGEST_MAX_LISTED)
     .map((row) => expiryLine(row.name, row.daysLeft))
   if (due.length > EXPIRY_DIGEST_MAX_LISTED) lines.push(`……等共 ${due.length} 个域名`)
-  const homeLink = siteHomeLink(settings.siteUrl)
-  const content: NotificationContent = {
-    title: `域名到期提醒（共 ${due.length} 个）`,
+  const content = notificationContentWithSiteLink(
+    `域名到期提醒（共 ${due.length} 个）`,
     lines,
-    ...(homeLink === null ? {} : { url: homeLink }),
-  }
+    settings.siteUrl,
+  )
 
   const nowIso = new Date(nowMs).toISOString()
   const inserted = await enqueueToEnabledChannels(

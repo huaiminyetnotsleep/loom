@@ -166,6 +166,22 @@ const deliverClaimed = async (
       return failClaimed(records, claimed, result.error, nowIso)
     }
 
+    // 安排重试前重新确认渠道仍启用、总开关仍开启，避免发送期间被停用或关闭后
+    // 又把记录改回 pending 在重新启用时补发。设置损坏按轮次开头同样的固定告警处理，
+    // 无法确认总开关开启时同样不排重试、直接永久失败。
+    const [currentChannel, currentSettings] = await Promise.all([
+      notificationChannels(db).get(claimed.channel_id),
+      readDispatchSettings(db),
+    ])
+    if (
+      currentChannel === null ||
+      !currentChannel.enabled ||
+      currentSettings === null ||
+      !currentSettings.enabled
+    ) {
+      return failClaimed(records, claimed, result.error, nowIso)
+    }
+
     const retried = await records.scheduleRetry(
       claimed.id,
       claimed.attempts,

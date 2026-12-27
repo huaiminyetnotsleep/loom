@@ -32,7 +32,10 @@ import {
   NOTIFICATION_RECORD_RETENTION_MS,
   releaseStuckNotifications,
 } from '../../src/modules/notifications/dispatcher.js'
-import { NOTIFICATION_SETTINGS_KEY } from '../../src/modules/notifications/service.js'
+import {
+  NOTIFICATION_SETTINGS_CORRUPTED_WARNING,
+  NOTIFICATION_SETTINGS_KEY,
+} from '../../src/modules/notifications/service.js'
 import {
   applyFixtureMigrations,
   createD1Miniflare,
@@ -77,6 +80,22 @@ const createFakeFetch = (responder: FetchResponder) => {
 }
 
 const parseJson = <T>(text: string): T => JSON.parse(text)
+
+const createPendingSend = () => {
+  let markStarted: () => void = () => undefined
+  let release: (response: Response) => void = () => undefined
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve
+  })
+  const response = new Promise<Response>((resolve) => {
+    release = resolve
+  })
+  const fake = createFakeFetch(() => {
+    markStarted()
+    return response
+  })
+  return { fake, started, release }
+}
 
 interface WebhookBody {
   id: string
@@ -443,6 +462,350 @@ for (const [engine, createFixture] of fixtures) {
           skipped: 0,
         })
         expect(fake.calls).toHaveLength(1)
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'does not retry a retryable failure when the channel was disabled while sending',
+      async () => {
+        const { db } = fixture
+        await setSettings(db)
+        const channel = await createChannel(db)
+        const record = await insertRecord(db, channel.id, 'disabled-in-flight')
+        const pending = createPendingSend()
+        const task = dispatchNotifications(db, new Date(NOW_MS), {
+          limit: 10,
+          fetch: pending.fake.fetch,
+        })
+        await pending.started
+        expect((await readRecord(db, record.id)).status).toBe('sending')
+
+        await notificationChannels(db).update(channel.id, { enabled: false }, NOW)
+        pending.release(new Response('{}', { status: 503 }))
+        const result = await task
+
+        expect(result).toEqual({
+          status: 'completed',
+          sent: 0,
+          failed: 1,
+          retried: 0,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(await readRecord(db, record.id)).toEqual({
+          status: 'failed',
+          attempts: 1,
+          next_attempt_at: NOW,
+          last_error: 'http_error',
+          created_at: NOW,
+          updated_at: NOW,
+          sent_at: null,
+        })
+
+        await notificationChannels(db).update(channel.id, { enabled: true }, NOW)
+        const laterFake = createFakeFetch(() => okResponse())
+        const later = await dispatchNotifications(db, new Date(NOW_MS + FIVE_MINUTES_MS), {
+          limit: 10,
+          fetch: laterFake.fetch,
+        })
+        expect(later).toEqual({
+          status: 'completed',
+          sent: 0,
+          failed: 0,
+          retried: 0,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(laterFake.calls).toHaveLength(0)
+        expect(await readRecord(db, record.id)).toMatchObject({
+          status: 'failed',
+          attempts: 1,
+          last_error: 'http_error',
+        })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'does not retry a retryable failure when the master switch was turned off while sending',
+      async () => {
+        const { db } = fixture
+        await setSettings(db)
+        const channel = await createChannel(db)
+        const record = await insertRecord(db, channel.id, 'master-off-in-flight')
+        const pending = createPendingSend()
+        const task = dispatchNotifications(db, new Date(NOW_MS), {
+          limit: 10,
+          fetch: pending.fake.fetch,
+        })
+        await pending.started
+        expect((await readRecord(db, record.id)).status).toBe('sending')
+
+        await setSettings(db, { enabled: false })
+        pending.release(new Response('{}', { status: 503 }))
+        const result = await task
+
+        expect(result).toEqual({
+          status: 'completed',
+          sent: 0,
+          failed: 1,
+          retried: 0,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(await readRecord(db, record.id)).toEqual({
+          status: 'failed',
+          attempts: 1,
+          next_attempt_at: NOW,
+          last_error: 'http_error',
+          created_at: NOW,
+          updated_at: NOW,
+          sent_at: null,
+        })
+
+        await setSettings(db, { enabled: true })
+        const laterFake = createFakeFetch(() => okResponse())
+        const later = await dispatchNotifications(db, new Date(NOW_MS + FIVE_MINUTES_MS), {
+          limit: 10,
+          fetch: laterFake.fetch,
+        })
+        expect(later).toEqual({
+          status: 'completed',
+          sent: 0,
+          failed: 0,
+          retried: 0,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(laterFake.calls).toHaveLength(0)
+        expect(await readRecord(db, record.id)).toMatchObject({
+          status: 'failed',
+          attempts: 1,
+          last_error: 'http_error',
+        })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'treats corrupted settings during retry reconsideration as a permanent failure with the fixed warning',
+      async () => {
+        const { db } = fixture
+        await setSettings(db)
+        const channel = await createChannel(db)
+        const record = await insertRecord(db, channel.id, 'corrupted-settings-in-flight')
+        const pending = createPendingSend()
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+        const task = dispatchNotifications(db, new Date(NOW_MS), {
+          limit: 10,
+          fetch: pending.fake.fetch,
+        })
+        await pending.started
+
+        await appSettings(db).set(NOTIFICATION_SETTINGS_KEY, '"not-an-object"', NOW)
+        pending.release(new Response('{}', { status: 503 }))
+        const result = await task
+
+        expect(result).toEqual({
+          status: 'completed',
+          sent: 0,
+          failed: 1,
+          retried: 0,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(warn.mock.calls).toEqual([
+          [NOTIFICATION_SETTINGS_CORRUPTED_WARNING],
+          [NOTIFICATION_DISPATCH_SETTINGS_FAILURE_WARNING],
+        ])
+        expect(await readRecord(db, record.id)).toEqual({
+          status: 'failed',
+          attempts: 1,
+          next_attempt_at: NOW,
+          last_error: 'http_error',
+          created_at: NOW,
+          updated_at: NOW,
+          sent_at: null,
+        })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'schedules the retry normally when nothing changes while sending',
+      async () => {
+        const { db } = fixture
+        await setSettings(db)
+        const channel = await createChannel(db)
+        const record = await insertRecord(db, channel.id, 'unchanged-in-flight')
+        const pending = createPendingSend()
+        const task = dispatchNotifications(db, new Date(NOW_MS), {
+          limit: 10,
+          fetch: pending.fake.fetch,
+        })
+        await pending.started
+
+        pending.release(new Response('{}', { status: 503 }))
+        const result = await task
+
+        expect(result).toEqual({
+          status: 'completed',
+          sent: 0,
+          failed: 0,
+          retried: 1,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(await readRecord(db, record.id)).toEqual({
+          status: 'pending',
+          attempts: 1,
+          next_attempt_at: new Date(NOW_MS + NOTIFICATION_RETRY_DELAYS_MS[0]).toISOString(),
+          last_error: 'http_error',
+          created_at: NOW,
+          updated_at: NOW,
+          sent_at: null,
+        })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'marks a successful send as sent even if the channel was disabled while sending',
+      async () => {
+        const { db } = fixture
+        await setSettings(db)
+        const channel = await createChannel(db)
+        const record = await insertRecord(db, channel.id, 'success-disabled-in-flight')
+        const pending = createPendingSend()
+        const task = dispatchNotifications(db, new Date(NOW_MS), {
+          limit: 10,
+          fetch: pending.fake.fetch,
+        })
+        await pending.started
+
+        await notificationChannels(db).update(channel.id, { enabled: false }, NOW)
+        pending.release(okResponse())
+        const result = await task
+
+        expect(result).toEqual({
+          status: 'completed',
+          sent: 1,
+          failed: 0,
+          retried: 0,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(await readRecord(db, record.id)).toEqual({
+          status: 'sent',
+          attempts: 1,
+          next_attempt_at: NOW,
+          last_error: null,
+          created_at: NOW,
+          updated_at: NOW,
+          sent_at: NOW,
+        })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'marks a permanent rejection as failed even if the channel was disabled while sending',
+      async () => {
+        const { db } = fixture
+        await setSettings(db)
+        const channel = await createChannel(db)
+        const record = await insertRecord(db, channel.id, 'rejected-disabled-in-flight')
+        const pending = createPendingSend()
+        const task = dispatchNotifications(db, new Date(NOW_MS), {
+          limit: 10,
+          fetch: pending.fake.fetch,
+        })
+        await pending.started
+
+        await notificationChannels(db).update(channel.id, { enabled: false }, NOW)
+        pending.release(new Response('{}', { status: 400 }))
+        const result = await task
+
+        expect(result).toEqual({
+          status: 'completed',
+          sent: 0,
+          failed: 1,
+          retried: 0,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(await readRecord(db, record.id)).toEqual({
+          status: 'failed',
+          attempts: 1,
+          next_attempt_at: NOW,
+          last_error: 'rejected',
+          created_at: NOW,
+          updated_at: NOW,
+          sent_at: null,
+        })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'keeps query counts unchanged on success and permanent failure and adds two reads before retrying',
+      async () => {
+        const { db } = fixture
+        await setSettings(db)
+        const channel = await createChannel(db)
+        const scenarios: readonly {
+          eventKey: string
+          status: number
+          expectedQueries: number
+          expected: {
+            sent: number
+            failed: number
+            retried: number
+            expired: number
+            skipped: number
+          }
+        }[] = [
+          {
+            eventKey: 'queries-sent',
+            status: 200,
+            expectedQueries: 6,
+            expected: { sent: 1, failed: 0, retried: 0, expired: 0, skipped: 0 },
+          },
+          {
+            eventKey: 'queries-rejected',
+            status: 400,
+            expectedQueries: 6,
+            expected: { sent: 0, failed: 1, retried: 0, expired: 0, skipped: 0 },
+          },
+          {
+            eventKey: 'queries-retry',
+            status: 503,
+            expectedQueries: 8,
+            expected: { sent: 0, failed: 0, retried: 1, expired: 0, skipped: 0 },
+          },
+        ]
+        for (const scenario of scenarios) {
+          await insertRecord(db, channel.id, scenario.eventKey)
+          const statements: string[] = []
+          const counting: Database = {
+            run(sql, parameters) {
+              statements.push(sql)
+              return db.run(sql, parameters)
+            },
+            all<T>(sql: string, parameters?: SqlValue[]): Promise<T[]> {
+              statements.push(sql)
+              return db.all<T>(sql, parameters)
+            },
+          }
+          const fake = createFakeFetch(() => new Response('{}', { status: scenario.status }))
+          const result = await dispatchNotifications(counting, new Date(NOW_MS), {
+            limit: 10,
+            fetch: fake.fetch,
+          })
+          expect(result, scenario.eventKey).toEqual({ status: 'completed', ...scenario.expected })
+          expect(statements, scenario.eventKey).toHaveLength(scenario.expectedQueries)
+        }
       },
       slowTimeout.timeout,
     )

@@ -15,6 +15,7 @@ import type {
 import type { Database } from '@loom/database/domains'
 import { notificationChannels, notificationRecords } from '@loom/database/notifications'
 import type { OperationLogRecordedListener } from '../operation-logs/service.js'
+import { notificationContentWithSiteLink } from './content.js'
 
 /** 关键操作通知的统一标题（操作日志事件与通知渠道变更共用）。 */
 export const OPERATION_NOTIFICATION_TITLE = 'Loom 关键操作'
@@ -237,7 +238,11 @@ export function createOperationLogNotifier(
       db,
       'operation',
       `op:${record.id}`,
-      { title: OPERATION_NOTIFICATION_TITLE, lines: [operation.line] },
+      notificationContentWithSiteLink(
+        OPERATION_NOTIFICATION_TITLE,
+        [operation.line],
+        settings.siteUrl,
+      ),
       nowIso,
     )
   }
@@ -290,7 +295,11 @@ export async function enqueueChannelChange(
     db,
     'operation',
     `channel-change:${change.action}:${change.channelId}:${current.getTime()}-${randomHex(4)}`,
-    { title: OPERATION_NOTIFICATION_TITLE, lines: [channelChangeLine(change)] },
+    notificationContentWithSiteLink(
+      OPERATION_NOTIFICATION_TITLE,
+      [channelChangeLine(change)],
+      settings.siteUrl,
+    ),
     nowIso,
   )
 }
