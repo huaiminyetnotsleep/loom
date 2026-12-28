@@ -50,6 +50,17 @@ describe('DomainBatchBar', () => {
     expect(markup).toContain('opacity-50')
   })
 
+  it('blocks deletion with aria-disabled when delete is disabled by an unconfirmed list', () => {
+    const markup = renderToStaticMarkup(
+      <DomainBatchBar count={1} onDelete={vi.fn()} onClear={vi.fn()} deleteDisabled />,
+    )
+
+    expect(markup).toContain('aria-disabled="true"')
+    expect(markup).not.toContain('disabled=""')
+    expect(markup).toContain('opacity-50')
+    expect(markup).not.toContain('单次最多删除')
+  })
+
   it('stays enabled right at the batch limit', () => {
     const markup = renderToStaticMarkup(
       <DomainBatchBar count={DOMAIN_BATCH_DELETE_MAX_ITEMS} onDelete={vi.fn()} onClear={vi.fn()} />,

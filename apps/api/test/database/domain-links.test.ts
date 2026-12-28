@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AccountRecord } from '@loom/contracts/accounts'
+import { todayUtc } from '@loom/contracts/domains'
 import type { DomainDto, DomainListDto, DomainSitesDto } from '@loom/contracts/domains'
 import type { SiteListDto, SiteRecord } from '@loom/contracts/sites'
 import type { Database, SqlValue } from '@loom/database/domains'
@@ -526,6 +527,7 @@ for (const [name, createFixture] of [
         total: 0,
         page: 1,
         pageSize: 20,
+        today: todayUtc(),
       })
 
       // 非正整数与非数字都返回 400。

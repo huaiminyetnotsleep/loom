@@ -1403,18 +1403,19 @@ for (const [name, createFixture] of fixtures) {
             return null
           },
         })
+        // 域名更新需要读取系统时区；用不依赖时区的站点更新验证「更新不读通知设置」。
         const created = await post(
           app,
-          '/api/domains',
-          { name: 'quiet-edit.example', expires_on: '2030-01-01' },
+          '/api/sites',
+          { name: 'quiet-edit', url: 'https://quiet-edit.example' },
           cookie,
         )
         expect(created.status).toBe(201)
-        const domain = await json<{ id: number }>(created)
+        const site = await json<{ id: number }>(created)
 
         failSettingsRead = true
         const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-        const patched = await request(app, 'PATCH', `/api/domains/${domain.id}`, {
+        const patched = await request(app, 'PATCH', `/api/sites/${site.id}`, {
           cookie,
           body: { notes: 'quiet-note' },
         })

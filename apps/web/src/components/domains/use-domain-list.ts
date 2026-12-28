@@ -13,14 +13,15 @@ import {
  * 域名列表的查询条件与请求：防抖搜索、参数、查询与页码回落由
  * `useListQuery` 统一处理，这里只提供域名自己的 reducer 与条件 setter。
  */
-export function useDomainList() {
+export function useDomainList(localDate: string | null) {
   const [state, dispatch] = useReducer(domainListReducer, initialDomainListState)
   const { searchInput, setSearchInput, setSearchComposing, query } = useListQuery({
     state,
     dispatch,
     toParams: toDomainListParams,
-    queryKey: domainListQueryKey,
+    queryKey: (params) => domainListQueryKey(params, localDate),
     fetcher: listDomains,
+    enabled: localDate !== null,
   })
 
   return {

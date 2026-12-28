@@ -33,6 +33,9 @@ export function createDomainRoutes(
     duplicate_name: 409,
     // 快照过期（记录被删除或改名）时整批未删：与站点批量删除同一语义。
     batch_conflict: 409,
+    // 系统时区损坏或读取失败：与系统设置接口一致的结构化脱敏错误，不静默回退 UTC。
+    system_timezone_corrupted: 500,
+    system_timezone_unavailable: 500,
   })
 
   // 域名列表：query 由服务层按共享契约校验，支持状态筛选、搜索、排序与分页。

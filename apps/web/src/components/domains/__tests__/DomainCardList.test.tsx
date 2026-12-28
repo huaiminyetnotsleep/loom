@@ -31,6 +31,7 @@ describe('DomainCardList', () => {
   it('renders a compact 3-line card with domain, expiry/countdown and mobile actions', () => {
     const markup = renderToStaticMarkup(
       <DomainCardList
+        localDate="2026-12-28"
         domains={[domain]}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
@@ -42,8 +43,9 @@ describe('DomainCardList', () => {
     expect(markup).toContain(domain.name)
     expect(markup).toContain(`dateTime="${domain.expires_on}"`)
     expect(markup).toContain(formatDomainDate(domain.expires_on))
-    expect(markup).toContain(formatExpiryCountdown(domain.expires_on))
+    expect(markup).toContain(formatExpiryCountdown(domain.expires_on, '2026-12-28'))
     expect(markup).toContain('正常')
+    expect(markup).toContain('还有 34 天到期')
     expect(markup).toContain(`aria-label="查看 ${domain.name} 详情"`)
     // 注册日期、标签和备注收敛进详情抽屉，不再堆在卡片里。
     expect(markup).not.toContain('2020/02/01')
@@ -57,6 +59,7 @@ describe('DomainCardList', () => {
   it('offers a named focusable detail button when onView is provided and omits it otherwise', () => {
     const withView = renderToStaticMarkup(
       <DomainCardList
+        localDate="2026-12-28"
         domains={[domain]}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
@@ -75,6 +78,7 @@ describe('DomainCardList', () => {
 
     const withoutView = renderToStaticMarkup(
       <DomainCardList
+        localDate="2026-12-28"
         domains={[domain]}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
@@ -85,12 +89,13 @@ describe('DomainCardList', () => {
     expect(withoutView).not.toContain('role="button"')
   })
 
-  it('applies status emphasis for expiring and expired domains', () => {
+  it('derives expiring and expired emphasis from localDate, ignoring stale row status', () => {
     const markup = renderToStaticMarkup(
       <DomainCardList
+        localDate="2027-01-20"
         domains={[
-          { ...domain, id: 1, status: 'expiring_soon' },
-          { ...domain, id: 2, name: 'expired.example', status: 'expired' },
+          { ...domain, id: 1, expires_on: '2027-02-05', status: 'active' },
+          { ...domain, id: 2, name: 'expired.example', expires_on: '2027-01-19', status: 'active' },
         ]}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
@@ -100,14 +105,68 @@ describe('DomainCardList', () => {
 
     expect(markup).toContain('即将到期')
     expect(markup).toContain('已过期')
+    expect(markup).toContain('还有 16 天到期')
+    expect(markup).toContain('已过期 1 天')
+    expect(markup).toContain('2027/02/05')
+    expect(markup).toContain('2027/01/19')
     expect(markup).toContain('bg-status-warn/80')
     expect(markup).toContain('bg-status-danger/80')
+    expect(markup).not.toContain('正常')
+  })
+
+  it('renders the server snapshot date as authoritative in both directions at the year boundary', () => {
+    const before = renderToStaticMarkup(
+      <DomainCardList
+        localDate="2026-12-31"
+        domains={[
+          { ...domain, id: 1, expires_on: '2026-12-31', status: 'expired' },
+          {
+            ...domain,
+            id: 2,
+            name: 'soon-before.example',
+            expires_on: '2027-01-30',
+            status: 'active',
+          },
+        ]}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+    expect(before).toContain('即将到期')
+    expect(before).toContain('还有 30 天到期')
+    expect(before).toContain('今天到期')
+    expect(before).not.toContain('已过期 1 天')
+    expect(before).not.toContain('>正常<')
+
+    const after = renderToStaticMarkup(
+      <DomainCardList
+        localDate="2027-01-01"
+        domains={[
+          { ...domain, id: 1, expires_on: '2026-12-31', status: 'expiring_soon' },
+          {
+            ...domain,
+            id: 2,
+            name: 'soon-after.example',
+            expires_on: '2027-01-31',
+            status: 'active',
+          },
+        ]}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+    expect(after).toContain('已过期 1 天')
+    expect(after).toContain('还有 30 天到期')
+    expect(after).not.toContain('今天到期')
   })
 
   it('renders compact fee and registrar on the third metadata line', () => {
     const renderCard = (overrides: Partial<DomainRow>) =>
       renderToStaticMarkup(
         <DomainCardList
+          localDate="2026-12-28"
           domains={[{ ...domain, ...overrides }]}
           onEdit={vi.fn()}
           onDelete={vi.fn()}
@@ -146,7 +205,13 @@ describe('DomainCardList', () => {
 
   it('renders the empty state when there are no domains', () => {
     const markup = renderToStaticMarkup(
-      <DomainCardList domains={[]} onEdit={vi.fn()} onDelete={vi.fn()} onCreateFrom={vi.fn()} />,
+      <DomainCardList
+        localDate="2026-12-28"
+        domains={[]}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
     )
 
     expect(markup).toContain('还没有域名')

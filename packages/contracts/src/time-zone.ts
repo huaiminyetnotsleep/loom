@@ -51,6 +51,9 @@ const UTC_CANONICAL_NAMES = new Set(['UTC', 'Etc/UTC', 'Etc/GMT', 'GMT'])
 
 const LOCAL_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
 const LOCAL_TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/
+/** 时区换算支持的当地年份范围；域名等纯日期契约另允许公历年份 0000（见 isValidCalendarDate）。 */
+const MIN_TIME_ZONE_DATE_YEAR = 1
+const MAX_CALENDAR_DATE_YEAR = 9999
 
 const DAY_MS = 24 * 60 * 60 * 1000
 /** 相对目标本地时刻取偏移的探针范围；足以覆盖全世界现行 ±14 小时内的偏移与单次跳时。 */
@@ -191,24 +194,57 @@ interface LocalDateFields {
   day: number
 }
 
-const parseLocalDate = (value: unknown): LocalDateFields => {
-  if (typeof value !== 'string') throw new RangeError('Invalid local date')
+/** 用同一套公历闰年/月天数规则解析 YYYY-MM-DD；年份下限由调用方声明。 */
+const parseCalendarDateFields = (value: unknown, minYear: number): LocalDateFields | null => {
+  if (typeof value !== 'string') return null
   const match = LOCAL_DATE_PATTERN.exec(value)
-  if (!match) throw new RangeError('Invalid local date')
+  if (!match) return null
   const year = Number(match[1])
   const month = Number(match[2])
   const day = Number(match[3])
+  const maxYear = MAX_CALENDAR_DATE_YEAR
   if (
-    year < 1 ||
-    year > 9999 ||
+    year < minYear ||
+    year > maxYear ||
     month < 1 ||
     month > 12 ||
     day < 1 ||
     day > daysInMonth(year, month)
   ) {
-    throw new RangeError('Invalid local date')
+    return null
   }
   return { year, month, day }
+}
+
+/**
+ * 判断字符串是否为契约可存的真实 `YYYY-MM-DD` 纯日期（公历年份 0000–9999）。
+ * 与域名表单/数据库接受的日期范围一致；时区换算与 addLocalDays 仍只接受 1–9999。
+ */
+export function isValidCalendarDate(value: unknown): value is string {
+  return parseCalendarDateFields(value, 0) !== null
+}
+
+/**
+ * 纯日期 `YYYY-MM-DD` 的整数日历日序号（1970-01-01 为 0），只用公历字段与整数运算，
+ * 不经过时区、夏令时或实际小时换算；支持年份 0000–9999，非法日期返回 null。
+ */
+export function calendarDayNumber(value: string): number | null {
+  const fields = parseCalendarDateFields(value, 0)
+  if (fields === null) return null
+  const { year, month, day } = fields
+  const y = month <= 2 ? year - 1 : year
+  const era = Math.floor(y / 400)
+  const yoe = y - era * 400
+  const monthIndex = month + (month > 2 ? -3 : 9)
+  const doy = Math.floor((153 * monthIndex + 2) / 5) + day - 1
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy
+  return era * 146097 + doe - 719468
+}
+
+const parseLocalDate = (value: unknown): LocalDateFields => {
+  const fields = parseCalendarDateFields(value, MIN_TIME_ZONE_DATE_YEAR)
+  if (fields === null) throw new RangeError('Invalid local date')
+  return fields
 }
 
 const parseLocalTime = (value: unknown): { hour: number; minute: number } => {
@@ -481,21 +517,39 @@ export function localDayStart(localDate: string, timeZone: EffectiveTimeZone): D
   throw new RangeError('Unable to resolve local date time')
 }
 
+function shiftCalendarDays(
+  localDate: string,
+  days: number,
+  minYear: number,
+  maxYear: number,
+): string {
+  const fields = parseCalendarDateFields(localDate, minYear)
+  if (fields === null) throw new RangeError('Invalid local date')
+  if (!Number.isSafeInteger(days) || Math.abs(days) > MAX_LOCAL_DAY_SHIFT) {
+    throw new RangeError('Invalid local day shift')
+  }
+  const shiftedMs = utcMsFromFields(fields.year, fields.month, fields.day) + days * DAY_MS
+  const shifted = new Date(shiftedMs)
+  if (Number.isNaN(shifted.getTime())) throw new RangeError('Local date out of supported range')
+  const shiftedYear = shifted.getUTCFullYear()
+  if (shiftedYear < minYear || shiftedYear > maxYear) {
+    throw new RangeError('Local date out of supported range')
+  }
+  return formatLocalDate(shiftedYear, shifted.getUTCMonth() + 1, shifted.getUTCDate())
+}
+
 /**
  * 对当地纯日期做整数日历日加减，不经过任何时区换算，结果仍是纯日期字符串；
  * 非法日期、非整数天数或结果超出年份 1–9999 时抛 `RangeError`。
  */
 export function addLocalDays(localDate: string, days: number): string {
-  const { year, month, day } = parseLocalDate(localDate)
-  if (!Number.isSafeInteger(days) || Math.abs(days) > MAX_LOCAL_DAY_SHIFT) {
-    throw new RangeError('Invalid local day shift')
-  }
-  const shiftedMs = utcMsFromFields(year, month, day) + days * DAY_MS
-  const shifted = new Date(shiftedMs)
-  if (Number.isNaN(shifted.getTime())) throw new RangeError('Local date out of supported range')
-  const shiftedYear = shifted.getUTCFullYear()
-  if (shiftedYear < 1 || shiftedYear > 9999) {
-    throw new RangeError('Local date out of supported range')
-  }
-  return formatLocalDate(shiftedYear, shifted.getUTCMonth() + 1, shifted.getUTCDate())
+  return shiftCalendarDays(localDate, days, MIN_TIME_ZONE_DATE_YEAR, MAX_CALENDAR_DATE_YEAR)
+}
+
+/**
+ * 与 `addLocalDays` 同一套日历算法，但支持契约可存的公历年份 0000–9999；
+ * 仅供纯日期业务（如域名到期日）保持与既有日期范围一致，不用于时区换算。
+ */
+export function addCalendarDays(localDate: string, days: number): string {
+  return shiftCalendarDays(localDate, days, 0, MAX_CALENDAR_DATE_YEAR)
 }

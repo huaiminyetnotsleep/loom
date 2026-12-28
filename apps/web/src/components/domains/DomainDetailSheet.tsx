@@ -1,4 +1,6 @@
+import { deriveDomainStatus } from '@loom/contracts/domains'
 import type { DomainAccountRef, DomainSiteRef } from '@loom/contracts/domains'
+import { isValidCalendarDate } from '@loom/contracts/time-zone'
 import type { DomainRow } from '@/api'
 import { expiryCycleProgress, formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
 import { resolveDomainFee } from '@/lib/domain-amount'
@@ -18,6 +20,10 @@ import { DOMAIN_STATUS_COLOR_CLASS, StatusBadge } from './StatusBadge'
 
 export interface DomainDetailSheetProps {
   domain: DomainRow | null
+  /** 列表响应里的系统日历日快照；不可用或无效时不展示徽标、倒计时与进度，也不回退旧 status。 */
+  localDate: string | null
+  /** 系统日期未知或系统时区阻断时禁用基于快照的详情操作。 */
+  actionsDisabled?: boolean
   onOpenChange: (open: boolean) => void
   onEdit: (domain: DomainRow) => void
   onCreateFrom: (domain: DomainRow) => void
@@ -50,6 +56,8 @@ function LinkValue({
 /** 域名详情抽屉：列表保持精简，完整日期、费用明细、关联账号、全部标签与备注在此查看。 */
 export function DomainDetailSheet({
   domain,
+  localDate,
+  actionsDisabled = false,
   onOpenChange,
   onEdit,
   onCreateFrom,
@@ -63,7 +71,13 @@ export function DomainDetailSheet({
     )
   }
   const fee = resolveDomainFee(shownDomain)
-  const cycleProgress = expiryCycleProgress(shownDomain.registered_on, shownDomain.expires_on)
+  const confirmedDate = localDate !== null && isValidCalendarDate(localDate) ? localDate : null
+  const status =
+    confirmedDate === null ? null : deriveDomainStatus(shownDomain.expires_on, confirmedDate)
+  const cycleProgress =
+    confirmedDate === null
+      ? null
+      : expiryCycleProgress(shownDomain.registered_on, shownDomain.expires_on, confirmedDate)
 
   return (
     <DetailSheet
@@ -85,15 +99,18 @@ export function DomainDetailSheet({
             />
           </div>
           <SheetDescription className="flex items-center gap-2 pt-1">
-            <StatusBadge status={shownDomain.status} />
-            <span className="text-xs tabular-nums text-muted-foreground">
-              {formatExpiryCountdown(shownDomain.expires_on)}
-            </span>
+            {status !== null && <StatusBadge status={status} />}
+            {confirmedDate !== null && status !== null && (
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {formatExpiryCountdown(shownDomain.expires_on, confirmedDate)}
+              </span>
+            )}
           </SheetDescription>
         </SheetHeader>
       }
       footer={
         <DetailSheetActions
+          disabled={actionsDisabled}
           onDelete={() => onDelete(shownDomain)}
           onCreateFrom={() => onCreateFrom(shownDomain)}
           onEdit={() => onEdit(shownDomain)}
@@ -117,7 +134,7 @@ export function DomainDetailSheet({
           <DetailEmptyValue />
         )}
       </DetailRow>
-      {cycleProgress !== null && (
+      {cycleProgress !== null && status !== null && (
         <div className="py-2.5" aria-label={`当前周期已过去 ${cycleProgress}%`}>
           <div className="mb-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
             <span>当前周期进度</span>
@@ -127,7 +144,7 @@ export function DomainDetailSheet({
             <div
               className={cn(
                 'h-full rounded-full transition-all duration-300',
-                DOMAIN_STATUS_COLOR_CLASS[shownDomain.status],
+                DOMAIN_STATUS_COLOR_CLASS[status],
               )}
               style={{ width: `${cycleProgress}%` }}
             />

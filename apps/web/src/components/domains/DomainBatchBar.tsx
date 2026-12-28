@@ -8,6 +8,8 @@ export interface DomainBatchBarProps {
   count: number
   /** 打开批量删除确认框。 */
   onDelete: () => void
+  /** 依赖日期的新页尚未确认等场景下禁用删除入口，仍可用 aria-disabled 保留焦点。 */
+  deleteDisabled?: boolean
   /** 清空全部勾选。 */
   onClear: () => void
   /** 删除按钮的 ref；批量确认框关闭后焦点回到这里。 */
@@ -26,8 +28,15 @@ export interface DomainBatchBarProps {
  * 恢复完整展示。超限提示在较窄桌面用「最多 N 条」紧凑文案，同样明确并拦下删除入口
  * （aria-disabled + 拦截，不用 disabled 把焦点甩到 body），禁止静默截断。
  */
-export function DomainBatchBar({ count, onDelete, onClear, deleteButtonRef }: DomainBatchBarProps) {
+export function DomainBatchBar({
+  count,
+  onDelete,
+  onClear,
+  deleteButtonRef,
+  deleteDisabled = false,
+}: DomainBatchBarProps) {
   const overLimit = count > DOMAIN_BATCH_DELETE_MAX_ITEMS
+  const deleteBlocked = overLimit || deleteDisabled
   return (
     <div className="pointer-events-none fixed bottom-6 left-0 right-0 z-30 hidden justify-center transition-[left] duration-200 lg:left-(--sidebar-width) lg:flex">
       <div
@@ -51,10 +60,10 @@ export function DomainBatchBar({ count, onDelete, onClear, deleteButtonRef }: Do
           type="button"
           variant="destructive"
           size="sm"
-          aria-disabled={overLimit || undefined}
-          className={cn('lg:px-2 min-[90rem]:px-2.5', overLimit && 'opacity-50')}
+          aria-disabled={deleteBlocked || undefined}
+          className={cn('lg:px-2 min-[90rem]:px-2.5', deleteBlocked && 'opacity-50')}
           onClick={() => {
-            if (overLimit) return
+            if (deleteBlocked) return
             onDelete()
           }}
         >
