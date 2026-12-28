@@ -1,4 +1,5 @@
 import type { OperationLogSummaryDto } from '@loom/contracts/operation-logs'
+import type { EffectiveTimeZone } from '@loom/contracts/time-zone'
 import { cn } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -22,7 +23,7 @@ import {
 } from './operation-log-labels'
 import { OperationLogObjectValue } from './OperationLogObjectValue'
 import { OperationLogResultBadge } from './OperationLogResultBadge'
-import { formatOperationLogLocalTime } from '@/lib/local-time'
+import { formatOperationLogTime } from './operation-log-time'
 
 /**
  * 操作日志表格的列定义：真实表头、表体单元格与加载骨架共用同一份列顺序和宽度类。
@@ -122,6 +123,8 @@ const [occurredAtColumn, actionColumn, objectColumn, deviceColumn, ipColumn, res
 
 export interface OperationLogTableProps {
   logs: readonly OperationLogSummaryDto[]
+  /** 统一展示时间所用的系统生效时区；null 时不回退宿主时区。 */
+  timeZone: EffectiveTimeZone | null
   /** 当前有搜索或筛选条件，用于区分两类空状态。 */
   filtered?: boolean
   onClearFilters?: () => void
@@ -133,10 +136,12 @@ export interface OperationLogTableProps {
 
 function OperationLogTableRow({
   log,
+  timeZone,
   onView,
   active,
 }: {
   log: OperationLogSummaryDto
+  timeZone: EffectiveTimeZone | null
   onView?: (log: OperationLogSummaryDto, anchor?: HTMLElement | null) => void
   active: boolean
 }) {
@@ -154,7 +159,7 @@ function OperationLogTableRow({
           dateTime={log.occurred_at}
           className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"
         >
-          {formatOperationLogLocalTime(log.occurred_at)}
+          {formatOperationLogTime(log.occurred_at, timeZone)}
         </time>
       </TableCell>
       <TableCell className={actionColumn.cellClassName}>
@@ -199,6 +204,7 @@ function OperationLogTableRow({
 /** 操作日志表格（桌面列表）：只读六列，点击行或操作类型按钮按需打开详情抽屉。 */
 export function OperationLogTable({
   logs,
+  timeZone,
   filtered = false,
   onClearFilters,
   onView,
@@ -239,6 +245,7 @@ export function OperationLogTable({
                 <OperationLogTableRow
                   key={log.id}
                   log={log}
+                  timeZone={timeZone}
                   onView={onView}
                   active={activeId === log.id}
                 />

@@ -1,4 +1,5 @@
 import type { OperationLogSummaryDto } from '@loom/contracts/operation-logs'
+import type { EffectiveTimeZone } from '@loom/contracts/time-zone'
 import { Card } from '@/components/ui/card'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { CARD_LIST_GRID_CLASS } from '@/components/shared/card-list-grid'
@@ -14,10 +15,12 @@ import {
 } from './operation-log-labels'
 import { OperationLogObjectValue } from './OperationLogObjectValue'
 import { OperationLogResultBadge } from './OperationLogResultBadge'
-import { formatOperationLogLocalTime } from '@/lib/local-time'
+import { formatOperationLogTime } from './operation-log-time'
 
 export interface OperationLogCardListProps {
   logs: readonly OperationLogSummaryDto[]
+  /** 统一展示时间所用的系统生效时区；null 时不回退宿主时区。 */
+  timeZone: EffectiveTimeZone | null
   filtered?: boolean
   onClearFilters?: () => void
   /** 点击卡片主体打开详情抽屉；anchor 是触发卡片的主体元素。 */
@@ -28,10 +31,12 @@ export interface OperationLogCardListProps {
 
 function OperationLogCard({
   log,
+  timeZone,
   onView,
   active,
 }: {
   log: OperationLogSummaryDto
+  timeZone: EffectiveTimeZone | null
   onView?: (log: OperationLogSummaryDto, anchor?: HTMLElement | null) => void
   active: boolean
 }) {
@@ -56,7 +61,7 @@ function OperationLogCard({
             dateTime={log.occurred_at}
             className="min-w-0 truncate text-xs text-muted-foreground tabular-nums"
           >
-            {formatOperationLogLocalTime(log.occurred_at)}
+            {formatOperationLogTime(log.occurred_at, timeZone)}
           </time>
           <OperationLogResultBadge result={log.result} />
         </div>
@@ -96,6 +101,7 @@ function OperationLogCard({
 /** 窄屏操作日志卡片列表；字段与桌面表格一致，点击卡片主体打开详情抽屉。 */
 export function OperationLogCardList({
   logs,
+  timeZone,
   filtered = false,
   onClearFilters,
   onView,
@@ -114,7 +120,12 @@ export function OperationLogCardList({
       <ul className={CARD_LIST_GRID_CLASS}>
         {logs.map((log) => (
           <li key={log.id} className="min-w-0">
-            <OperationLogCard log={log} onView={onView} active={activeId === log.id} />
+            <OperationLogCard
+              log={log}
+              timeZone={timeZone}
+              onView={onView}
+              active={activeId === log.id}
+            />
           </li>
         ))}
       </ul>

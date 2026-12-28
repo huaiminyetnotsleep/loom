@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type { OperationLogDetailDto, OperationLogTarget } from '@loom/contracts/operation-logs'
+import type { EffectiveTimeZone } from '@loom/contracts/time-zone'
 import { ApiError } from '@/api'
 import { describeOperationLogTime } from '../operation-log-time'
 import { OperationLogDetailSheet } from '../OperationLogDetailSheet'
@@ -84,10 +85,20 @@ vi.mock('@/components/shared/QueryErrorState', () => ({
 }))
 
 const summary = makeOperationLogSummary()
+const SHANGHAI: EffectiveTimeZone = { kind: 'iana', name: 'Asia/Shanghai' }
+const NEW_YORK: EffectiveTimeZone = { kind: 'iana', name: 'America/New_York' }
 
-function renderSheet(log = makeOperationLogSummary() as typeof summary | null) {
+function renderSheet(
+  log = makeOperationLogSummary() as typeof summary | null,
+  timeZone: EffectiveTimeZone | null = SHANGHAI,
+) {
   return renderToStaticMarkup(
-    <OperationLogDetailSheet log={log} onOpenChange={vi.fn()} onCloseAutoFocus={vi.fn()} />,
+    <OperationLogDetailSheet
+      log={log}
+      timeZone={timeZone}
+      onOpenChange={vi.fn()}
+      onCloseAutoFocus={vi.fn()}
+    />,
   )
 }
 
@@ -211,14 +222,17 @@ describe('OperationLogDetailSheet content', () => {
       reason_code: 'duplicate_name',
       changed_fields: ['name', 'expires_on', 'notes', 'unknown_raw_field', 'is_active:enabled'],
     })
-    const time = describeOperationLogTime('2026-12-25T12:00:00.000Z')
+    const time = describeOperationLogTime('2026-12-25T12:00:00.000Z', SHANGHAI)
 
     const markup = renderSheet()
 
     expect(markup).toContain('操作时间')
     expect(markup).toContain(time.local)
+    expect(time.local).toBe('2026-12-25 20:00:00')
     expect(markup).toContain(`时区 ${time.timezone}`)
+    expect(time.timezone).toBe('UTC+08:00')
     expect(markup).toContain(`UTC ${time.utc}`)
+    expect(time.utc).toBe('2026-12-25 12:00:00')
     expect(markup).toContain('所属模块')
     expect(markup).toContain('域名')
     expect(markup).toContain('编辑域名')
@@ -234,6 +248,58 @@ describe('OperationLogDetailSheet content', () => {
     expect(markup).not.toContain('unknown_raw_field')
     expect(markup).not.toContain('is_active:enabled')
     expect(markup).not.toContain('duplicate_name')
+  })
+
+  it('shows historical DST offsets, fixed offsets and no fallback when system time zone is missing', () => {
+    showDetail({ occurred_at: '2026-11-01T06:30:00.000Z' })
+    const fall = renderSheet(
+      makeOperationLogSummary({ occurred_at: '2026-11-01T06:30:00.000Z' }),
+      NEW_YORK,
+    )
+    expect(fall).toContain('2026-11-01 01:30:00')
+    expect(fall).toContain('时区 UTC-05:00')
+    expect(fall).toContain('UTC 2026-11-01 06:30:00')
+
+    const fixedZero = renderSheet(
+      makeOperationLogSummary({ occurred_at: '2026-11-01T06:30:00.000Z' }),
+      { kind: 'fixed-offset', offsetMinutes: 0 },
+    )
+    expect(fixedZero).toContain('2026-11-01 06:30:00')
+    expect(fixedZero).toContain('时区 UTC+00:00')
+    expect(fixedZero).toContain('UTC 2026-11-01 06:30:00')
+
+    const fixedHalfHour = renderSheet(
+      makeOperationLogSummary({ occurred_at: '2026-11-01T06:30:00.000Z' }),
+      { kind: 'fixed-offset', offsetMinutes: 330 },
+    )
+    expect(fixedHalfHour).toContain('2026-11-01 12:00:00')
+    expect(fixedHalfHour).toContain('时区 UTC+05:30')
+    expect(fixedHalfHour).toContain('UTC 2026-11-01 06:30:00')
+
+    const missing = renderSheet(
+      makeOperationLogSummary({ occurred_at: '2026-11-01T06:30:00.000Z' }),
+      null,
+    )
+    expect(missing).toContain('时区 —')
+    expect(missing).not.toContain('2026-11-01 01:30:00')
+    expect(missing).not.toContain('时区 UTC')
+    expect(missing).toContain('UTC 2026-11-01 06:30:00')
+  })
+
+  it('updates the open summary header and time row when the system time zone switches', () => {
+    const log = makeOperationLogSummary({ occurred_at: '2026-12-25T12:00:00.000Z' })
+    showDetail({ occurred_at: '2026-12-25T12:00:00.000Z' })
+
+    const shanghai = renderSheet(log, SHANGHAI)
+    expect(shanghai.match(/2026-12-25 20:00:00/g)).toHaveLength(2)
+    expect(shanghai).toContain('时区 UTC+08:00')
+    expect(shanghai).toContain('UTC 2026-12-25 12:00:00')
+
+    const newYork = renderSheet(log, NEW_YORK)
+    expect(newYork).not.toContain('2026-12-25 20:00:00')
+    expect(newYork.match(/2026-12-25 07:00:00/g)).toHaveLength(2)
+    expect(newYork).toContain('时区 UTC-05:00')
+    expect(newYork).toContain('UTC 2026-12-25 12:00:00')
   })
 
   it('describes toggle direction from markers and keeps legacy toggle neutral', () => {

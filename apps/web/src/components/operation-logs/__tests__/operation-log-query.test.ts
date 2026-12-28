@@ -15,6 +15,7 @@ import {
   advanceOperationLogDetailSession,
   isOperationLogDetailSessionFresh,
   isOperationLogUnavailableError,
+  operationLogTimeZoneErrorKind,
   selectOperationLogDetail,
   shouldRetryOperationLogDetail,
 } from '../operation-log-query'
@@ -34,6 +35,19 @@ describe('operation log detail query policy', () => {
     expect(shouldRetryOperationLogDetail(2, new ApiError(503, 'request_failed'))).toBe(true)
     expect(shouldRetryOperationLogDetail(3, new ApiError(500, 'internal_error'))).toBe(false)
     expect(shouldRetryOperationLogDetail(0, new Error('network'))).toBe(true)
+  })
+
+  it('classifies only explicit time zone API error codes as time zone errors', () => {
+    expect(operationLogTimeZoneErrorKind(new ApiError(500, 'system_timezone_corrupted'))).toBe(
+      'corrupted',
+    )
+    expect(operationLogTimeZoneErrorKind(new ApiError(500, 'system_timezone_unavailable'))).toBe(
+      'unavailable',
+    )
+    expect(operationLogTimeZoneErrorKind(new ApiError(500, 'internal_error'))).toBeNull()
+    expect(operationLogTimeZoneErrorKind(new ApiError(401, 'unauthorized'))).toBeNull()
+    expect(operationLogTimeZoneErrorKind(new Error('Failed to fetch'))).toBeNull()
+    expect(operationLogTimeZoneErrorKind(null)).toBeNull()
   })
 
   it('classifies missing/expired records as unavailable, not transient failures', () => {

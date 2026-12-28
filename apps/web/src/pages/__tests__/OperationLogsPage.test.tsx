@@ -2,10 +2,14 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EffectiveTimeZone } from '@loom/contracts/time-zone'
+import { ApiError } from '@/api/client'
 import { TABLE_FILL_BODY_CLASS, TABLE_FILL_PAGE_CLASS } from '@/components/shared/list-layout'
+import type { OperationLogListTimeBasis } from '@/api'
 import type { OperationLogListState } from '@/components/operation-logs/operation-log-list-query'
 import OperationLogsPage from '../OperationLogsPage'
 import { makeOperationLogSummary } from '@/components/operation-logs/__tests__/fixtures'
+import { paths } from '@/routes/paths'
 
 interface CapturedQuery {
   data:
@@ -14,13 +18,28 @@ interface CapturedQuery {
         total: number
         page: number
         pageSize: number
+        today?: unknown
       }
     | undefined
+  error?: unknown
   isError: boolean
   isPending: boolean
   isFetching: boolean
   isSuccess: boolean
   refetch: ReturnType<typeof vi.fn>
+}
+
+interface CapturedSystemDate {
+  status: 'loading' | 'ready' | 'error'
+  timeZone: EffectiveTimeZone | null
+  localDate: string | null
+  errorKind?: string | null
+  stale?: boolean
+  refreshErrorKind?: 'network' | 'timeout' | 'unavailable' | null
+  updatedAt?: number | null
+  retrying?: boolean
+  showError?: boolean
+  retry: ReturnType<typeof vi.fn>
 }
 
 const mocks = vi.hoisted(() => ({
@@ -52,18 +71,31 @@ const mocks = vi.hoisted(() => ({
     retry: vi.fn(),
   },
   retryCalls: [] as { query: unknown; scope: unknown }[],
+  listTimeBases: [] as (OperationLogListTimeBasis | null)[],
+  systemDate: undefined as unknown as CapturedSystemDate,
+  errorStates: [] as {
+    title: string
+    description?: string
+    onRetry?: () => void
+    retrying?: boolean
+    className?: string
+    variant?: string
+  }[],
   errorProps: undefined as
     | {
         title: string
         description?: string
         onRetry?: () => void
         retrying?: boolean
+        variant?: string
+        className?: string
       }
     | undefined,
   toolbarProps: undefined as Record<string, unknown> | undefined,
   tableProps: undefined as
     | {
         logs: ReturnType<typeof makeOperationLogSummary>[]
+        timeZone?: EffectiveTimeZone | null
         filtered?: boolean
         onClearFilters?: () => void
         onView?: (
@@ -76,6 +108,7 @@ const mocks = vi.hoisted(() => ({
   cardProps: undefined as
     | {
         logs: ReturnType<typeof makeOperationLogSummary>[]
+        timeZone?: EffectiveTimeZone | null
         filtered?: boolean
         onClearFilters?: () => void
         onView?: (
@@ -88,6 +121,7 @@ const mocks = vi.hoisted(() => ({
   detailProps: undefined as
     | {
         log: ReturnType<typeof makeOperationLogSummary> | null
+        timeZone?: EffectiveTimeZone | null
         onOpenChange: (open: boolean) => void
         onCloseAutoFocus?: (event: Event) => void
       }
@@ -142,12 +176,19 @@ vi.mock('react', async (importOriginal) => {
 })
 
 vi.mock('@/components/operation-logs/use-operation-log-list', () => ({
-  useOperationLogList: () => ({
-    state: mocks.listState,
-    searchInput: mocks.searchInput,
-    ...mocks.listHandlers,
-    query: mocks.query,
-  }),
+  useOperationLogList: (timeBasis: OperationLogListTimeBasis | null) => {
+    mocks.listTimeBases.push(timeBasis)
+    return {
+      state: mocks.listState,
+      searchInput: mocks.searchInput,
+      ...mocks.listHandlers,
+      query: mocks.query,
+    }
+  },
+}))
+
+vi.mock('@/components/system-settings/use-system-local-date', () => ({
+  useSystemLocalDate: () => mocks.systemDate,
 }))
 
 vi.mock('@/components/shared/use-query-retry', () => ({
@@ -174,10 +215,13 @@ vi.mock('@/components/shared/QueryErrorState', () => ({
     description?: string
     onRetry?: () => void
     retrying?: boolean
+    variant?: string
+    className?: string
   }) => {
     mocks.errorProps = props
+    mocks.errorStates.push(props)
     return (
-      <div data-stub="query-error-state">
+      <div data-stub="query-error-state" data-variant={props.variant ?? 'block'}>
         <span role="alert">{props.title}</span>
         <span>{props.description}</span>
         <button type="button" onClick={props.onRetry}>
@@ -239,12 +283,30 @@ vi.mock('@/components/shared/Pagination', () => ({
 const log = makeOperationLogSummary()
 const olderLog = makeOperationLogSummary({ id: 100, object_name: 'older.example' })
 
-function setReady(logs = [log], total = 60, page = 2, pageSize = 20) {
-  mocks.query.data = { logs, total, page, pageSize }
+const SHANGHAI: EffectiveTimeZone = { kind: 'iana', name: 'Asia/Shanghai' }
+const NEW_YORK: EffectiveTimeZone = { kind: 'iana', name: 'America/New_York' }
+function setReady(logs = [log], total = 60, page = 2, pageSize = 20, today?: unknown) {
+  mocks.query.data = { logs, total, page, pageSize, ...(today === undefined ? {} : { today }) }
   mocks.query.isPending = false
   mocks.query.isError = false
   mocks.query.isSuccess = true
   mocks.query.isFetching = false
+}
+
+function setSystemDate(overrides: Partial<CapturedSystemDate> = {}) {
+  mocks.systemDate = {
+    status: 'ready',
+    timeZone: SHANGHAI,
+    localDate: '2026-12-25',
+    errorKind: null,
+    stale: false,
+    refreshErrorKind: null,
+    updatedAt: 1,
+    retrying: false,
+    showError: false,
+    retry: vi.fn(),
+    ...overrides,
+  }
 }
 
 function renderPage() {
@@ -275,7 +337,10 @@ beforeEach(() => {
   }
   mocks.retryController = { showError: false, retrying: false, retry: vi.fn() }
   mocks.retryCalls = []
+  mocks.listTimeBases = []
+  mocks.errorStates = []
   mocks.errorProps = undefined
+  setSystemDate()
   mocks.toolbarProps = undefined
   mocks.tableProps = undefined
   mocks.cardProps = undefined
@@ -326,7 +391,14 @@ describe('OperationLogsPage toolbar and layout', () => {
     expect(
       typeof (mocks.toolbarProps?.filterTriggerRef as { current?: unknown } | undefined)?.current,
     ).toBe('object')
-    expect(mocks.retryCalls[0]).toEqual({ query: mocks.query, scope: mocks.listState })
+    expect(mocks.retryCalls[0]).toEqual({
+      query: mocks.query,
+      scope: {
+        state: mocks.listState,
+        localDate: '2026-12-25',
+        timeZoneKey: 'iana:Asia/Shanghai',
+      },
+    })
   })
 
   it('renders responsive card and table views with one shared read-only data set and pagination', () => {
@@ -348,15 +420,22 @@ describe('OperationLogsPage toolbar and layout', () => {
     expect(markup).toContain('第 2 / 3 页')
     expect(mocks.tableProps).toMatchObject({
       logs: [log, olderLog],
+      timeZone: SHANGHAI,
       filtered: false,
       activeId: null,
       onClearFilters: mocks.listHandlers.resetFilters,
     })
     expect(mocks.cardProps).toMatchObject({
       logs: [log, olderLog],
+      timeZone: SHANGHAI,
       filtered: false,
       activeId: null,
       onClearFilters: mocks.listHandlers.resetFilters,
+    })
+    expect(mocks.detailProps?.timeZone).toBe(SHANGHAI)
+    expect(mocks.listTimeBases[0]).toEqual({
+      localDate: '2026-12-25',
+      timeZoneKey: 'iana:Asia/Shanghai',
     })
     expect(typeof mocks.tableProps?.onView).toBe('function')
     expect(typeof mocks.cardProps?.onView).toBe('function')
@@ -413,6 +492,7 @@ describe('OperationLogsPage loading and error states', () => {
   it('hides cached rows and shows a retryable error block when loading fails', () => {
     setReady([log], 60, 2, 20)
     mocks.query.isError = true
+    mocks.query.error = new ApiError(500, 'internal_error')
     mocks.query.isFetching = false
     mocks.retryController = { showError: true, retrying: false, retry: vi.fn() }
 
@@ -479,5 +559,268 @@ describe('OperationLogsPage loading isolation', () => {
     )
     expect(source).not.toContain('useGlobalLoading')
     expect(source).not.toContain('stores/loading')
+  })
+})
+
+describe('OperationLogsPage system time zone, today snapshot and failure states', () => {
+  it('uses the valid today response snapshot as the single display/filter basis and shows its local date', () => {
+    mocks.listState = { ...mocks.listState, range: 'today' }
+    const snapshot = { timeZone: NEW_YORK, localDate: '2026-12-24' }
+    setReady([log], 1, 1, 20, snapshot)
+
+    const markup = renderPage()
+
+    expect(mocks.listTimeBases[0]).toEqual({
+      localDate: '2026-12-25',
+      timeZoneKey: 'iana:Asia/Shanghai',
+    })
+    expect(markup).toContain('今天按系统日期')
+    expect(markup).toContain('>2026-12-24</time>')
+    expect(mocks.tableProps?.timeZone).toEqual(NEW_YORK)
+    expect(mocks.cardProps?.timeZone).toEqual(NEW_YORK)
+    expect(mocks.detailProps?.timeZone).toEqual(NEW_YORK)
+    expect(mocks.errorProps).toBeUndefined()
+  })
+
+  it('accepts fixed-offset zero snapshots for today display without falling back to the host zone', () => {
+    mocks.listState = { ...mocks.listState, range: 'today' }
+    const fixedZero: EffectiveTimeZone = { kind: 'fixed-offset', offsetMinutes: 0 }
+    setReady([log], 1, 1, 20, { timeZone: fixedZero, localDate: '2026-12-25' })
+
+    renderPage()
+
+    expect(mocks.tableProps?.timeZone).toEqual(fixedZero)
+    expect(mocks.cardProps?.timeZone).toEqual(fixedZero)
+    expect(mocks.detailProps?.timeZone).toEqual(fixedZero)
+  })
+
+  it('uses the system effective time zone for rolling ranges and ignores any unexpected today field', () => {
+    mocks.listState = { ...mocks.listState, range: '7d' }
+    setReady([log], 1, 1, 20, { timeZone: NEW_YORK, localDate: '2026-12-24' })
+
+    const markup = renderPage()
+
+    expect(markup).not.toContain('今天按系统日期')
+    expect(mocks.tableProps?.timeZone).toEqual(SHANGHAI)
+    expect(mocks.cardProps?.timeZone).toEqual(SHANGHAI)
+    expect(mocks.detailProps?.timeZone).toEqual(SHANGHAI)
+  })
+
+  it.each([
+    ['missing', undefined],
+    ['null timezone', { timeZone: null, localDate: '2026-12-25' }],
+    [
+      'invalid timezone',
+      { timeZone: { kind: 'iana', name: 'Not/AZone' }, localDate: '2026-12-25' },
+    ],
+    ['invalid date', { timeZone: SHANGHAI, localDate: '2026-02-30' }],
+    ['non-object', '2026-12-25'],
+  ])(
+    'treats %s today snapshot as a generic list failure instead of a time zone error',
+    (_label, today) => {
+      mocks.listState = { ...mocks.listState, range: 'today' }
+      setReady([log], 1, 1, 20, today)
+
+      const markup = renderPage()
+
+      expect(markup).toContain('操作记录加载失败。')
+      expect(markup).toContain('请检查网络后重试。')
+      expect(markup).not.toContain('系统时区')
+      expect(markup).not.toContain('前往系统设置修复')
+      expect(markup).not.toContain('data-stub="operation-log-table"')
+      expect(markup).not.toContain('data-stub="operation-log-card-list"')
+      expect(markup).not.toContain('data-stub="pagination"')
+      expect(mocks.errorProps).toMatchObject({
+        title: '操作记录加载失败。',
+        description: '请检查网络后重试。',
+      })
+      mocks.errorProps?.onRetry?.()
+      expect(mocks.retryController.retry).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('shows the loading skeleton and keeps list queries disabled while system time zone is not ready', () => {
+    setSystemDate({ status: 'loading', timeZone: null, localDate: null })
+
+    const markup = renderPage()
+
+    expect(mocks.listTimeBases[0]).toBeNull()
+    expect(mocks.tableProps).toBeUndefined()
+    expect(mocks.cardProps).toBeUndefined()
+    expect(mocks.detailProps?.timeZone).toBeNull()
+    expect(markup).toContain('aria-busy="true"')
+    expect(markup).not.toContain('data-stub="query-error-state"')
+    expect(markup).toContain('操作记录自动保留 30 天')
+    expect(markup).toContain('TOOLBAR')
+  })
+
+  it('shows the corrupted system time zone error with a repair link and retries system settings', () => {
+    const retry = vi.fn()
+    setSystemDate({
+      status: 'error',
+      timeZone: null,
+      localDate: null,
+      errorKind: 'corrupted',
+      retry,
+    })
+
+    const markup = renderPage()
+
+    expect(markup).toContain('系统时区设置已损坏。')
+    expect(markup).toContain('请重新选择一个有效的时区并保存，以修复系统时区设置。')
+    expect(markup).toContain(`href="${paths.systemSettings}"`)
+    expect(markup).toContain('前往系统设置修复')
+    expect(markup).not.toContain('data-stub="operation-log-table"')
+    expect(markup).not.toContain('data-stub="operation-log-card-list"')
+    expect(mocks.detailProps?.timeZone).toBeNull()
+    expect(mocks.errorProps?.onRetry).toBe(retry)
+    mocks.errorProps?.onRetry?.()
+    expect(retry).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows invalid data copy without a repair link when ready state has no usable date or zone', () => {
+    setSystemDate({ status: 'ready', timeZone: SHANGHAI, localDate: null })
+
+    const markup = renderPage()
+
+    expect(markup).toContain('系统时区数据无效。')
+    expect(markup).toContain('服务返回了无法识别的时区设置，请重试。')
+    expect(markup).not.toContain('前往系统设置修复')
+    expect(mocks.errorProps).toMatchObject({
+      title: '系统时区数据无效。',
+      description: '服务返回了无法识别的时区设置，请重试。',
+    })
+  })
+
+  it('keeps stale cached system time zone rows visible with a compact, retryable refresh warning', () => {
+    const retry = vi.fn()
+    setSystemDate({
+      status: 'ready',
+      timeZone: SHANGHAI,
+      localDate: '2026-12-25',
+      stale: true,
+      refreshErrorKind: 'network',
+      retry,
+    })
+    setReady([log], 1, 1, 20)
+
+    const markup = renderPage()
+
+    expect(markup).toContain('data-stub="operation-log-table"')
+    expect(markup).toContain('table-101')
+    expect(markup).toContain('未能刷新系统时区。')
+    expect(markup).toContain('网络异常，未能刷新系统时区；当前显示上次同步的设置，可稍后重试。')
+    expect(markup).toContain('data-variant="compact"')
+    expect(mocks.errorProps?.onRetry).toBe(retry)
+    expect(mocks.tableProps?.timeZone).toEqual(SHANGHAI)
+  })
+
+  it('maps only explicit time zone list errors to time zone error state and keeps generic 500s generic', () => {
+    mocks.retryController = { showError: true, retrying: false, retry: vi.fn() }
+
+    setReady([], 0, 1, 20)
+    mocks.query.isError = true
+    mocks.query.error = new ApiError(500, 'system_timezone_corrupted')
+    const corrupted = renderPage()
+    expect(corrupted).toContain('系统时区设置已损坏。')
+    expect(corrupted).toContain(`href="${paths.systemSettings}"`)
+    expect(corrupted).toContain('前往系统设置修复')
+    expect(corrupted).not.toContain('操作记录加载失败。')
+
+    mocks.errorProps = undefined
+    setReady([], 0, 1, 20)
+    mocks.query.isError = true
+    mocks.query.error = new ApiError(500, 'system_timezone_unavailable')
+    const unavailable = renderPage()
+    expect(unavailable).toContain('系统时区暂时无法读取。')
+    expect(unavailable).toContain('服务暂时不可用，请稍后重试。')
+    expect(unavailable).not.toContain('前往系统设置修复')
+    expect(unavailable).not.toContain('操作记录加载失败。')
+
+    mocks.errorProps = undefined
+    setReady([], 0, 1, 20)
+    mocks.query.isError = true
+    mocks.query.error = new ApiError(500, 'internal_error')
+    const generic = renderPage()
+    expect(generic).toContain('操作记录加载失败。')
+    expect(generic).toContain('请检查网络后重试。')
+    expect(generic).not.toContain('系统时区')
+    expect(generic).not.toContain('前往系统设置修复')
+  })
+
+  it('updates list and open detail display time zone on same-date zone switch without losing detail state', () => {
+    setReady([log], 1, 1, 20)
+    renderPage()
+    mocks.tableProps?.onView?.(log)
+    const opened = renderPage()
+    expect(opened).toContain('data-stub="operation-log-table"')
+    expect(mocks.detailProps?.log).toEqual(log)
+    expect(mocks.detailProps?.timeZone).toEqual(SHANGHAI)
+
+    const utc: EffectiveTimeZone = { kind: 'iana', name: 'UTC' }
+    setSystemDate({ status: 'ready', timeZone: utc, localDate: '2026-12-25' })
+    const switched = renderPage()
+
+    expect(switched).toContain('data-stub="operation-log-table"')
+    expect(mocks.detailProps?.log).toEqual(log)
+    expect(mocks.detailProps?.timeZone).toEqual(utc)
+    expect(mocks.tableProps?.timeZone).toEqual(utc)
+    expect(mocks.cardProps?.timeZone).toEqual(utc)
+    expect(mocks.listTimeBases.at(-1)).toEqual({
+      localDate: '2026-12-25',
+      timeZoneKey: 'iana:UTC',
+    })
+    expect(mocks.retryCalls.at(-1)?.scope).toEqual({
+      state: mocks.listState,
+      localDate: '2026-12-25',
+      timeZoneKey: 'iana:UTC',
+    })
+  })
+
+  it('recovers from stale refresh warning and blocked time zone error once system settings recover', () => {
+    setSystemDate({
+      status: 'ready',
+      timeZone: SHANGHAI,
+      localDate: '2026-12-25',
+      stale: true,
+      refreshErrorKind: 'timeout',
+    })
+    setReady([log], 1, 1, 20)
+    const staleMarkup = renderPage()
+    expect(staleMarkup).toContain('未能刷新系统时区。')
+    expect(staleMarkup).toContain('刷新系统时区超时；当前显示上次同步的设置，可稍后重试。')
+    expect(staleMarkup).toContain('table-101')
+
+    setSystemDate({ status: 'ready', timeZone: SHANGHAI, localDate: '2026-12-25' })
+    const recoveredStale = renderPage()
+    expect(recoveredStale).not.toContain('未能刷新系统时区。')
+    expect(recoveredStale).toContain('table-101')
+    expect(mocks.tableProps?.timeZone).toEqual(SHANGHAI)
+    expect(mocks.retryCalls.at(-1)?.scope).toEqual({
+      state: mocks.listState,
+      localDate: '2026-12-25',
+      timeZoneKey: 'iana:Asia/Shanghai',
+    })
+
+    setSystemDate({
+      status: 'error',
+      timeZone: null,
+      localDate: null,
+      errorKind: 'unavailable',
+    })
+    const blocked = renderPage()
+    expect(blocked).toContain('系统时区暂时无法读取。')
+    expect(blocked).not.toContain('前往系统设置修复')
+    expect(blocked).not.toContain('table-101')
+
+    setSystemDate({ status: 'ready', timeZone: NEW_YORK, localDate: '2026-12-25' })
+    const recovered = renderPage()
+    expect(recovered).not.toContain('系统时区暂时无法读取。')
+    expect(recovered).toContain('table-101')
+    expect(mocks.tableProps?.timeZone).toEqual(NEW_YORK)
+    expect(mocks.listTimeBases.at(-1)).toEqual({
+      localDate: '2026-12-25',
+      timeZoneKey: 'iana:America/New_York',
+    })
   })
 })

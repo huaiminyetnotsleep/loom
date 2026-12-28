@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { History } from 'lucide-react'
 import type { OperationLogDetailDto, OperationLogSummaryDto } from '@loom/contracts/operation-logs'
+import type { EffectiveTimeZone } from '@loom/contracts/time-zone'
 import { QueryErrorState } from '@/components/shared/QueryErrorState'
 import {
   DETAIL_SHEET_HEADER_CLASS,
@@ -30,13 +31,14 @@ import {
   summarizeOperationLogChangedFields,
 } from './operation-log-labels'
 import { isOperationLogUnavailableError, selectOperationLogDetail } from './operation-log-query'
-import { formatOperationLogLocalTime } from '@/lib/local-time'
-import { describeOperationLogTime } from './operation-log-time'
+import { describeOperationLogTime, formatOperationLogTime } from './operation-log-time'
 import { useOperationLogDetail } from './use-operation-log-detail'
 
 export interface OperationLogDetailSheetProps {
   /** 当前正在查看的操作日志摘要；null 表示抽屉关闭。 */
   log: OperationLogSummaryDto | null
+  /** 统一展示时间所用的系统生效时区；null 时不回退宿主时区。 */
+  timeZone: EffectiveTimeZone | null
   onOpenChange: (open: boolean) => void
   onCloseAutoFocus?: (event: Event) => void
 }
@@ -56,8 +58,14 @@ function OperationLogUnavailable() {
   )
 }
 
-function OperationLogDetailRows({ detail }: { detail: OperationLogDetailDto }) {
-  const time = describeOperationLogTime(detail.occurred_at)
+function OperationLogDetailRows({
+  detail,
+  timeZone,
+}: {
+  detail: OperationLogDetailDto
+  timeZone: EffectiveTimeZone | null
+}) {
+  const time = describeOperationLogTime(detail.occurred_at, timeZone)
   const changed = summarizeOperationLogChangedFields(detail)
   const targetSection = operationLogTargetSection(detail)
   const reasonLabel = operationLogReasonLabel(detail.reason_code)
@@ -146,11 +154,13 @@ function OperationLogDetailRows({ detail }: { detail: OperationLogDetailDto }) {
 
 function OperationLogDetailSheetContent({
   summary,
+  timeZone,
   open,
   onOpenChange,
   onCloseAutoFocus,
 }: {
   summary: OperationLogSummaryDto
+  timeZone: EffectiveTimeZone | null
   open: boolean
   onOpenChange: (open: boolean) => void
   onCloseAutoFocus?: (event: Event) => void
@@ -178,7 +188,7 @@ function OperationLogDetailSheetContent({
       <OperationLogDetailSkeleton />
     )
   } else if (detail !== undefined) {
-    body = <OperationLogDetailRows detail={detail} />
+    body = <OperationLogDetailRows detail={detail} timeZone={timeZone} />
   } else {
     body = <OperationLogDetailSkeleton />
   }
@@ -198,7 +208,7 @@ function OperationLogDetailSheetContent({
           <SheetDescription className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
             <OperationLogResultBadge result={summary.result} />
             <time dateTime={summary.occurred_at} className="tabular-nums">
-              {formatOperationLogLocalTime(summary.occurred_at)}
+              {formatOperationLogTime(summary.occurred_at, timeZone)}
             </time>
           </SheetDescription>
         </SheetHeader>
@@ -214,6 +224,7 @@ function OperationLogDetailSheetContent({
  */
 export function OperationLogDetailSheet({
   log,
+  timeZone,
   onOpenChange,
   onCloseAutoFocus,
 }: OperationLogDetailSheetProps) {
@@ -231,6 +242,7 @@ export function OperationLogDetailSheet({
   return (
     <OperationLogDetailSheetContent
       summary={shownLog}
+      timeZone={timeZone}
       open={log !== null}
       onOpenChange={onOpenChange}
       onCloseAutoFocus={onCloseAutoFocus}

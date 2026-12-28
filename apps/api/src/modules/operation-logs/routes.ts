@@ -50,6 +50,8 @@ export function createOperationLogRoutes(
     invalid_input: 400,
     invalid_id: 400,
     not_found: 404,
+    system_timezone_corrupted: 500,
+    system_timezone_unavailable: 500,
   })
 
   // 列表：query 由服务层按共享契约校验（时间范围、结果/模块/操作类型/名称筛选、分页）。

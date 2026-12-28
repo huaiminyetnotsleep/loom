@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   hasActiveOperationLogFilters,
   initialOperationLogListState,
@@ -30,7 +30,6 @@ describe('operation log list defaults', () => {
   it('sends only the range and paging defaults for the initial request', () => {
     expect(toOperationLogListParams(initialOperationLogListState)).toEqual({
       range: '7d',
-      tzOffset: undefined,
       result: undefined,
       module: undefined,
       action: undefined,
@@ -40,23 +39,14 @@ describe('operation log list defaults', () => {
     })
   })
 
-  it('sends the local tzOffset only for today, east-positive and west-negative', () => {
-    const eastNow = new Date('2026-12-25T12:00:00.000Z')
-    vi.spyOn(eastNow, 'getTimezoneOffset').mockReturnValue(-480)
-    expect(toOperationLogListParams(withState({ range: 'today' }), eastNow)).toMatchObject({
-      range: 'today',
-      tzOffset: 480,
-    })
-
-    const westNow = new Date('2026-12-25T12:00:00.000Z')
-    vi.spyOn(westNow, 'getTimezoneOffset').mockReturnValue(300)
-    expect(toOperationLogListParams(withState({ range: 'today' }), westNow)).toMatchObject({
-      range: 'today',
-      tzOffset: -300,
-    })
-
-    // 非今天范围不发送浏览器时区，即便系统时区可用。
-    expect(toOperationLogListParams(withState({ range: '14d' }), eastNow).tzOffset).toBeUndefined()
+  it('never sends browser time zone offset, including for today under any host time zone', () => {
+    const todayParams = toOperationLogListParams(withState({ range: 'today' }))
+    expect(todayParams).toMatchObject({ range: 'today' })
+    expect(todayParams).not.toHaveProperty('tzOffset')
+    expect(toOperationLogListParams(withState({ range: '14d' }))).not.toHaveProperty('tzOffset')
+    expect(Object.values(toOperationLogListParams(withState({ range: 'today' })))).not.toContain(
+      'tzOffset',
+    )
   })
 
   it('includes selected filters and committed search without blank values', () => {
@@ -74,7 +64,6 @@ describe('operation log list defaults', () => {
       ),
     ).toEqual({
       range: '30d',
-      tzOffset: undefined,
       result: 'partial',
       module: 'sites',
       action: 'set_accounts',

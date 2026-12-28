@@ -15,6 +15,17 @@ export function shouldRetryOperationLogDetail(failureCount: number, error: unkno
 }
 
 /**
+ * 从列表查询失败中识别系统时区错误：只有明确的 `system_timezone_corrupted` /
+ * `system_timezone_unavailable` 错误码才视为时区错误，其余 500 保持通用列表失败。
+ */
+export function operationLogTimeZoneErrorKind(error: unknown): 'corrupted' | 'unavailable' | null {
+  if (!(error instanceof ApiError)) return null
+  if (error.code === 'system_timezone_corrupted') return 'corrupted'
+  if (error.code === 'system_timezone_unavailable') return 'unavailable'
+  return null
+}
+
+/**
  * 是否属于「记录不存在或已超出 30 天保留期」一类的不可用结果：
  * 详情接口 404 not_found，或编号无效 400 invalid_id。无需自动重试，也不提供重试按钮。
  */

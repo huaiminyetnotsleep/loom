@@ -11,10 +11,17 @@ import {
   type OperationLogEvent,
   type OperationLogListDto,
   type OperationLogRange,
+  type OperationLogTodaySnapshot,
 } from '@loom/contracts/operation-logs'
+import { localDateAt, localDayStart, type EffectiveTimeZone } from '@loom/contracts/time-zone'
+import {
+  readEffectiveTimeZone,
+  type SystemTimeZoneFailureError,
+} from '../system-settings/service.js'
 import { zodIssues, type ServiceResult } from '../shared/service-result.js'
 
-export type OperationLogServiceError = 'invalid_input' | 'invalid_id' | 'not_found'
+export type OperationLogServiceError =
+  'invalid_input' | 'invalid_id' | 'not_found' | SystemTimeZoneFailureError
 
 export type OperationLogServiceResult<T> = ServiceResult<T, OperationLogServiceError>
 
@@ -85,27 +92,59 @@ const warnRecordedListenerFailure = () => {
   }
 }
 
-/** 计算查询窗口（ISO UTC，含两端）；服务端在此兜底最大 30×24 小时。 */
-const windowFor = (
-  range: OperationLogRange,
-  tzOffset: number | undefined,
+/** 计算滚动窗口（ISO UTC，含两端）；精确过去 N×24 小时，不读取系统时区。 */
+const rollingWindowFor = (
+  range: Exclude<OperationLogRange, 'today'>,
   current: Date,
-): { from: string; to: string } => {
+): ResolvedListWindow => {
   const toMs = current.getTime()
-  const maxFromMs = toMs - OPERATION_LOG_MAX_WINDOW_MS
-  let fromMs: number
-  if (range === 'today') {
-    // 契约保证 today 必带 tzOffset；偏移为相对 UTC 的分钟数（东为正），按固定偏移取本地日界。
-    const offsetMs = (tzOffset ?? 0) * 60_000
-    const localMs = toMs + offsetMs
-    const localDayStartMs = Math.floor(localMs / OPERATION_LOG_DAY_MS) * OPERATION_LOG_DAY_MS
-    fromMs = localDayStartMs - offsetMs
-  } else {
-    fromMs = toMs - OPERATION_LOG_RANGE_DAYS[range] * OPERATION_LOG_DAY_MS
-  }
+  const fromMs = toMs - OPERATION_LOG_RANGE_DAYS[range] * OPERATION_LOG_DAY_MS
   return {
-    from: new Date(Math.max(fromMs, maxFromMs)).toISOString(),
-    to: new Date(toMs).toISOString(),
+    from: new Date(Math.max(fromMs, toMs - OPERATION_LOG_MAX_WINDOW_MS)).toISOString(),
+    to: current.toISOString(),
+  }
+}
+
+interface ResolvedListWindow {
+  from: string
+  to: string
+  today?: OperationLogTodaySnapshot
+}
+
+type ListWindowResult =
+  { ok: true; value: ResolvedListWindow } | { ok: false; error: SystemTimeZoneFailureError }
+
+/**
+ * 按一个请求快照计算列表窗口：
+ * - 滚动范围只用调用方已取的当前时刻，不读取系统时区；
+ * - today 读取一次系统生效时区，用同一时刻与同一时区算当地日期和自然日起点
+ *   （不按固定 24 小时或当前偏移推算午夜），并随响应用同一快照解释筛选；
+ * - 时区损坏/读取失败或换算失败按可辨别错误返回，不回退 UTC 或客户端偏移。
+ */
+async function windowFor(
+  db: Database,
+  range: OperationLogRange,
+  current: Date,
+): Promise<ListWindowResult> {
+  if (range !== 'today') return { ok: true, value: rollingWindowFor(range, current) }
+  const zoneResult = await readEffectiveTimeZone(db)
+  if (!zoneResult.ok) return zoneResult
+  const zone: EffectiveTimeZone = zoneResult.value
+  try {
+    const localDate = localDateAt(current, zone)
+    const dayStart = localDayStart(localDate, zone)
+    const toMs = current.getTime()
+    const fromMs = Math.max(dayStart.getTime(), toMs - OPERATION_LOG_MAX_WINDOW_MS)
+    return {
+      ok: true,
+      value: {
+        from: new Date(fromMs).toISOString(),
+        to: current.toISOString(),
+        today: { timeZone: zone, localDate },
+      },
+    }
+  } catch {
+    return { ok: false, error: 'system_timezone_unavailable' }
   }
 }
 
@@ -156,10 +195,14 @@ export function createOperationLogService(db: Database, options: OperationLogSer
       if (!parsed.success)
         return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
 
-      const { range, tzOffset, result, module, action, q, page, pageSize } = parsed.data
-      const window = windowFor(range, tzOffset, now())
+      // tzOffset 仅保留契约边界校验，服务端不采信客户端时区。
+      const { range, result, module, action, q, page, pageSize } = parsed.data
+      const windowResult = await windowFor(db, range, now())
+      if (!windowResult.ok) return windowResult
+      const window = windowResult.value
       const { logs, total } = await repo.listPage({
-        ...window,
+        from: window.from,
+        to: window.to,
         module,
         action,
         result,
@@ -177,6 +220,7 @@ export function createOperationLogService(db: Database, options: OperationLogSer
           range,
           from: window.from,
           to: window.to,
+          ...(window.today ? { today: window.today } : {}),
         },
       }
     },
