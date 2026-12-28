@@ -5,4 +5,5 @@ export const paths = {
   accounts: '/accounts',
   operationLogs: '/logs',
   notifications: '/notifications',
+  systemSettings: '/system-settings',
 } as const

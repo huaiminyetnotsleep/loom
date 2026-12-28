@@ -3,12 +3,14 @@ import { Navigate, Route, Routes } from 'react-router'
 import { useAuthStore } from '@/stores/auth'
 import { useGlobalLoading } from '@/stores/loading'
 import { AppLayout } from '@/components/layout/AppLayout'
+import { SystemSettingsGate } from '@/components/system-settings/SystemSettingsGate'
 import LoginPage from '@/pages/LoginPage'
 import DomainsPage from '@/pages/DomainsPage'
 import SitesPage from '@/pages/SitesPage'
 import AccountsPage from '@/pages/AccountsPage'
 import OperationLogsPage from '@/pages/OperationLogsPage'
 import NotificationsPage from '@/pages/NotificationsPage'
+import SystemSettingsPage from '@/pages/SystemSettingsPage'
 import { paths } from './paths'
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -26,7 +28,9 @@ export function AppRoutes() {
       <Route
         element={
           <RequireAuth>
-            <AppLayout />
+            <SystemSettingsGate>
+              <AppLayout />
+            </SystemSettingsGate>
           </RequireAuth>
         }
       >
@@ -35,6 +39,7 @@ export function AppRoutes() {
         <Route path={paths.accounts} element={<AccountsPage />} />
         <Route path={paths.operationLogs} element={<OperationLogsPage />} />
         <Route path={paths.notifications} element={<NotificationsPage />} />
+        <Route path={paths.systemSettings} element={<SystemSettingsPage />} />
       </Route>
       <Route path="*" element={<Navigate to={paths.home} replace />} />
     </Routes>
