@@ -61,10 +61,29 @@ export function DomainBatchDeleteDialog({
 }: DomainBatchDeleteDialogProps) {
   const queryClient = useQueryClient()
   // 本轮要删除的记录；页面用 key 在每次打开时重挂载，这里不再跟随外部勾选变化。
-  const [target] = useState<SelectedDomain[]>(items)
+  const [target, setTarget] = useState<SelectedDomain[]>(items)
   const [message, setMessage] = useState<string | null>(null)
+  // 本次提交已成功结算：成功即本轮终点，退场动画期间仍挂载的 DOM 不再显示任何错误。
+  const [succeeded, setSucceeded] = useState(false)
   const submittedRef = useRef(false)
   const invalidatedRef = useRef(false)
+  const succeededRef = useRef(false)
+  // 若父层没有按 key 重挂载而是在同一实例上重新打开（open false → true），
+  // 视为全新一轮，清掉上一轮的成功、失效与错误，连同目标快照。
+  const wasOpenRef = useRef(open)
+  const reopened = open && !wasOpenRef.current
+  wasOpenRef.current = open
+  if (reopened) {
+    submittedRef.current = false
+    invalidatedRef.current = false
+    succeededRef.current = false
+    if (target !== items) setTarget(items)
+    if (message !== null) setMessage(null)
+    if (succeeded) setSucceeded(false)
+  }
+  const roundTarget = reopened ? items : target
+  const roundMessage = reopened ? null : message
+  const roundSucceeded = reopened ? false : succeeded
   const contextGuarded = openedContextKey !== undefined || currentContextKey !== undefined
   const contextValidNow =
     !contextGuarded ||
@@ -72,8 +91,12 @@ export function DomainBatchDeleteDialog({
       openedContextKey !== undefined &&
       currentContextKey === openedContextKey)
   // 一旦提交后发生过上下文失效就锁存，哪怕之后日期/筛选又切回原值也不能重试旧目标。
-  if (submittedRef.current && !contextValidNow) invalidatedRef.current = true
-  const contextInvalidated = invalidatedRef.current
+  // 成功结算、以及关闭退场（页面会清掉 openedContextKey）都不算上下文失效：
+  // 退场中的成功轮次由 succeeded 压制；手动关闭时保留关闭前的失效状态，不新造提示。
+  if (open && submittedRef.current && !succeededRef.current && !contextValidNow) {
+    invalidatedRef.current = true
+  }
+  const contextInvalidated = invalidatedRef.current && !succeededRef.current
 
   const mutation = useMutation({
     mutationFn: async (batch: SelectedDomain[]) => {
@@ -88,9 +111,14 @@ export function DomainBatchDeleteDialog({
       return { deletedCount }
     },
     onSuccess: ({ deletedCount }) => {
-      // 全部成功：提示并只移除本轮实际删除的勾选，再关闭确认框；页面负责忽略过期轮次。
+      // 全部成功：先标记成功结算（压制退场期间的一切错误与重复提交，即使提交中途
+      // 上下文已失效），再提示、只移除本轮实际删除的勾选并关闭确认框。
+      succeededRef.current = true
+      invalidatedRef.current = false
+      setSucceeded(true)
+      setMessage(null)
       notifyDomainsBatchDeleted(deletedCount)
-      onAllDeleted(target)
+      onAllDeleted(roundTarget)
       onOpenChange(false)
     },
     onError: (error: unknown) => {
@@ -124,17 +152,18 @@ export function DomainBatchDeleteDialog({
       submittedRef.current = true
       onSubmitted?.()
     }
-    mutation.mutate(target, { onSettled: end })
+    mutation.mutate(roundTarget, { onSettled: end })
   })
+  const actionBlocked = contextInvalidated || roundSucceeded
   const actionProps = {
     ...pending.actionProps,
-    'aria-disabled': pending.actionProps['aria-disabled'] || contextInvalidated || undefined,
+    'aria-disabled': pending.actionProps['aria-disabled'] || actionBlocked || undefined,
     className:
-      [pending.actionProps.className, contextInvalidated ? 'opacity-50' : undefined]
+      [pending.actionProps.className, actionBlocked ? 'opacity-50' : undefined]
         .filter(Boolean)
         .join(' ') || undefined,
     onClick: (event: { preventDefault: () => void }) => {
-      if (contextInvalidated) {
+      if (contextInvalidated || roundSucceeded || succeededRef.current) {
         event.preventDefault()
         return
       }
@@ -144,7 +173,7 @@ export function DomainBatchDeleteDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      {target.length > 0 && (
+      {roundTarget.length > 0 && (
         <AlertDialogContent
           onCloseAutoFocus={onCloseAutoFocus}
           // Esc 拦截由 pending 提供；点遮罩不需要拦：Radix 的 AlertDialogContent
@@ -152,23 +181,23 @@ export function DomainBatchDeleteDialog({
           onEscapeKeyDown={pending.onEscapeKeyDown}
         >
           <AlertDialogHeader>
-            <AlertDialogTitle>删除选中的 {target.length} 个域名？</AlertDialogTitle>
+            <AlertDialogTitle>删除选中的 {roundTarget.length} 个域名？</AlertDialogTitle>
             <AlertDialogDescription>
-              将删除 {target.length} 个域名，删除后无法恢复。
+              将删除 {roundTarget.length} 个域名，删除后无法恢复。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="max-h-40 overflow-y-auto rounded-md border px-3 py-2">
             <ul className="space-y-1 text-sm">
-              {target.map((item) => (
+              {roundTarget.map((item) => (
                 <li key={item.id} className="font-mono break-all">
                   {item.name}
                 </li>
               ))}
             </ul>
           </div>
-          {message && (
+          {roundMessage && (
             <p role="alert" className="text-sm text-destructive">
-              {message}
+              {roundMessage}
             </p>
           )}
           {contextInvalidated && (

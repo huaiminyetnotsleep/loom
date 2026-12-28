@@ -159,6 +159,8 @@ const mocks = vi.hoisted(() => {
     dialogContentProps: undefined as Record<string, unknown> | undefined,
     dialogActionProps: undefined as Record<string, unknown> | undefined,
     dialogCancelProps: undefined as Record<string, unknown> | undefined,
+    /** 模拟 Radix 关闭退场：open=false 后的一小段时间里内容仍挂载在 DOM 中。 */
+    dialogKeepsExitDom: false,
   }
 })
 
@@ -387,7 +389,7 @@ vi.mock('@/components/ui/alert-dialog', () => {
       mocks.dialogRootProps = { open, onOpenChange }
       return (
         <div data-stub="alert-dialog" data-open={String(open)}>
-          {open ? children : null}
+          {open || mocks.dialogKeepsExitDom ? children : null}
         </div>
       )
     },
@@ -606,6 +608,7 @@ beforeEach(() => {
   mocks.dialogContentProps = undefined
   mocks.dialogActionProps = undefined
   mocks.dialogCancelProps = undefined
+  mocks.dialogKeepsExitDom = false
 })
 
 mocks.listDispatch = (action: DomainListAction) => {
@@ -1239,5 +1242,192 @@ describe('DomainsPage batch delete after submission', () => {
     expect(mocks.dialogActionProps?.['aria-disabled']).toBe(true)
     clickDialogAction()
     expect(mocks.batchDeleteDomains).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the exit DOM free of error alerts after a successful batch delete and cannot resubmit the old target', async () => {
+    const row1 = domain(1, 'one.example', '2026-12-20')
+    const row2 = domain(2, 'two.example', '2026-12-21')
+    const initial = queueList()
+    renderPage()
+    initial.resolve(listData('2026-12-31', [row1, row2], { total: 2 }))
+    await flush()
+    renderPage()
+    if (!mocks.tableProps) throw new Error('表格未渲染')
+    mocks.tableProps.onToggleDomain(row1)
+    renderPage()
+    openBatchDialog()
+
+    const request = deferred<{ deletedCount: number }>()
+    mocks.batchDeleteDomains.mockReturnValueOnce(request.promise)
+    clickDialogAction()
+    mocks.fallbackListData = listData('2026-12-31', [row2], { total: 1 })
+    // 成功结算触发清勾选并关闭；Radix 退场动画期间内容仍挂载，error 不能在这段时间出现。
+    mocks.dialogKeepsExitDom = true
+    request.resolve({ deletedCount: 1 })
+    await settle()
+
+    const exitMarkup = renderPage()
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已删除 1 个域名', { duration: 4000 })
+    expect(mocks.dialogRootProps?.open).toBe(false)
+    expect(exitMarkup).toContain('删除选中的 1 个域名？')
+    expect(exitMarkup).not.toContain(INVALIDATED_BATCH_DELETE_MESSAGE)
+    expect(exitMarkup).not.toContain('role="alert"')
+
+    // 退场中的确认按钮不能把已成功的旧目标再提交一次。
+    const blocked = clickDialogAction()
+    expect(blocked.preventDefault).toHaveBeenCalled()
+    expect(mocks.batchDeleteDomains).toHaveBeenCalledTimes(1)
+
+    // 下一轮重新打开不残留上一次成功的标记：新目标可以正常提交。
+    mocks.dialogKeepsExitDom = false
+    renderPage()
+    if (!mocks.tableProps) throw new Error('刷新后表格未渲染')
+    mocks.tableProps.onToggleDomain(row2)
+    renderPage()
+    openBatchDialog()
+    const reopenedMarkup = renderPage()
+    expect(reopenedMarkup).not.toContain(INVALIDATED_BATCH_DELETE_MESSAGE)
+    expect(reopenedMarkup).not.toContain('role="alert"')
+    expect(mocks.dialogActionProps?.['aria-disabled']).not.toBe(true)
+
+    const next = deferred<{ deletedCount: number }>()
+    mocks.batchDeleteDomains.mockReturnValueOnce(next.promise)
+    clickDialogAction()
+    expect(mocks.batchDeleteDomains).toHaveBeenCalledTimes(2)
+    expect(mocks.batchDeleteDomains).toHaveBeenLastCalledWith([{ id: 2, name: 'two.example' }])
+    next.resolve({ deletedCount: 1 })
+  })
+
+  it('keeps the exit DOM free of errors when a submitted dated batch crosses midnight before succeeding', async () => {
+    mocks.listState.status = 'expired'
+    const row1 = domain(1, 'one.example', '2026-12-20')
+    const initial = queueList()
+    renderPage()
+    initial.resolve(listData('2026-12-31', [row1], { total: 1 }))
+    await flush()
+    renderPage()
+    if (!mocks.tableProps) throw new Error('表格未渲染')
+    mocks.tableProps.onToggleDomain(row1)
+    renderPage()
+    openBatchDialog()
+
+    const request = deferred<{ deletedCount: number }>()
+    mocks.batchDeleteDomains.mockReturnValueOnce(request.promise)
+    clickDialogAction()
+    const nextDay = queueList()
+    mocks.systemDate = { ...mocks.systemDate, localDate: '2027-01-01' }
+    renderPage()
+    renderPage()
+    // 在途期间跨日：在途锁保留、确认框不关闭，请求也不丢。
+    expect(mocks.dialogRootProps?.open).toBe(true)
+    expect(mocks.dialogActionProps?.['aria-disabled']).toBe(true)
+    expect(mocks.batchDeleteDomains).toHaveBeenCalledTimes(1)
+
+    const refreshed = listData('2027-01-01', [], { total: 0 })
+    mocks.fallbackListData = refreshed
+    nextDay.resolve(refreshed)
+    await flush()
+    mocks.dialogKeepsExitDom = true
+    request.resolve({ deletedCount: 1 })
+    await settle()
+
+    const exitMarkup = renderPage()
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已删除 1 个域名', { duration: 4000 })
+    expect(mocks.dialogRootProps?.open).toBe(false)
+    expect(exitMarkup).toContain('删除选中的 1 个域名？')
+    expect(exitMarkup).not.toContain(INVALIDATED_BATCH_DELETE_MESSAGE)
+    expect(exitMarkup).not.toContain('role="alert"')
+  })
+
+  it('does not invent an invalidation notice while a valid-context failure closes, and a reopened round is clean', async () => {
+    const row1 = domain(1, 'one.example', '2026-12-20')
+    const row2 = domain(2, 'two.example', '2026-12-21')
+    const initial = queueList()
+    renderPage()
+    initial.resolve(listData('2026-12-31', [row1, row2], { total: 2 }))
+    await flush()
+    renderPage()
+    if (!mocks.tableProps) throw new Error('表格未渲染')
+    mocks.tableProps.onToggleDomain(row1)
+    renderPage()
+    openBatchDialog()
+
+    const failing = deferred<{ deletedCount: number }>()
+    mocks.batchDeleteDomains.mockReturnValueOnce(failing.promise)
+    clickDialogAction()
+    failing.reject(new ApiError(500, 'request_failed'))
+    await flush()
+    let markup = renderPage()
+    expect(markup).toContain('批量删除失败（request_failed）')
+    expect(markup).not.toContain(INVALIDATED_BATCH_DELETE_MESSAGE)
+
+    // 用户主动取消关闭：退场时页面清掉 openedContextKey，但不能因此捏造失效提示。
+    mocks.dialogKeepsExitDom = true
+    mocks.dialogRootProps?.onOpenChange?.(false)
+    markup = renderPage()
+    expect(mocks.dialogRootProps?.open).toBe(false)
+    expect(markup).toContain('删除选中的 1 个域名？')
+    expect(markup).toContain('批量删除失败（request_failed）')
+    expect(markup).not.toContain(INVALIDATED_BATCH_DELETE_MESSAGE)
+
+    // 关闭后重新打开新一轮：不残留失败错误或失效状态，能正常提交新目标。
+    mocks.dialogKeepsExitDom = false
+    renderPage()
+    mocks.barProps?.onClear()
+    renderPage()
+    if (!mocks.tableProps) throw new Error('关闭后表格未渲染')
+    mocks.tableProps.onToggleDomain(row2)
+    renderPage()
+    openBatchDialog()
+    markup = renderPage()
+    expect(markup).not.toContain('批量删除失败（request_failed）')
+    expect(markup).not.toContain(INVALIDATED_BATCH_DELETE_MESSAGE)
+    expect(mocks.dialogActionProps?.['aria-disabled']).not.toBe(true)
+
+    const next = deferred<{ deletedCount: number }>()
+    mocks.batchDeleteDomains.mockReturnValueOnce(next.promise)
+    clickDialogAction()
+    expect(mocks.batchDeleteDomains).toHaveBeenCalledTimes(2)
+    expect(mocks.batchDeleteDomains).toHaveBeenLastCalledWith([{ id: 2, name: 'two.example' }])
+    next.resolve({ deletedCount: 1 })
+  })
+
+  it('clears a prior failure error when the retried batch succeeds while the exit DOM is still mounted', async () => {
+    const row1 = domain(1, 'one.example', '2026-12-20')
+    const initial = queueList()
+    renderPage()
+    initial.resolve(listData('2026-12-31', [row1], { total: 1 }))
+    await flush()
+    renderPage()
+    if (!mocks.tableProps) throw new Error('表格未渲染')
+    mocks.tableProps.onToggleDomain(row1)
+    renderPage()
+    openBatchDialog()
+
+    const failing = deferred<{ deletedCount: number }>()
+    mocks.batchDeleteDomains.mockReturnValueOnce(failing.promise)
+    clickDialogAction()
+    failing.reject(new ApiError(500, 'request_failed'))
+    await flush()
+    const markup = renderPage()
+    expect(markup).toContain('批量删除失败（request_failed）')
+    expect(markup).not.toContain(INVALIDATED_BATCH_DELETE_MESSAGE)
+
+    const retry = deferred<{ deletedCount: number }>()
+    mocks.batchDeleteDomains.mockReturnValueOnce(retry.promise)
+    clickDialogAction()
+    expect(mocks.batchDeleteDomains).toHaveBeenCalledTimes(2)
+    mocks.fallbackListData = listData('2026-12-31', [], { total: 0 })
+    mocks.dialogKeepsExitDom = true
+    retry.resolve({ deletedCount: 1 })
+    await settle()
+
+    const exitMarkup = renderPage()
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已删除 1 个域名', { duration: 4000 })
+    expect(mocks.dialogRootProps?.open).toBe(false)
+    expect(exitMarkup).toContain('删除选中的 1 个域名？')
+    expect(exitMarkup).not.toContain('批量删除失败（request_failed）')
+    expect(exitMarkup).not.toContain(INVALIDATED_BATCH_DELETE_MESSAGE)
+    expect(exitMarkup).not.toContain('role="alert"')
   })
 })
