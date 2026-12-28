@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { DOMAIN_BATCH_DELETE_MAX_ITEMS } from '@loom/contracts/domains'
 import { isValidCalendarDate } from '@loom/contracts/time-zone'
 import type { DomainRow } from '@/api'
@@ -14,7 +14,6 @@ import { DomainSystemTimeZoneError } from '@/components/domains/DomainSystemTime
 import { DomainTable, DOMAIN_TABLE_COLUMNS } from '@/components/domains/DomainTable'
 import { DomainToolbar } from '@/components/domains/DomainToolbar'
 import { createDomainBatchDeleteContextKey } from '@/components/domains/domain-batch-context'
-import { createDomainDateSync } from '@/components/domains/domain-date-sync'
 import {
   DOMAINS_DEFAULT_PAGE_SIZE,
   DOMAINS_PAGE_SIZE_OPTIONS,
@@ -50,6 +49,7 @@ import {
 import { listPageLoading, searchDebouncePending } from '@/components/shared/use-list-query'
 import { describeSystemSettingsRefreshError } from '@/components/system-settings/system-settings-errors'
 import { effectiveTimeZoneKey } from '@/components/system-settings/time-zone-options'
+import { useSystemDateSync } from '@/components/system-settings/use-system-date-sync'
 import { useSystemLocalDate } from '@/components/system-settings/use-system-local-date'
 import { focusFirstVisible } from '@/lib/focus'
 import { cn } from '@/lib/utils'
@@ -111,34 +111,16 @@ export default function DomainsPage() {
 
   // 页面日期同步：服务端快照与客户端日期不一致时做有界重新校准；时区变化但
   // 当地日期未变、或系统设置从 stale 恢复时显式重取列表，避免旧基准停留一整天。
-  const dateSyncRef = useRef<ReturnType<typeof createDomainDateSync> | null>(null)
-  if (dateSyncRef.current === null) dateSyncRef.current = createDomainDateSync()
   const systemTimeZoneKey = systemDate.timeZone ? effectiveTimeZoneKey(systemDate.timeZone) : null
-  useEffect(() => {
-    dateSyncRef.current?.sync(
-      {
-        systemBlocked,
-        localDate,
-        snapshot,
-        timeZoneKey: systemTimeZoneKey,
-        systemStale: systemDate.stale,
-      },
-      {
-        retrySystemDate: systemDate.retry,
-        refetchList: () => {
-          void query.refetch({ cancelRefetch: false })
-        },
-      },
-    )
-  }, [
+  useSystemDateSync({
     systemBlocked,
     localDate,
     snapshot,
-    systemTimeZoneKey,
-    systemDate.stale,
-    systemDate.retry,
-    query.refetch,
-  ])
+    timeZoneKey: systemTimeZoneKey,
+    systemStale: systemDate.stale,
+    retrySystemDate: systemDate.retry,
+    refetchList: query.refetch,
+  })
 
   const candidateErrorTitle =
     tagsFailed && sitesFailed

@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EffectiveTimeZone } from '@loom/contracts/time-zone'
 import { domainSitesQueryKey, tagsQueryKey } from '@/api'
 import { ApiError } from '@/api/client'
 import { TABLE_FILL_PAGE_CLASS, TABLE_FILL_SLOT_CLASS } from '@/components/shared/list-layout'
@@ -55,6 +56,7 @@ const mocks = vi.hoisted(() => ({
     | undefined,
   systemDate: {
     status: 'ready' as 'ready' | 'error' | 'loading',
+    timeZone: null as EffectiveTimeZone | null,
     localDate: '2026-12-28' as string | null,
     errorKind: null as
       | 'corrupted'
@@ -72,6 +74,17 @@ const mocks = vi.hoisted(() => ({
     retry: vi.fn(),
   },
   domainListLocalDate: undefined as string | null | undefined,
+  dateSyncCalls: [] as {
+    systemBlocked: boolean
+    localDate: string | null
+    snapshot: string | null
+    snapshotTimeZoneKey?: string | null
+    timeZoneKey: string | null
+    systemStale: boolean
+    retrySystemDate: () => void
+    refetchList: unknown
+    refetchOnTimeZoneChange?: boolean
+  }[],
   listState: {
     status: 'all',
     tag: null,
@@ -171,6 +184,12 @@ vi.mock('@/components/shared/QueryErrorState', () => ({
 
 vi.mock('@/components/system-settings/use-system-local-date', () => ({
   useSystemLocalDate: () => mocks.systemDate,
+}))
+
+vi.mock('@/components/system-settings/use-system-date-sync', () => ({
+  useSystemDateSync: (options: (typeof mocks.dateSyncCalls)[number]) => {
+    mocks.dateSyncCalls.push(options)
+  },
 }))
 
 vi.mock('@/components/domains/use-domain-list', () => ({
@@ -311,6 +330,7 @@ beforeEach(() => {
 
   mocks.systemDate = {
     status: 'ready',
+    timeZone: { kind: 'iana', name: 'Asia/Shanghai' },
     localDate: '2026-12-28',
     errorKind: null,
     stale: false,
@@ -319,6 +339,7 @@ beforeEach(() => {
     retry: vi.fn(),
   }
   mocks.domainListLocalDate = undefined
+  mocks.dateSyncCalls = []
 
   mocks.queryOptions = []
   mocks.retryCalls = []
@@ -1181,6 +1202,49 @@ describe('DomainsPage system local date wiring', () => {
     mocks.errorStates[0]?.onRetry?.()
     expect(mocks.query.refetch).toHaveBeenCalledTimes(1)
     expect(mocks.systemDate.retry).not.toHaveBeenCalled()
+  })
+})
+
+describe('DomainsPage date sync wiring', () => {
+  it('passes client date, server snapshot, effective time zone and list refetch to shared sync', () => {
+    mocks.systemDate = { ...mocks.systemDate, localDate: '2026-12-27' }
+
+    renderPage()
+
+    expect(mocks.dateSyncCalls).toHaveLength(1)
+    expect(mocks.dateSyncCalls[0]).toMatchObject({
+      systemBlocked: false,
+      localDate: '2026-12-27',
+      snapshot: '2026-12-28',
+      timeZoneKey: 'iana:Asia/Shanghai',
+      systemStale: false,
+      retrySystemDate: mocks.systemDate.retry,
+      refetchList: mocks.query.refetch,
+    })
+    expect(mocks.dateSyncCalls[0]).not.toHaveProperty('snapshotTimeZoneKey')
+  })
+
+  it('passes a null snapshot while the list is blocked or failed so pending rechecks cancel', () => {
+    mocks.systemDate = {
+      ...mocks.systemDate,
+      status: 'error',
+      timeZone: null,
+      localDate: null,
+      errorKind: 'unavailable',
+    }
+    mocks.query.isError = true
+    mocks.query.isSuccess = false
+    mocks.query.error = new ApiError(500, 'request_failed')
+
+    renderPage()
+
+    expect(mocks.dateSyncCalls).toHaveLength(1)
+    expect(mocks.dateSyncCalls[0]).toMatchObject({
+      systemBlocked: true,
+      localDate: null,
+      snapshot: null,
+      timeZoneKey: null,
+    })
   })
 })
 

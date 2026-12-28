@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   parseOperationLogTodaySnapshot,
   type OperationLogSummaryDto,
@@ -35,8 +35,8 @@ import { operationLogTimeZoneErrorKind } from '@/components/operation-logs/opera
 import { useOperationLogList } from '@/components/operation-logs/use-operation-log-list'
 import { describeSystemSettingsRefreshError } from '@/components/system-settings/system-settings-errors'
 import { SystemTimeZoneError } from '@/components/system-settings/SystemTimeZoneError'
-import { createSystemDateSync } from '@/components/system-settings/system-date-sync'
 import { effectiveTimeZoneKey } from '@/components/system-settings/time-zone-options'
+import { useSystemDateSync } from '@/components/system-settings/use-system-date-sync'
 import { useSystemLocalDate } from '@/components/system-settings/use-system-local-date'
 
 /**
@@ -115,38 +115,19 @@ export default function OperationLogsPage() {
 
   // 日期/时区同步：服务端快照与客户端不一致时有界重新校准；系统设置从 stale 恢复
   // 且日期未变时重取列表。列表查询键已含时区，切区时变键会自动发起新请求。
-  const dateSyncRef = useRef<ReturnType<typeof createSystemDateSync> | null>(null)
-  if (dateSyncRef.current === null)
-    dateSyncRef.current = createSystemDateSync({ refetchOnTimeZoneChange: false })
   const snapshotDate = snapshot?.localDate ?? null
   const snapshotTimeZoneKey = snapshot ? effectiveTimeZoneKey(snapshot.timeZone) : null
-  useEffect(() => {
-    dateSyncRef.current?.sync(
-      {
-        systemBlocked,
-        localDate,
-        snapshot: snapshotDate,
-        snapshotTimeZoneKey,
-        timeZoneKey: systemTimeZoneKey,
-        systemStale: systemDate.stale,
-      },
-      {
-        retrySystemDate: systemDate.retry,
-        refetchList: () => {
-          void query.refetch({ cancelRefetch: false })
-        },
-      },
-    )
-  }, [
+  useSystemDateSync({
     systemBlocked,
     localDate,
-    snapshotDate,
+    snapshot: snapshotDate,
     snapshotTimeZoneKey,
-    systemTimeZoneKey,
-    systemDate.stale,
-    systemDate.retry,
-    query.refetch,
-  ])
+    timeZoneKey: systemTimeZoneKey,
+    systemStale: systemDate.stale,
+    retrySystemDate: systemDate.retry,
+    refetchList: query.refetch,
+    refetchOnTimeZoneChange: false,
+  })
 
   const logs = query.data?.logs ?? []
   const total = query.data?.total ?? 0

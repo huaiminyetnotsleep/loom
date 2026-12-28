@@ -155,6 +155,26 @@ describe('useNotificationSettings', () => {
     })
   })
 
+  it.each([
+    ['system_timezone_corrupted', '系统时区设置已损坏，请前往系统设置重新选择时区并保存'],
+    ['system_timezone_unavailable', '系统时区暂时不可用，请稍后重试'],
+  ])('reports %s in Chinese and keeps save false without a raw code', async (code, expected) => {
+    const error = new ApiError(409, code)
+    mocks.mutateAsync.mockRejectedValue(error)
+    renderToStaticMarkup(<Consumer />)
+
+    await expect(captured?.save(updateInput)).resolves.toBe(false)
+    mocks.mutation.onError?.(error)
+
+    expect(mocks.toastError).toHaveBeenCalledTimes(1)
+    expect(mocks.toastError).toHaveBeenCalledWith('保存通知设置失败', {
+      description: expected,
+      duration: 6000,
+    })
+    expect(JSON.stringify(mocks.toastError.mock.calls)).not.toContain(code)
+    expect(JSON.stringify(mocks.toastError.mock.calls)).not.toContain('保存失败（')
+  })
+
   it('skips the failure toast on 401 for the global session handler', () => {
     renderToStaticMarkup(<Consumer />)
 

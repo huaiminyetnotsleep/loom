@@ -73,6 +73,17 @@ const mocks = vi.hoisted(() => ({
   retryCalls: [] as { query: unknown; scope: unknown }[],
   listTimeBases: [] as (OperationLogListTimeBasis | null)[],
   systemDate: undefined as unknown as CapturedSystemDate,
+  dateSyncCalls: [] as {
+    systemBlocked: boolean
+    localDate: string | null
+    snapshot: string | null
+    snapshotTimeZoneKey?: string | null
+    timeZoneKey: string | null
+    systemStale: boolean
+    retrySystemDate: () => void
+    refetchList: unknown
+    refetchOnTimeZoneChange?: boolean
+  }[],
   errorStates: [] as {
     title: string
     description?: string
@@ -189,6 +200,12 @@ vi.mock('@/components/operation-logs/use-operation-log-list', () => ({
 
 vi.mock('@/components/system-settings/use-system-local-date', () => ({
   useSystemLocalDate: () => mocks.systemDate,
+}))
+
+vi.mock('@/components/system-settings/use-system-date-sync', () => ({
+  useSystemDateSync: (options: (typeof mocks.dateSyncCalls)[number]) => {
+    mocks.dateSyncCalls.push(options)
+  },
 }))
 
 vi.mock('@/components/shared/use-query-retry', () => ({
@@ -338,6 +355,7 @@ beforeEach(() => {
   mocks.retryController = { showError: false, retrying: false, retry: vi.fn() }
   mocks.retryCalls = []
   mocks.listTimeBases = []
+  mocks.dateSyncCalls = []
   mocks.errorStates = []
   mocks.errorProps = undefined
   setSystemDate()
@@ -604,6 +622,68 @@ describe('OperationLogsPage system time zone, today snapshot and failure states'
     expect(mocks.tableProps?.timeZone).toEqual(SHANGHAI)
     expect(mocks.cardProps?.timeZone).toEqual(SHANGHAI)
     expect(mocks.detailProps?.timeZone).toEqual(SHANGHAI)
+  })
+
+  it('wires the today snapshot to shared date sync and lets the list key own time zone refetches', () => {
+    mocks.listState = { ...mocks.listState, range: 'today' }
+    const snapshot = { timeZone: NEW_YORK, localDate: '2026-12-24' }
+    setReady([log], 1, 1, 20, snapshot)
+
+    renderPage()
+
+    expect(mocks.dateSyncCalls).toHaveLength(1)
+    expect(mocks.dateSyncCalls[0]).toEqual({
+      systemBlocked: false,
+      localDate: '2026-12-25',
+      snapshot: '2026-12-24',
+      snapshotTimeZoneKey: 'iana:America/New_York',
+      timeZoneKey: 'iana:Asia/Shanghai',
+      systemStale: false,
+      retrySystemDate: mocks.systemDate.retry,
+      refetchList: mocks.query.refetch,
+      refetchOnTimeZoneChange: false,
+    })
+  })
+
+  it('omits the snapshot for rolling ranges so no date calibration runs', () => {
+    mocks.listState = { ...mocks.listState, range: '7d' }
+    setReady([log], 1, 1, 20, { timeZone: NEW_YORK, localDate: '2026-12-24' })
+    setSystemDate({ stale: true })
+
+    renderPage()
+
+    expect(mocks.dateSyncCalls).toHaveLength(1)
+    expect(mocks.dateSyncCalls[0]).toMatchObject({
+      systemBlocked: false,
+      localDate: '2026-12-25',
+      snapshot: null,
+      snapshotTimeZoneKey: null,
+      timeZoneKey: 'iana:Asia/Shanghai',
+      systemStale: true,
+      refetchOnTimeZoneChange: false,
+    })
+  })
+
+  it('passes null snapshot and time zone key while blocked so sync cancels pending rechecks', () => {
+    setReady([log], 1, 1, 20, { timeZone: NEW_YORK, localDate: '2026-12-24' })
+    setSystemDate({
+      status: 'error',
+      timeZone: null,
+      localDate: null,
+      errorKind: 'unavailable',
+    })
+
+    renderPage()
+
+    expect(mocks.dateSyncCalls).toHaveLength(1)
+    expect(mocks.dateSyncCalls[0]).toMatchObject({
+      systemBlocked: true,
+      localDate: null,
+      snapshot: null,
+      snapshotTimeZoneKey: null,
+      timeZoneKey: null,
+      refetchOnTimeZoneChange: false,
+    })
   })
 
   it.each([

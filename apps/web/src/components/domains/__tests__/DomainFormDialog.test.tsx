@@ -930,6 +930,34 @@ describe('DomainFormDialog save error placement', () => {
     expectPlacement({})
     expectPlacement({ domain })
   })
+
+  it.each([
+    ['system_timezone_corrupted', '系统时区设置已损坏，请前往系统设置重新选择时区并保存'],
+    ['system_timezone_unavailable', '系统时区暂时不可用，请稍后重试'],
+  ])(
+    'shows Chinese guidance for %s on create and edit without leaking the code or dropping the draft',
+    (code, expected) => {
+      for (const props of [{}, { domain }]) {
+        mocks.states.clear()
+        renderDialog(props)
+        const feeFields = mocks.feeFieldsProps as {
+          onAmountChange: (group: DomainFeeGroup, amount: string) => void
+        }
+        feeFields.onAmountChange('purchase', '10.44')
+        renderDialog(props)
+
+        mocks.onError?.(new ApiError(409, code))
+        const markup = renderDialog(props)
+
+        expect(markup).toContain(props.domain ? '编辑域名' : '新建域名')
+        expect(markup).toContain(expected)
+        expect(markup).not.toContain(code)
+        expect(markup).not.toContain('保存失败（')
+        expect(markup).toContain('value="10.44"')
+        expect(markup.match(/role="alert"/g)).toHaveLength(1)
+      }
+    },
+  )
 })
 
 describe('DomainFormDialog quick-create subdialogs', () => {

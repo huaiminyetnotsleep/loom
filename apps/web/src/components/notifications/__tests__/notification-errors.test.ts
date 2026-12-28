@@ -56,6 +56,16 @@ describe('describeNotificationError', () => {
     )
   })
 
+  it.each([
+    ['system_timezone_corrupted', '系统时区设置已损坏，请前往系统设置重新选择时区并保存'],
+    ['system_timezone_unavailable', '系统时区暂时不可用，请稍后重试'],
+  ])('maps %s to actionable Chinese guidance without leaking the raw code', (code, expected) => {
+    const message = describeNotificationError(new ApiError(409, code), '保存失败')
+    expect(message).toBe(expected)
+    expect(message).not.toContain(code)
+    expect(message).not.toContain('保存失败')
+  })
+
   it('falls back to the prefixed code for unknown error codes', () => {
     expect(describeNotificationError(new ApiError(500, 'request_failed'), '保存失败')).toBe(
       '保存失败（request_failed）',
