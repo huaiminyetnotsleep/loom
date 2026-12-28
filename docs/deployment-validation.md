@@ -16,6 +16,8 @@ pnpm dev:worker
 
 2026-12-27 的通知功能沿用同一套 Miniflare scheduled 入口，在本地 Worker 运行时里验证了三条路径：`0 3 * * *` 那条清理 30 天前的通知记录，并清理操作日志；未知 Cron 表达式按每日清理路径处理；`*/5 * * * *` 那条完成到期扫描、释放卡住的记录与派发，并能把一条到期 Webhook 通知真正发出去（请求由本地出站记录器截获，检查了 POST 方法、Standard Webhooks 请求头、`webhook-signature` 的 HMAC 计算、请求体与记录状态变为 `sent`）。Node/Docker 侧的通知 5 分钟定时器（对齐到 5 分钟整倍数、启动不立即跑）与挂在操作日志清理后的 30 天通知记录清理用可控时钟与假定时器验证；所有对外请求都是假 `fetch` 或本地出站记录器，没有访问真实接收端。真实 Cloudflare 账号上的两条 Cron 自动触发、生产 D1 上的定时派发，以及对真实 Telegram / Discord / 飞书 / 钉钉 / 公网 Webhook 接收端的送达仍未验证。
 
+系统时区相关行为在本地自动化测试中覆盖：`system-settings.test.ts` 验证 API 校验与来源保护、首次初始化时区写入与回退、旧库固定偏移/UTC 兼容、损坏与修复、通知保存策略；`domains-time-zone.test.ts`、`operation-logs-time-zone.test.ts`、`notifications-expiry-scan.test.ts` 验证域名日期快照、日志 `today` 与 `tzOffset` 忽略、17 个提醒节点、6 小时补发窗口、夏令时跳时与回拨、跨日切换及旧键独立，这些文件都在 Node SQLite 与本地 D1 双端运行。`worker-time-zone.test.ts` 把时区纯函数打包到本地 workerd/Miniflare 运行，与 Node 的 `Intl` 对比选定操作；前端交互由组件测试覆盖，其中 `system-date-sync.test.ts` 与 `system-date-sync-timing.test.ts` 验证日期/时区校准、约 2 秒延迟复查、次数上限与对齐重置、滚动范围不校准，域名与通知保存对两个时区错误码的中文映射也有测试（不暴露原始错误码，域名表单保留草稿）。**真实 Cloudflare 生产运行时的 `Intl` 时区库与本地 Node/workerd 的差异、真实浏览器中的端到端验收尚未验证**；也没有在真实 Cloudflare 或 Docker 环境重新走系统时区的实际升级演练。
+
 ## 真实 Cloudflare 首次部署（2026-12-09）
 
 用命令行 `wrangler deploy` 完成首次真实部署（Worker 与 D1 均名为 loom）。实测结果：
@@ -71,4 +73,4 @@ docker compose -f deploy/docker/compose.yaml up -d
 
 ## 远程 Cloudflare
 
-部署链路（自动建库、自动迁移、Secret、初始化与登录）已于 2026-12-09 在真实账号实测，见上文；自定义域名、Workers Builds 推送部署、Time Travel 恢复/导出、定时任务（两条 Cron）在真实账号上的自动触发，以及真实通知渠道的送达尚未验证。创建云资源前须取得明确确认。
+部署链路（自动建库、自动迁移、Secret、初始化与登录）已于 2026-12-09 在真实账号实测，见上文；自定义域名、Workers Builds 推送部署、Time Travel 恢复/导出、定时任务（两条 Cron）在真实账号上的自动触发，真实通知渠道的送达，以及真实 Cloudflare 运行时上的系统时区行为（含生产 `Intl` 时区数据、真实浏览器验收）尚未验证。创建云资源前须取得明确确认。

@@ -2,13 +2,14 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { NOTIFICATION_CHANNEL_LIMIT } from '@loom/contracts/notifications'
 import { NotificationChannelsSection } from '../NotificationChannelsSection'
-import { makeChannel } from './fixtures'
+import { SHANGHAI_ZONE, makeChannel } from './fixtures'
 
 const noop = vi.fn()
 
 const baseProps = {
   enabled: true,
   channels: [] as ReturnType<typeof makeChannel>[],
+  timeZone: SHANGHAI_ZONE as Parameters<typeof NotificationChannelsSection>[0]['timeZone'],
   loading: false,
   failed: false,
   retrying: false,
@@ -98,5 +99,15 @@ describe('NotificationChannelsSection', () => {
     )
     expect(renderSection({ enabled: true })).not.toContain('通知还没启用，渠道不会发送')
     expect(renderSection({ enabled: undefined })).not.toContain('通知还没启用，渠道不会发送')
+  })
+
+  it('passes the system timezone through to both responsive channel views', () => {
+    const sentAt = '2026-12-26T01:02:03.000Z'
+    const markup = renderSection({
+      channels: [makeChannel({ lastDelivery: { status: 'sent', at: sentAt, error: null } })],
+    })
+
+    expect(markup).toContain('2026-12-26 09:02:03')
+    expect(markup).not.toContain('2026-12-25 17:02:03')
   })
 })

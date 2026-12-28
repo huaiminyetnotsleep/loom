@@ -1,4 +1,5 @@
 import type { NotificationChannelDto } from '@loom/contracts/notifications'
+import type { EffectiveTimeZone } from '@loom/contracts/time-zone'
 import { Card } from '@/components/ui/card'
 import { CARD_LIST_GRID_CLASS } from '@/components/shared/card-list-grid'
 import { NotificationChannelActions } from './NotificationChannelActions'
@@ -8,6 +9,7 @@ import { NotificationChannelLastDelivery } from './NotificationChannelLastDelive
 
 export interface NotificationChannelCardListProps {
   channels: readonly NotificationChannelDto[]
+  timeZone: EffectiveTimeZone | null
   togglingIds: ReadonlySet<number>
   testingIds: ReadonlySet<number>
   onToggle: (channel: NotificationChannelDto, enabled: boolean) => void
@@ -18,7 +20,7 @@ export interface NotificationChannelCardListProps {
 
 interface NotificationChannelCardProps extends Pick<
   NotificationChannelCardListProps,
-  'onToggle' | 'onTest' | 'onEdit' | 'onDelete'
+  'timeZone' | 'onToggle' | 'onTest' | 'onEdit' | 'onDelete'
 > {
   channel: NotificationChannelDto
   toggling: boolean
@@ -27,6 +29,7 @@ interface NotificationChannelCardProps extends Pick<
 
 function NotificationChannelCard({
   channel,
+  timeZone,
   toggling,
   testing,
   onToggle,
@@ -61,7 +64,7 @@ function NotificationChannelCard({
           </dd>
           <dt className="text-muted-foreground">最近发送</dt>
           <dd className="min-w-0">
-            <NotificationChannelLastDelivery delivery={channel.lastDelivery} />
+            <NotificationChannelLastDelivery delivery={channel.lastDelivery} timeZone={timeZone} />
           </dd>
         </dl>
       </div>
@@ -82,6 +85,7 @@ function NotificationChannelCard({
 /** 通知渠道卡片列表（窄屏）：字段与桌面表格一致，操作放在卡片底部。 */
 export function NotificationChannelCardList({
   channels,
+  timeZone,
   togglingIds,
   testingIds,
   onToggle,
@@ -95,6 +99,7 @@ export function NotificationChannelCardList({
         <li key={channel.id} className="min-w-0">
           <NotificationChannelCard
             channel={channel}
+            timeZone={timeZone}
             toggling={togglingIds.has(channel.id)}
             testing={testingIds.has(channel.id)}
             onToggle={onToggle}

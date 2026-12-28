@@ -29,6 +29,21 @@ describe('filterSelectOptions', () => {
   it('returns nothing when no label contains the query', () => {
     expect(filterSelectOptions(options, 'aliyun')).toEqual([])
   })
+
+  it('matches extra keywords when provided while keeping label matching', () => {
+    const withKeywords: FilterableSelectOption[] = [
+      { value: 'Asia/Shanghai', label: '上海 · Asia/Shanghai', keywords: 'UTC+8 中国 china' },
+      { value: 'Asia/Tokyo', label: '东京 · Asia/Tokyo', keywords: 'UTC+9 japan' },
+    ]
+    expect(filterSelectOptions(withKeywords, 'UTC+8')).toEqual([withKeywords[0]])
+    expect(filterSelectOptions(withKeywords, 'china')).toEqual([withKeywords[0]])
+    expect(filterSelectOptions(withKeywords, '东京')).toEqual([withKeywords[1]])
+    expect(filterSelectOptions(withKeywords, 'japan')).toEqual([withKeywords[1]])
+    expect(filterSelectOptions(withKeywords, 'paris')).toEqual([])
+    // keywords 为空字符串（存在但无额外词）时仍匹配 label，不会误伤。
+    const emptyKeywords: FilterableSelectOption[] = [{ value: 'a', label: 'Alpha', keywords: '' }]
+    expect(filterSelectOptions(emptyKeywords, 'alp')).toEqual(emptyKeywords)
+  })
 })
 
 describe('FilterableSelect trigger rendering', () => {
@@ -89,6 +104,24 @@ describe('FilterableSelect trigger rendering', () => {
     expect(trigger).toContain('aria-invalid="true"')
     expect(trigger).toContain('aria-describedby="field-error"')
     expect(markup).toContain('先选站点')
+  })
+
+  it('marks aria-disabled without native disabled so focus is preserved', () => {
+    const markup = renderToStaticMarkup(
+      <FilterableSelect
+        options={options}
+        value={null}
+        onValueChange={() => {}}
+        placeholder="先选站点"
+        ariaLabel="账号"
+        ariaDisabled
+      />,
+    )
+
+    const trigger = markup.match(/<button[^>]*>/)?.[0] ?? ''
+    expect(trigger).toContain('aria-disabled="true"')
+    expect(trigger).not.toContain('disabled=""')
+    expect(trigger).toContain('aria-disabled:cursor-not-allowed')
   })
 })
 

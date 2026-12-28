@@ -28,6 +28,11 @@ export function setUnauthorizedHandler(handler: () => void) {
 export interface RequestOptions extends RequestInit {
   /** 为 true 时不触发会话过期处理（用于登录/初始化等凭据类请求）。 */
   authExempt?: boolean
+  /**
+   * 可选的未授权护栏：返回 false 时仍抛出 401 的 ApiError，但不触发全局会话过期处理。
+   * 用于让按会话发起的请求把 401 归属到发起它的会话，旧会话响应不影响新会话。
+   */
+  shouldTriggerUnauthorized?: () => boolean
 }
 
 /** 校验 details 数组里的一项：path 与 message 都是字符串才算数，其余丢弃。 */
@@ -52,10 +57,14 @@ function parseErrorDetails(value: unknown): ApiErrorDetail[] | undefined {
 }
 
 export async function request<T>(path: string, init?: RequestOptions): Promise<T> {
+  const { authExempt, shouldTriggerUnauthorized, ...fetchInit } = init ?? {}
   const response = await fetch(path, {
     credentials: 'same-origin',
-    ...init,
-    headers: { ...(init?.body ? { 'content-type': 'application/json' } : {}), ...init?.headers },
+    ...fetchInit,
+    headers: {
+      ...(fetchInit.body ? { 'content-type': 'application/json' } : {}),
+      ...fetchInit.headers,
+    },
   })
   if (!response.ok) {
     let code = 'request_failed'
@@ -67,8 +76,13 @@ export async function request<T>(path: string, init?: RequestOptions): Promise<T
     } catch {
       // keep fallback code
     }
-    // 登录失败的 401 不是会话过期，不应清空已有会话或跳转。
-    if (response.status === 401 && !init?.authExempt) onUnauthorized?.()
+    // 登录失败的 401 不是会话过期，不应清空已有会话或跳转；按会话归属的请求
+    // 只有在发起它的仍是当前会话时才触发全局过期处理。
+    const shouldTrigger =
+      response.status === 401 &&
+      !authExempt &&
+      (shouldTriggerUnauthorized === undefined || shouldTriggerUnauthorized())
+    if (shouldTrigger) onUnauthorized?.()
     throw new ApiError(response.status, code, details)
   }
   if (response.status === 204) return undefined as T

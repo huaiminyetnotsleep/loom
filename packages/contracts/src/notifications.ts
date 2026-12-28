@@ -554,6 +554,9 @@ export function notificationChannelHint({ type, config }: NotificationChannelTyp
 // 通知设置
 // ---------------------------------------------------------------------------
 
+/** app_settings 中通知设置的固定键；系统时区兼容读取与通知服务共用。 */
+export const NOTIFICATION_SETTINGS_KEY = 'notifications.settings'
+
 /** 提醒时刻（本地时间）格式 HH:mm；默认每天 09:00。 */
 export const NOTIFICATION_REMINDER_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
 const reminderTimeSchema = z
@@ -605,6 +608,14 @@ export const notificationSettingsSchema = z.object({
   siteUrl: siteUrlSchema,
 })
 export type NotificationSettings = z.infer<typeof notificationSettingsSchema>
+
+/**
+ * PUT /api/notification-settings 的请求体：时区由系统设置决定，新客户端不再发送 tzOffset；
+ * 仍兼容旧客户端提交合法的 tzOffset，服务端按保存策略决定是否保留到旧数据中。
+ */
+export type NotificationSettingsUpdateInput = Omit<NotificationSettings, 'tzOffset'> & {
+  tzOffset?: number
+}
 
 /** 数据库里没有设置记录或记录为空时使用的默认设置。 */
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {

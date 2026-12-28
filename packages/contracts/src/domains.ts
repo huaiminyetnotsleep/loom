@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { normalizeTags, tagQuerySchema, tagsSchema as makeTagsSchema } from './tags.js'
+import { addCalendarDays, calendarDayNumber, isValidCalendarDate } from './time-zone.js'
 
 export {
   asciiLowerTag,
@@ -28,10 +29,7 @@ const isoDateSchema = (label: string) =>
   z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, `${label}必须是 YYYY-MM-DD`)
-    .refine((value) => {
-      const parsed = new Date(`${value}T00:00:00Z`)
-      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
-    }, `${label}不存在`)
+    .refine(isValidCalendarDate, `${label}不存在`)
 
 const expiresOnSchema = isoDateSchema('到期日期')
 
@@ -277,31 +275,42 @@ export interface DomainDto extends DomainRecordWithRefs {
   status: DomainStatus
 }
 
-/** 域名列表响应：`total` 为筛选后的总数，不受当前分页影响。 */
+/**
+ * 域名列表响应：`total` 为筛选后的总数，不受当前分页影响。
+ * `today` 是本请求筛选、合计与 DTO 状态共用的系统日历日快照（`YYYY-MM-DD`），
+ * 空列表也会返回；前端以它作为状态、倒计时与进度的唯一日期基准。
+ */
 export interface DomainListDto {
   domains: DomainDto[]
   total: number
   page: number
   pageSize: number
+  today: string
 }
 
-/** 返回当前 UTC 日期，格式为 YYYY-MM-DD。 */
+/**
+ * 返回当前的 UTC 日期 `YYYY-MM-DD`，仅供不涉及系统时区的工具/旧测试使用。
+ * 业务状态、倒计时与筛选必须显式传入系统日历日（由生效时区换算），不存在省略日期的默认路径。
+ */
 export function todayUtc(): string {
   return new Date().toISOString().slice(0, 10)
 }
-
-const DAY_MS = 24 * 60 * 60 * 1000
 
 /** 把 YYYY-MM-DD 解析为 UTC 当日零点的时间戳；格式非法时返回 NaN。 */
 export function parseUtcDay(date: string): number {
   return Date.parse(`${date}T00:00:00Z`)
 }
 
-/** 按 UTC 日历日期计算到期日相对今天的天数：负数表示已过期。 */
-export function daysUntilExpiry(expiresOn: string, today: string = todayUtc()): number {
-  const expiresAt = parseUtcDay(expiresOn)
-  const todayAt = parseUtcDay(today)
-  return Math.round((expiresAt - todayAt) / DAY_MS)
+/**
+ * 按纯日历日计算到期日相对系统日历日 today 的天数：负数表示已过期。
+ * 两个入参都是 `YYYY-MM-DD` 纯日期字符串，必须显式给出 today；
+ * 只做整数日历日相减，不做实际小时除以 24，非法日期返回 NaN。
+ */
+export function daysUntilExpiry(expiresOn: string, today: string): number {
+  const expiresDay = calendarDayNumber(expiresOn)
+  const todayDay = calendarDayNumber(today)
+  if (expiresDay === null || todayDay === null) return Number.NaN
+  return expiresDay - todayDay
 }
 
 /** 剩余天数的中文到期倒计时文案；负数表示已过期。 */
@@ -311,23 +320,28 @@ export function formatExpiryDays(daysLeft: number): string {
   return `还有 ${daysLeft} 天到期`
 }
 
-/** 按 UTC 日历日期增减天数并返回 YYYY-MM-DD。 */
+/** 按纯日历日期增减天数并返回 YYYY-MM-DD；支持域名契约可存的 0000–9999 年。 */
 export function addDays(isoDate: string, days: number): string {
-  const date = new Date(`${isoDate}T00:00:00Z`)
-  if (Number.isNaN(date.getTime())) throw new Error(`Invalid date: ${isoDate}`)
-  date.setUTCDate(date.getUTCDate() + days)
-  return date.toISOString().slice(0, 10)
+  try {
+    return addCalendarDays(isoDate, days)
+  } catch {
+    throw new Error(`Invalid date: ${isoDate}`)
+  }
 }
 
-/** 按 UTC 日期推导状态：到期当天尚未过期，30 天边界包含在即将到期内。 */
+/** 按系统日历日推导状态：到期当天尚未过期，30 天边界包含在即将到期内。 */
 export function deriveDomainStatus(expiresOn: string, today: string): DomainStatus {
-  if (expiresOn < today) return 'expired'
-  if (expiresOn <= addDays(today, EXPIRING_SOON_DAYS)) return 'expiring_soon'
-  return 'active'
+  const daysLeft = daysUntilExpiry(expiresOn, today)
+  if (Number.isFinite(daysLeft)) {
+    if (daysLeft < 0) return 'expired'
+    if (daysLeft <= EXPIRING_SOON_DAYS) return 'expiring_soon'
+    return 'active'
+  }
+  return expiresOn < today ? 'expired' : 'active'
 }
 
-/** 将数据库记录（连同引用概要）转换为带状态的响应对象；默认使用当前 UTC 日期。 */
-export function toDomainDto(record: DomainRecordWithRefs, today: string = todayUtc()): DomainDto {
+/** 将数据库记录（连同引用概要）转换为带状态的响应对象；today 必须是与请求同一快照的系统日历日。 */
+export function toDomainDto(record: DomainRecordWithRefs, today: string): DomainDto {
   return { ...record, status: deriveDomainStatus(record.expires_on, today) }
 }
 

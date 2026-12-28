@@ -7,6 +7,7 @@ import type {
   NotificationChannelTestRequest,
   NotificationChannelTestResultDto,
   NotificationSettings,
+  NotificationSettingsUpdateInput,
 } from '@loom/contracts/notifications'
 import {
   createNotificationChannel,
@@ -78,18 +79,25 @@ describe('notification settings requests', () => {
     expect(init.body).toBeUndefined()
   })
 
-  it('PUTs the complete settings object', async () => {
-    const saved = { ...settings, reminderTime: '08:30', siteUrl: null }
+  it('PUTs settings without a browser tzOffset and returns the server settings', async () => {
+    const saved = { ...settings, reminderTime: '08:30', siteUrl: null, tzOffset: 0 }
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, saved))
     vi.stubGlobal('fetch', fetchMock)
 
-    const input: NotificationSettings = { ...settings, reminderTime: '08:30', siteUrl: null }
+    const input: NotificationSettingsUpdateInput = {
+      enabled: true,
+      reminderTime: '08:30',
+      categories: settings.categories,
+      siteUrl: null,
+    }
     await expect(updateNotificationSettings(input)).resolves.toEqual(saved)
 
     const [url, init] = fetchArgs(fetchMock)
     expect(url).toBe('/api/notification-settings')
     expect(init.method).toBe('PUT')
-    expect(JSON.parse(String(init.body))).toEqual(input)
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>
+    expect(body).toEqual(input)
+    expect(body).not.toHaveProperty('tzOffset')
     expect(init.headers).toMatchObject({ 'content-type': 'application/json' })
   })
 })

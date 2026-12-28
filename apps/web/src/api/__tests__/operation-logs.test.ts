@@ -56,6 +56,19 @@ describe('operation log query keys', () => {
     expect(listA).not.toEqual(detailOne)
   })
 
+  it('isolates list caches by system local date and effective time zone even with identical params', () => {
+    const params = { range: 'today' as const, page: 1, pageSize: 20 }
+    const base = { localDate: '2026-12-25', timeZoneKey: 'iana:Asia/Shanghai' }
+    const nextDay = { ...base, localDate: '2026-12-26' }
+    const sameDateOtherZone = { ...base, timeZoneKey: 'fixed:0' }
+    const key = operationLogListQueryKey(params, base)
+
+    expect(operationLogListQueryKey(params, base)).toEqual(key)
+    expect(operationLogListQueryKey(params, nextDay)).not.toEqual(key)
+    expect(operationLogListQueryKey(params, sameDateOtherZone)).not.toEqual(key)
+    expect(operationLogListQueryKey(params)).not.toEqual(key)
+  })
+
   it('leaves caches clearable through the shared query client on logout/session expiry', () => {
     const client = new QueryClient()
     const listKey = operationLogListQueryKey({ range: '7d', page: 1, pageSize: 20 })
@@ -68,10 +81,9 @@ describe('operation log query keys', () => {
 })
 
 describe('buildOperationLogListSearchParams', () => {
-  it('serializes every supported parameter and keeps numeric zeros/negative offsets', () => {
+  it('serializes every supported parameter without browser time zone offset', () => {
     const search = buildOperationLogListSearchParams({
       range: 'today',
-      tzOffset: -300,
       result: 'partial',
       module: 'sites',
       action: 'set_accounts',
@@ -82,7 +94,6 @@ describe('buildOperationLogListSearchParams', () => {
 
     expect(Object.fromEntries(search.entries())).toEqual({
       range: 'today',
-      tzOffset: '-300',
       result: 'partial',
       module: 'sites',
       action: 'set_accounts',
@@ -90,15 +101,14 @@ describe('buildOperationLogListSearchParams', () => {
       page: '2',
       pageSize: '50',
     })
-    expect(buildOperationLogListSearchParams({ range: 'today', tzOffset: 0 }).get('tzOffset')).toBe(
-      '0',
-    )
+    expect(search.has('tzOffset')).toBe(false)
+    expect(buildOperationLogListSearchParams({ range: 'today' }).has('tzOffset')).toBe(false)
+    expect(buildOperationLogListSearchParams({ range: 'today', page: 1 }).get('page')).toBe('1')
   })
 
   it('omits empty, blank and undefined fields', () => {
     const search = buildOperationLogListSearchParams({
       range: undefined,
-      tzOffset: undefined,
       result: undefined,
       module: undefined,
       action: undefined,
@@ -138,7 +148,6 @@ describe('operation log requests', () => {
 
     await listOperationLogs({
       range: 'today',
-      tzOffset: 480,
       result: 'partial',
       module: 'sites',
       action: 'set_accounts',
@@ -150,8 +159,9 @@ describe('operation log requests', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe(
-      '/api/operation-logs?range=today&tzOffset=480&result=partial&module=sites&action=set_accounts&q=%E7%AB%99%E7%82%B9+A&page=2&pageSize=50',
+      '/api/operation-logs?range=today&result=partial&module=sites&action=set_accounts&q=%E7%AB%99%E7%82%B9+A&page=2&pageSize=50',
     )
+    expect(url).not.toContain('tzOffset')
     expect(init.credentials).toBe('same-origin')
   })
 

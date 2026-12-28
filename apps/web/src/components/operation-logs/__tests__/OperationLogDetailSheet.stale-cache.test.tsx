@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type { OperationLogDetailDto, OperationLogSummaryDto } from '@loom/contracts/operation-logs'
+import type { EffectiveTimeZone } from '@loom/contracts/time-zone'
 import { ApiError, operationLogDetailQueryKey } from '@/api'
 import { OperationLogDetailSheet } from '../OperationLogDetailSheet'
 import { shouldRetryOperationLogDetail } from '../operation-log-query'
@@ -69,6 +70,9 @@ interface QueryHarnessOptions {
   retryDelay?: RetryDelay
 }
 
+const SHANGHAI: EffectiveTimeZone = { kind: 'iana', name: 'Asia/Shanghai' }
+const NEW_YORK: EffectiveTimeZone = { kind: 'iana', name: 'America/New_York' }
+
 function createQueryHarness(options: QueryHarnessOptions = {}) {
   const activeSummary = options.summary ?? summary
   const retryDelay = options.retryDelay ?? 0
@@ -87,11 +91,16 @@ function createQueryHarness(options: QueryHarnessOptions = {}) {
   const setOpen = (open: boolean) => {
     observer.setOptions(queryOptions(open))
   }
-  const render = (open = true) => {
+  const render = (open = true, timeZone: EffectiveTimeZone | null = SHANGHAI) => {
     const log = open ? activeSummary : null
     return renderToStaticMarkup(
       <QueryClientProvider client={client}>
-        <OperationLogDetailSheet log={log} onOpenChange={vi.fn()} onCloseAutoFocus={vi.fn()} />
+        <OperationLogDetailSheet
+          log={log}
+          timeZone={timeZone}
+          onOpenChange={vi.fn()}
+          onCloseAutoFocus={vi.fn()}
+        />
       </QueryClientProvider>,
     )
   }
@@ -346,4 +355,35 @@ describe('OperationLogDetailSheet stale cache handling with a real QueryClient',
       }
     },
   )
+})
+
+describe('OperationLogDetailSheet time zone updates with unchanged detail data', () => {
+  it('updates open header and time row when system time zone changes without refetching detail', async () => {
+    apiMocks.getOperationLog.mockResolvedValueOnce(makeDetail('example.com'))
+    const harness = createQueryHarness()
+    try {
+      await vi.waitFor(() => {
+        expect(harness.observer.getCurrentResult().data?.object_name).toBe('example.com')
+      })
+      const shanghai = harness.render(true, SHANGHAI)
+      expect(shanghai.match(/2026-12-25 20:00:00/g)).toHaveLength(2)
+      expect(shanghai).toContain('时区 UTC+08:00')
+      expect(shanghai).toContain('UTC 2026-12-25 12:00:00')
+
+      const newYork = harness.render(true, NEW_YORK)
+      expect(newYork).not.toContain('2026-12-25 20:00:00')
+      expect(newYork.match(/2026-12-25 07:00:00/g)).toHaveLength(2)
+      expect(newYork).toContain('时区 UTC-05:00')
+      expect(newYork).toContain('UTC 2026-12-25 12:00:00')
+      expect(apiMocks.getOperationLog).toHaveBeenCalledTimes(1)
+
+      const missing = harness.render(true, null)
+      expect(missing).toContain('时区 —')
+      expect(missing).toContain('UTC 2026-12-25 12:00:00')
+      expect(missing).not.toContain('2026-12-25 07:00:00')
+      expect(apiMocks.getOperationLog).toHaveBeenCalledTimes(1)
+    } finally {
+      harness.cleanup()
+    }
+  })
 })

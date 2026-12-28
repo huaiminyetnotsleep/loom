@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { NotificationSettings } from '@loom/contracts/notifications'
+import type { NotificationSettingsUpdateInput } from '@loom/contracts/notifications'
 import {
   getNotificationSettings,
   notificationSettingsQueryKey,
@@ -23,7 +23,7 @@ export function useNotificationSettings() {
   })
   const savingRef = useRef(false)
   const mutation = useMutation({
-    mutationFn: async (input: NotificationSettings) => {
+    mutationFn: async (input: NotificationSettingsUpdateInput) => {
       const saved = await updateNotificationSettings(input)
       await queryClient.invalidateQueries({ queryKey: notificationSettingsQueryKey })
       return saved
@@ -38,7 +38,7 @@ export function useNotificationSettings() {
     },
   })
 
-  const save = async (input: NotificationSettings): Promise<boolean> => {
+  const save = async (input: NotificationSettingsUpdateInput): Promise<boolean> => {
     if (savingRef.current) return false
     savingRef.current = true
     try {

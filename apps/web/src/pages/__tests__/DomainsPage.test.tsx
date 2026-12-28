@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EffectiveTimeZone } from '@loom/contracts/time-zone'
 import { domainSitesQueryKey, tagsQueryKey } from '@/api'
+import { ApiError } from '@/api/client'
 import { TABLE_FILL_PAGE_CLASS, TABLE_FILL_SLOT_CLASS } from '@/components/shared/list-layout'
 import DomainsPage from '../DomainsPage'
 
@@ -15,16 +17,18 @@ const mocks = vi.hoisted(() => ({
             notes: null
             tags: string[]
             registered_on: null
-            status: 'active'
+            status: 'active' | 'expiring_soon' | 'expired'
           }[]
           total: number
           pageSize: number
+          today?: string
         }
       | undefined,
     isError: false,
     isPending: false,
     isSuccess: false,
     isFetching: false,
+    error: undefined as unknown,
     refetch: vi.fn(),
   },
   tagsQuery: {
@@ -50,6 +54,37 @@ const mocks = vi.hoisted(() => ({
         retry: () => void
       })
     | undefined,
+  systemDate: {
+    status: 'ready' as 'ready' | 'error' | 'loading',
+    timeZone: null as EffectiveTimeZone | null,
+    localDate: '2026-12-28' as string | null,
+    errorKind: null as
+      | 'corrupted'
+      | 'unavailable'
+      | 'invalid'
+      | 'network'
+      | 'timeout'
+      | 'unauthorized'
+      | 'unknown'
+      | 'cancelled'
+      | null,
+    stale: false,
+    refreshErrorKind: null as 'network' | 'timeout' | 'unavailable' | null,
+    retrying: false,
+    retry: vi.fn(),
+  },
+  domainListLocalDate: undefined as string | null | undefined,
+  dateSyncCalls: [] as {
+    systemBlocked: boolean
+    localDate: string | null
+    snapshot: string | null
+    snapshotTimeZoneKey?: string | null
+    timeZoneKey: string | null
+    systemStale: boolean
+    retrySystemDate: () => void
+    refetchList: unknown
+    refetchOnTimeZoneChange?: boolean
+  }[],
   listState: {
     status: 'all',
     tag: null,
@@ -76,9 +111,20 @@ const mocks = vi.hoisted(() => ({
   seedItem: { id: 1, name: 'seed.example' },
   detailProps: undefined as
     | {
+        localDate?: string | null
+        actionsDisabled?: boolean
         onEdit?: (domain: { id: number }) => void
         onCreateFrom?: (domain: { id: number }) => void
         onDelete?: (domain: { id: number }) => void
+      }
+    | undefined,
+  batchDialogProps: undefined as
+    | {
+        open?: boolean
+        items?: { id: number; name: string }[]
+        openedContextKey?: string | null
+        currentContextKey?: string | null
+        onOpenChange?: (open: boolean) => void
       }
     | undefined,
   dialogFocus: undefined as
@@ -86,6 +132,7 @@ const mocks = vi.hoisted(() => ({
         captureOpener: ReturnType<typeof vi.fn>
       }
     | undefined,
+  formDialogProps: undefined as Record<string, unknown> | undefined,
 }))
 
 vi.mock('@tanstack/react-query', () => ({
@@ -135,21 +182,34 @@ vi.mock('@/components/shared/QueryErrorState', () => ({
   },
 }))
 
+vi.mock('@/components/system-settings/use-system-local-date', () => ({
+  useSystemLocalDate: () => mocks.systemDate,
+}))
+
+vi.mock('@/components/system-settings/use-system-date-sync', () => ({
+  useSystemDateSync: (options: (typeof mocks.dateSyncCalls)[number]) => {
+    mocks.dateSyncCalls.push(options)
+  },
+}))
+
 vi.mock('@/components/domains/use-domain-list', () => ({
-  useDomainList: () => ({
-    state: mocks.listState,
-    searchInput: mocks.searchInput,
-    setSearchInput: vi.fn(),
-    setSearchComposing: mocks.setSearchComposing,
-    setStatus: vi.fn(),
-    setTag: vi.fn(),
-    setSite: vi.fn(),
-    setSort: vi.fn(),
-    setPage: vi.fn(),
-    setPageSize: vi.fn(),
-    clearFilters: vi.fn(),
-    query: mocks.query,
-  }),
+  useDomainList: (localDate: string | null) => {
+    mocks.domainListLocalDate = localDate
+    return {
+      state: mocks.listState,
+      searchInput: mocks.searchInput,
+      setSearchInput: vi.fn(),
+      setSearchComposing: mocks.setSearchComposing,
+      setStatus: vi.fn(),
+      setTag: vi.fn(),
+      setSite: vi.fn(),
+      setSort: vi.fn(),
+      setPage: vi.fn(),
+      setPageSize: vi.fn(),
+      clearFilters: vi.fn(),
+      query: mocks.query,
+    }
+  },
 }))
 
 // 种子开启时让 createSelection 预置一条已选记录，其余选择逻辑保持真实实现。
@@ -160,10 +220,12 @@ vi.mock('@/components/domains/domain-selection', async (importOriginal) => {
     createSelection: (
       conditions: Parameters<typeof actual.createSelection>[0],
       items: Parameters<typeof actual.createSelection>[1] = [],
+      basis?: Parameters<typeof actual.createSelection>[2],
     ) =>
       actual.createSelection(
         conditions,
         items.length > 0 || !mocks.seedSelection.enabled ? items : [mocks.seedItem],
+        basis,
       ),
   }
 })
@@ -176,6 +238,8 @@ vi.mock('@/components/domains/DomainToolbar', () => ({
 }))
 vi.mock('@/components/domains/DomainDetailSheet', () => ({
   DomainDetailSheet: (props: {
+    localDate?: string | null
+    actionsDisabled?: boolean
     onEdit?: (domain: { id: number }) => void
     onCreateFrom?: (domain: { id: number }) => void
     onDelete?: (domain: { id: number }) => void
@@ -198,12 +262,20 @@ vi.mock('@/components/shared/use-dialog-focus', async (importOriginal) => {
     },
   }
 })
-vi.mock('@/components/domains/DomainFormDialog', () => ({ DomainFormDialog: () => null }))
+vi.mock('@/components/domains/DomainFormDialog', () => ({
+  DomainFormDialog: (props: Record<string, unknown>) => {
+    mocks.formDialogProps = props
+    return <div data-stub="domain-form-dialog" />
+  },
+}))
 vi.mock('@/components/domains/DomainDeleteDialog', () => ({ DomainDeleteDialog: () => null }))
 // 操作栏渲染成一段文本标记，供断言它在标记里相对表格的位置。
 vi.mock('@/components/domains/DomainBatchBar', () => ({ DomainBatchBar: () => 'BATCH_BAR' }))
 vi.mock('@/components/domains/DomainBatchDeleteDialog', () => ({
-  DomainBatchDeleteDialog: () => null,
+  DomainBatchDeleteDialog: (props: Record<string, unknown>) => {
+    mocks.batchDialogProps = props
+    return null
+  },
 }))
 
 const oldData = {
@@ -215,11 +287,12 @@ const oldData = {
       notes: null,
       tags: [],
       registered_on: null,
-      status: 'active' as const,
+      status: 'active' as 'active' | 'expiring_soon' | 'expired',
     },
   ],
   total: 30,
   pageSize: 20,
+  today: '2026-12-28',
 }
 
 const defaultTags = { tags: [{ name: 'work', count: 2 }] }
@@ -237,6 +310,7 @@ beforeEach(() => {
   mocks.query.isPending = false
   mocks.query.isSuccess = true
   mocks.query.isFetching = false
+  mocks.query.error = undefined
   mocks.query.refetch.mockReset()
   mocks.query.refetch.mockReturnValue(undefined)
 
@@ -253,6 +327,19 @@ beforeEach(() => {
   mocks.sitesQuery.isFetching = false
   mocks.sitesQuery.refetch.mockReset()
   mocks.sitesQuery.refetch.mockReturnValue(undefined)
+
+  mocks.systemDate = {
+    status: 'ready',
+    timeZone: { kind: 'iana', name: 'Asia/Shanghai' },
+    localDate: '2026-12-28',
+    errorKind: null,
+    stale: false,
+    refreshErrorKind: null,
+    retrying: false,
+    retry: vi.fn(),
+  }
+  mocks.domainListLocalDate = undefined
+  mocks.dateSyncCalls = []
 
   mocks.queryOptions = []
   mocks.retryCalls = []
@@ -272,7 +359,9 @@ beforeEach(() => {
   mocks.errorStates = []
   mocks.seedSelection.enabled = false
   mocks.detailProps = undefined
+  mocks.batchDialogProps = undefined
   mocks.dialogFocus = undefined
+  mocks.formDialogProps = undefined
 })
 
 describe('DomainsPage list states', () => {
@@ -335,7 +424,7 @@ describe('DomainsPage list states', () => {
   })
 
   it('shows the empty state without error UI when the list has no domains', () => {
-    mocks.query.data = { domains: [], total: 0, pageSize: 20 }
+    mocks.query.data = { domains: [], total: 0, pageSize: 20, today: '2026-12-28' }
     const markup = renderPage()
     expect(markup).toContain('还没有域名')
     expect(markup).not.toContain('没有符合条件的域名')
@@ -345,7 +434,7 @@ describe('DomainsPage list states', () => {
   })
 
   it('distinguishes a filtered empty list from a load failure', () => {
-    mocks.query.data = { domains: [], total: 0, pageSize: 20 }
+    mocks.query.data = { domains: [], total: 0, pageSize: 20, today: '2026-12-28' }
     mocks.listState.q = 'missing'
     mocks.searchInput = 'missing'
     const markup = renderPage()
@@ -605,18 +694,36 @@ describe('DomainsPage candidate error states', () => {
 })
 
 describe('DomainsPage error retry wiring', () => {
-  it('scopes the list retry to the current query state changes', () => {
+  it('scopes the list retry to the current query state and client date changes', () => {
     renderPage()
-    const listScope = mocks.retryCalls.find((call) => call.query === mocks.query)?.scope
-    expect(listScope).toBe(mocks.listState)
+    const listScope = mocks.retryCalls.find((call) => call.query === mocks.query)?.scope as {
+      state: unknown
+      localDate: unknown
+    }
+    expect(listScope).toMatchObject({
+      state: mocks.listState,
+      localDate: '2026-12-28',
+    })
 
     // 翻页/换筛选后条件对象变化，旧范围的重试收尾不会影响新范围。
     const nextState = { ...mocks.listState, page: 3 }
     mocks.listState = nextState
     renderPage()
-    const nextScope = mocks.retryCalls.filter((call) => call.query === mocks.query).at(-1)?.scope
-    expect(nextScope).toBe(nextState)
+    const nextScope = mocks.retryCalls.filter((call) => call.query === mocks.query).at(-1)
+      ?.scope as { state: unknown; localDate: unknown }
+    expect(nextScope.state).toBe(nextState)
+    expect(nextScope.localDate).toBe('2026-12-28')
     expect(nextScope).not.toBe(listScope)
+
+    // 状态不变、客户端日期变化也必须换作用域，旧日期的悬挂重试不能拦截新日期。
+    mocks.systemDate = { ...mocks.systemDate, localDate: '2027-01-01' }
+    mocks.query.data = { ...oldData, today: '2027-01-01' }
+    renderPage()
+    const nextDateScope = mocks.retryCalls.filter((call) => call.query === mocks.query).at(-1)
+      ?.scope as { state: unknown; localDate: unknown }
+    expect(nextDateScope.state).toBe(nextState)
+    expect(nextDateScope.localDate).toBe('2027-01-01')
+    expect(nextDateScope).not.toBe(nextScope)
   })
 
   it('retries only failed queries from the list block and ignores rapid duplicate triggers', async () => {
@@ -801,6 +908,343 @@ describe('DomainsPage batch bar placement', () => {
     mocks.query.isPending = true
     mocks.query.isSuccess = false
     expect(renderPage()).toContain('BATCH_BAR')
+  })
+
+  it('changes the status-filtered confirmation context key when the server snapshot changes', () => {
+    mocks.seedSelection.enabled = true
+    mocks.listState.status = 'expired'
+    renderPage()
+    expect(mocks.batchDialogProps?.openedContextKey).toBeNull()
+    const first = mocks.batchDialogProps?.currentContextKey
+    expect(first).toEqual(expect.any(String))
+    expect(first).toContain('2026-12-28')
+
+    // 客户端日期不变、服务器快照变化：旧确认上下文失效。
+    mocks.query.data = { ...oldData, today: '2026-12-29' }
+    renderPage()
+    const next = mocks.batchDialogProps?.currentContextKey
+    expect(next).toEqual(expect.any(String))
+    expect(next).not.toBe(first)
+    expect(next).toContain('2026-12-29')
+
+    // 时区阻断时上下文不可用，旧确认无法提交。
+    mocks.systemDate = {
+      ...mocks.systemDate,
+      status: 'error',
+      localDate: null,
+      errorKind: 'unavailable',
+    }
+    renderPage()
+    expect(mocks.batchDialogProps?.currentContextKey).toBeNull()
+  })
+
+  it('keeps an unfiltered confirmation context key stable across date changes', () => {
+    mocks.seedSelection.enabled = true
+    renderPage()
+    const first = mocks.batchDialogProps?.currentContextKey
+    expect(first).toEqual(expect.any(String))
+
+    mocks.query.data = { ...oldData, today: '2026-12-29' }
+    renderPage()
+    expect(mocks.batchDialogProps?.currentContextKey).toBe(first)
+
+    mocks.systemDate = {
+      ...mocks.systemDate,
+      status: 'error',
+      localDate: null,
+      errorKind: 'corrupted',
+    }
+    renderPage()
+    expect(mocks.batchDialogProps?.currentContextKey).toBeNull()
+  })
+})
+
+describe('DomainsPage system local date wiring', () => {
+  it('drives the list key with the system local date and renders from the server today snapshot', () => {
+    const markup = renderPage()
+    expect(mocks.domainListLocalDate).toBe('2026-12-28')
+    expect(mocks.detailProps?.localDate).toBe('2026-12-28')
+    expect(markup).toContain('2026-12-28')
+    // 行上的 status 是旧快照（active），页面按服务端快照得出 2027-01-01 还有 4 天。
+    expect(markup).toContain('即将到期')
+    expect(markup).toContain('还有 4 天到期')
+    expect(markup).not.toContain('正常')
+  })
+
+  it('uses the response snapshot instead of the client local date for rows, countdown and detail', () => {
+    // 客户端日期已经到 2027-01-01，但列表响应快照仍是 2026-12-31：
+    // 到期日 2026-12-31 应显示即将到期/今天到期，而不是按客户端日期算成已过期。
+    mocks.systemDate = { ...mocks.systemDate, localDate: '2027-01-01' }
+    mocks.query.data = {
+      ...oldData,
+      today: '2026-12-31',
+      domains: [{ ...oldData.domains[0]!, expires_on: '2026-12-31', status: 'active' }],
+    }
+    const beforeBoundary = renderPage()
+    expect(mocks.domainListLocalDate).toBe('2027-01-01')
+    expect(mocks.detailProps?.localDate).toBe('2026-12-31')
+    expect(beforeBoundary).toContain('今天到期')
+    expect(beforeBoundary).not.toContain('已过期 1 天')
+
+    // 反向：客户端日期 2026-12-31，响应快照 2027-01-01 → 2026-12-31 已过期 1 天；
+    // 2027-01-31 还有 30 天。
+    mocks.systemDate = { ...mocks.systemDate, localDate: '2026-12-31' }
+    mocks.query.data = {
+      ...oldData,
+      today: '2027-01-01',
+      domains: [
+        {
+          ...oldData.domains[0]!,
+          id: 1,
+          name: 'gone.example',
+          expires_on: '2026-12-31',
+          status: 'expiring_soon',
+        },
+        {
+          ...oldData.domains[0]!,
+          id: 2,
+          name: 'soon.example',
+          expires_on: '2027-01-31',
+          status: 'active',
+        },
+      ],
+    }
+    const afterBoundary = renderPage()
+    expect(mocks.domainListLocalDate).toBe('2026-12-31')
+    expect(mocks.detailProps?.localDate).toBe('2027-01-01')
+    expect(afterBoundary).toContain('已过期 1 天')
+    expect(afterBoundary).toContain('还有 30 天到期')
+    expect(afterBoundary).not.toContain('今天到期')
+    // 明示实际使用的日期，避免客户端与服务端快照不一致时误读。
+    expect(afterBoundary).toContain('2027-01-01')
+  })
+
+  it.each([
+    ['missing today', { today: undefined }],
+    ['invalid today', { today: '2027-02-30' }],
+    ['malformed today', { today: 'not-a-date' }],
+  ])(
+    'treats a list response with %s as a generic list failure, never old status',
+    (_label, today) => {
+      mocks.query.data = { ...oldData, ...today } as typeof oldData
+      const markup = renderPage()
+      expect(mocks.errorStates).toHaveLength(1)
+      expect(mocks.errorStates[0]).toMatchObject({
+        title: '域名列表加载失败。',
+        description: '请检查网络后重试。',
+      })
+      expect(markup).not.toContain('old.example')
+      expect(markup).not.toContain('还有 4 天到期')
+      expect(markup).not.toContain('href="/system-settings"')
+      expect(mocks.detailProps?.localDate).toBeNull()
+      mocks.errorStates[0]?.onRetry?.()
+      expect(mocks.query.refetch).toHaveBeenCalledTimes(1)
+      expect(mocks.query.refetch).toHaveBeenCalledWith({ cancelRefetch: false })
+      expect(mocks.systemDate.retry).not.toHaveBeenCalled()
+    },
+  )
+
+  it('disables detail actions while the system date is unavailable or blocked', () => {
+    mocks.systemDate = {
+      ...mocks.systemDate,
+      status: 'error',
+      localDate: null,
+      errorKind: 'corrupted',
+    }
+    renderPage()
+    expect(mocks.detailProps?.localDate).toBeNull()
+    expect(mocks.detailProps?.actionsDisabled).toBe(true)
+
+    // 列表失败/无快照时同样不能沿用旧 status 操作详情。
+    mocks.systemDate = {
+      ...mocks.systemDate,
+      status: 'ready',
+      localDate: '2026-12-28',
+      errorKind: null,
+    }
+    mocks.query.isError = true
+    renderPage()
+    expect(mocks.detailProps?.localDate).toBeNull()
+    expect(mocks.detailProps?.actionsDisabled).toBe(true)
+
+    // 正常有快照时才启用。
+    mocks.query.isError = false
+    renderPage()
+    expect(mocks.detailProps?.localDate).toBe('2026-12-28')
+    expect(mocks.detailProps?.actionsDisabled).toBe(false)
+  })
+
+  it('shows skeleton without guessing a date while the system zone is still loading', () => {
+    mocks.systemDate = { ...mocks.systemDate, status: 'loading', localDate: null }
+    const markup = renderPage()
+    expect(mocks.domainListLocalDate).toBeNull()
+    expect(markup).toContain('data-slot="skeleton"')
+    expect(markup).not.toContain('old.example')
+    expect(markup).not.toContain('还有 4 天到期')
+    expect(markup).toContain('TOOLBAR')
+    expect(mocks.errorStates).toHaveLength(0)
+  })
+
+  it('blocks the page on a corrupted system zone and offers retry and system-settings repair', () => {
+    const systemRetry = vi.fn()
+    mocks.systemDate = {
+      ...mocks.systemDate,
+      status: 'error',
+      localDate: null,
+      errorKind: 'corrupted',
+      retry: systemRetry,
+    }
+    const markup = renderPage()
+    expect(mocks.domainListLocalDate).toBeNull()
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      title: '系统时区设置已损坏。',
+      description: '请重新选择一个有效的时区并保存，以修复系统时区设置。',
+    })
+    expect(markup).toContain('href="/system-settings"')
+    expect(markup).toContain('前往系统设置修复')
+    expect(markup).not.toContain('old.example')
+    expect(markup).not.toContain('data-slot="skeleton"')
+    expect(markup).toContain('TOOLBAR')
+    // 表单对话框始终挂载：系统时区阻断不会卸载它而丢掉未保存草稿。
+    expect(markup).toContain('data-stub="domain-form-dialog"')
+    expect(mocks.formDialogProps).toBeDefined()
+
+    mocks.errorStates[0]?.onRetry?.()
+    expect(systemRetry).toHaveBeenCalledTimes(1)
+    expect(mocks.query.refetch).not.toHaveBeenCalled()
+  })
+
+  it('treats ready without a local date as invalid and does not render guessed rows', () => {
+    mocks.systemDate = { ...mocks.systemDate, status: 'ready', localDate: null, errorKind: null }
+    const markup = renderPage()
+    expect(mocks.domainListLocalDate).toBeNull()
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({ title: '系统时区数据无效。' })
+    expect(markup).not.toContain('href="/system-settings"')
+    expect(markup).not.toContain('old.example')
+    expect(markup).not.toContain('data-slot="skeleton"')
+  })
+
+  it('shows a compact stale notice above usable rows when refresh fails with cached settings', () => {
+    const systemRetry = vi.fn()
+    mocks.systemDate = {
+      ...mocks.systemDate,
+      stale: true,
+      refreshErrorKind: 'network',
+      retry: systemRetry,
+    }
+    const markup = renderPage()
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      variant: 'compact',
+      title: '未能刷新系统时区。',
+      description: expect.stringContaining('当前显示上次同步的设置'),
+    })
+    expect(markup).toContain('old.example')
+    expect(markup).toContain('还有 4 天到期')
+
+    mocks.errorStates[0]?.onRetry?.()
+    expect(systemRetry).toHaveBeenCalledTimes(1)
+    expect(mocks.query.refetch).not.toHaveBeenCalled()
+  })
+
+  it('maps list timezone failures to the shared timezone error with retry and repair link', () => {
+    mocks.query.isError = true
+    mocks.query.isSuccess = false
+    mocks.query.error = new ApiError(500, 'system_timezone_corrupted')
+    const markup = renderPage()
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      title: '系统时区设置已损坏。',
+      retrying: false,
+    })
+    expect(markup).toContain('href="/system-settings"')
+    expect(markup).not.toContain('old.example')
+
+    mocks.errorStates[0]?.onRetry?.()
+    expect(mocks.query.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.systemDate.retry).not.toHaveBeenCalled()
+  })
+
+  it('shows an unavailable timezone error without the repair link for a list failure', () => {
+    mocks.query.isError = true
+    mocks.query.isSuccess = false
+    mocks.query.error = new ApiError(500, 'system_timezone_unavailable')
+    const markup = renderPage()
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({ title: '系统时区暂时无法读取。' })
+    expect(markup).not.toContain('href="/system-settings"')
+    expect(markup).not.toContain('old.example')
+  })
+
+  it.each([
+    ['ordinary 500 ApiError', new ApiError(500, 'request_failed')],
+    ['other coded 500', new ApiError(500, 'internal_error')],
+    ['no code ApiError', new ApiError(500, '')],
+    ['404 ApiError', new ApiError(404, 'not_found')],
+    ['plain error without code', new Error('network failed')],
+    ['TypeError', new TypeError('fetch failed')],
+  ])('keeps %s on the generic domain list failure', (_label, error) => {
+    mocks.query.isError = true
+    mocks.query.isSuccess = false
+    mocks.query.error = error
+    const markup = renderPage()
+    expect(mocks.errorStates).toHaveLength(1)
+    expect(mocks.errorStates[0]).toMatchObject({
+      title: '域名列表加载失败。',
+      description: '请检查网络后重试。',
+    })
+    expect(markup).not.toContain('系统时区')
+    expect(markup).not.toContain('href="/system-settings"')
+    expect(markup).not.toContain('old.example')
+
+    mocks.errorStates[0]?.onRetry?.()
+    expect(mocks.query.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.systemDate.retry).not.toHaveBeenCalled()
+  })
+})
+
+describe('DomainsPage date sync wiring', () => {
+  it('passes client date, server snapshot, effective time zone and list refetch to shared sync', () => {
+    mocks.systemDate = { ...mocks.systemDate, localDate: '2026-12-27' }
+
+    renderPage()
+
+    expect(mocks.dateSyncCalls).toHaveLength(1)
+    expect(mocks.dateSyncCalls[0]).toMatchObject({
+      systemBlocked: false,
+      localDate: '2026-12-27',
+      snapshot: '2026-12-28',
+      timeZoneKey: 'iana:Asia/Shanghai',
+      systemStale: false,
+      retrySystemDate: mocks.systemDate.retry,
+      refetchList: mocks.query.refetch,
+    })
+    expect(mocks.dateSyncCalls[0]).not.toHaveProperty('snapshotTimeZoneKey')
+  })
+
+  it('passes a null snapshot while the list is blocked or failed so pending rechecks cancel', () => {
+    mocks.systemDate = {
+      ...mocks.systemDate,
+      status: 'error',
+      timeZone: null,
+      localDate: null,
+      errorKind: 'unavailable',
+    }
+    mocks.query.isError = true
+    mocks.query.isSuccess = false
+    mocks.query.error = new ApiError(500, 'request_failed')
+
+    renderPage()
+
+    expect(mocks.dateSyncCalls).toHaveLength(1)
+    expect(mocks.dateSyncCalls[0]).toMatchObject({
+      systemBlocked: true,
+      localDate: null,
+      snapshot: null,
+      timeZoneKey: null,
+    })
   })
 })
 

@@ -1,14 +1,12 @@
 import { domains, type Database } from '@loom/database/domains'
 import { accounts } from '@loom/database/accounts'
 import {
-  addDays,
   domainBatchDeleteSchema,
   domainCreateSchema,
   domainListQuerySchema,
   domainPatchSchema,
   EXPIRING_SOON_DAYS,
   toDomainDto,
-  todayUtc,
   type DomainBatchDeleteResultDto,
   type DomainCurrency,
   type DomainDto,
@@ -17,6 +15,7 @@ import {
   type DomainSitesDto,
   type DomainTagsDto,
 } from '@loom/contracts/domains'
+import { addLocalDays, localDateAt } from '@loom/contracts/time-zone'
 import {
   emptyOperationLogClient,
   type OperationLogClientFields,
@@ -27,6 +26,10 @@ import {
   createOperationLogService,
   type OperationLogRecordedListener,
 } from '../operation-logs/service.js'
+import {
+  readEffectiveTimeZone,
+  type SystemTimeZoneFailureError,
+} from '../system-settings/service.js'
 import {
   hasDuplicateIds,
   parseId,
@@ -82,7 +85,29 @@ const domainChangedFields = (before: DomainRecord, after: Omit<DomainRecord, 'id
 }
 
 export type DomainServiceError =
-  'invalid_input' | 'invalid_id' | 'not_found' | 'duplicate_name' | 'batch_conflict'
+  | 'invalid_input'
+  | 'invalid_id'
+  | 'not_found'
+  | 'duplicate_name'
+  | 'batch_conflict'
+  | SystemTimeZoneFailureError
+
+type SystemTodayResult =
+  { ok: true; value: string } | { ok: false; error: SystemTimeZoneFailureError }
+
+/**
+ * 读取本请求唯一使用的系统日历日快照：按全局生效时区换算注入时刻的当地纯日期。
+ * 时区损坏或读取失败按既有可辨别错误返回，绝不回退 UTC 或浏览器时区。
+ */
+async function resolveSystemToday(db: Database, now: () => Date): Promise<SystemTodayResult> {
+  const zone = await readEffectiveTimeZone(db)
+  if (!zone.ok) return zone
+  try {
+    return { ok: true, value: localDateAt(now(), zone.value) }
+  } catch {
+    return { ok: false, error: 'system_timezone_unavailable' }
+  }
+}
 
 export type DomainServiceResult<T> = ServiceResult<T, DomainServiceError>
 
@@ -228,12 +253,12 @@ export function createDomainService(
    */
   const checkLinksAndWrite = async <T>(
     links: DomainLinks,
-    write: () => Promise<T>,
+    write: () => Promise<DomainServiceResult<T>>,
   ): Promise<DomainServiceResult<T>> => {
     const issues = await validateLinkGroups(links)
     if (issues.length > 0) return { ok: false, error: 'invalid_input', issues }
     try {
-      return { ok: true, value: await write() }
+      return await write()
     } catch (error) {
       // 预检查与写入之间引用被并发删除：重新核对，确实有引用不在了才按 400 处理。
       const rechecked = await validateLinkGroups(links)
@@ -244,16 +269,18 @@ export function createDomainService(
 
   return {
     /**
-     * 按查询参数筛选、搜索、排序并分页；状态过滤与状态推导共用同一个
-     * UTC 日期和 EXPIRING_SOON_DAYS 边界。分页读取 total 为筛选后总数。
+     * 按查询参数筛选、搜索、排序并分页；状态过滤边界、分页 total 与 DTO 状态
+     * 共用同一请求快照的系统日历日与 EXPIRING_SOON_DAYS 边界。
      */
     async list(query: Record<string, string>): Promise<DomainServiceResult<DomainListDto>> {
       const parsed = domainListQuerySchema.safeParse(query)
       if (!parsed.success)
         return { ok: false, error: 'invalid_input', issues: zodIssues(parsed.error) }
 
+      const todayResult = await resolveSystemToday(db, now)
+      if (!todayResult.ok) return todayResult
+      const today = todayResult.value
       const { status, q, tag, site, sort, order, page, pageSize } = parsed.data
-      const today = todayUtc()
       const { domains: rows, total } = await repo.listPage({
         status,
         search: q,
@@ -262,7 +289,7 @@ export function createDomainService(
         sort,
         order,
         today,
-        expiringCutoff: addDays(today, EXPIRING_SOON_DAYS),
+        expiringCutoff: addLocalDays(today, EXPIRING_SOON_DAYS),
         offset: (page - 1) * pageSize,
         limit: pageSize,
       })
@@ -274,6 +301,7 @@ export function createDomainService(
           total,
           page,
           pageSize,
+          today,
         },
       }
     },
@@ -284,7 +312,9 @@ export function createDomainService(
       if (id === null) return { ok: false, error: 'invalid_id' }
       const row = await repo.get(id)
       if (!row) return { ok: false, error: 'not_found' }
-      return { ok: true, value: toDomainDto(row) }
+      const today = await resolveSystemToday(db, now)
+      if (!today.ok) return today
+      return { ok: true, value: toDomainDto(row, today.value) }
     },
 
     /**
@@ -318,9 +348,17 @@ export function createDomainService(
         dns_account_id: parsed.data.dns_account_id ?? null,
         ...pricing.value,
       }
-      const result = await checkLinksAndWrite(values, () => repo.createWithInserted(values))
+      const result = await checkLinksAndWrite(values, async () => {
+        const today = await resolveSystemToday(db, now)
+        if (!today.ok) return today
+        const written = await repo.createWithInserted(values)
+        return {
+          ok: true,
+          value: { row: written.created, inserted: written.inserted, today: today.value },
+        }
+      })
       if (!result.ok) return result
-      const created = toDomainDto(result.value.created)
+      const created = toDomainDto(result.value.row, result.value.today)
       // 创建日志只取本次实际插入的规范化数据与插入编号，不从插入后的整行回读推断；
       // 另一请求在插入与回读之间改名或改备注不得算到本次创建。
       const inserted = result.value.inserted
@@ -386,10 +424,15 @@ export function createDomainService(
         const conflict = await repo.findByName(merged.name)
         if (conflict && conflict.id !== id) return { ok: false, error: 'duplicate_name' }
       }
-      const result = await checkLinksAndWrite(merged, () => repo.update(id, merged))
+      const result = await checkLinksAndWrite(merged, async () => {
+        const today = await resolveSystemToday(db, now)
+        if (!today.ok) return today
+        const row = await repo.update(id, merged)
+        if (row === null) return { ok: false, error: 'not_found' }
+        return { ok: true, value: { row, today: today.value } }
+      })
       if (!result.ok) return result
-      if (result.value === null) return { ok: false, error: 'not_found' }
-      const updated = toDomainDto(result.value)
+      const updated = toDomainDto(result.value.row, result.value.today)
       // 日志只归因本请求实际写入的规范化快照（existing → merged），不使用更新后
       // 回读整行：另一请求在 UPDATE 与回读之间修改的字段或名称不得算到本请求。
       const changedFields = domainChangedFields(existing, merged)

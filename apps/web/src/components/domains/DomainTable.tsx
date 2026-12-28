@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { CopyPlus, Pencil, Trash2 } from 'lucide-react'
+import { deriveDomainStatus } from '@loom/contracts/domains'
 import type { DomainAccountRef, DomainSiteRef } from '@loom/contracts/domains'
 import type { DomainRow } from '@/api'
 import { formatDomainDate, formatExpiryCountdown } from '@/lib/domain-expiry'
@@ -254,6 +255,8 @@ const [
 
 export interface DomainTableProps {
   domains: DomainRow[]
+  /** 系统生效时区的当地日历日 `YYYY-MM-DD`：状态、倒计时统一按此纯日期推导。 */
+  localDate: string
   onEdit: (domain: DomainRow) => void
   onDelete: (domain: DomainRow) => void
   /** 以该行为模板打开新建表单（“以此新建”）。 */
@@ -280,6 +283,7 @@ export interface DomainTableProps {
 /** 域名表格：精简展示核心 7 列，点击行查看完整详情抽屉，操作列常显。 */
 export function DomainTable({
   domains,
+  localDate,
   onEdit,
   onDelete,
   onCreateFrom,
@@ -347,6 +351,7 @@ export function DomainTable({
               domains.map((domain) => {
                 const selected = selectedIds.has(domain.id)
                 const active = activeId === domain.id
+                const status = deriveDomainStatus(domain.expires_on, localDate)
                 return (
                   <TableRow
                     key={domain.id}
@@ -387,10 +392,10 @@ export function DomainTable({
                               aria-hidden="true"
                               className={cn(
                                 'size-1.5 shrink-0 rounded-full',
-                                DOMAIN_STATUS_COLOR_CLASS[domain.status],
+                                DOMAIN_STATUS_COLOR_CLASS[status],
                               )}
                             />
-                            <span className="sr-only">{DOMAIN_STATUS_LABEL[domain.status]}，</span>
+                            <span className="sr-only">{DOMAIN_STATUS_LABEL[status]}，</span>
                             <time
                               dateTime={domain.expires_on}
                               className="font-medium text-foreground"
@@ -405,10 +410,10 @@ export function DomainTable({
                               aria-hidden="true"
                               className={cn(
                                 'size-1.5 shrink-0 rounded-full',
-                                DOMAIN_STATUS_COLOR_CLASS[domain.status],
+                                DOMAIN_STATUS_COLOR_CLASS[status],
                               )}
                             />
-                            <span>{formatExpiryCountdown(domain.expires_on)}</span>
+                            <span>{formatExpiryCountdown(domain.expires_on, localDate)}</span>
                           </span>
                           {domain.registered_on && (
                             <span className="text-[11px] opacity-80 tabular-nums">

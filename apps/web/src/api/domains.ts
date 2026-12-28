@@ -1,3 +1,4 @@
+import { isValidCalendarDate } from '@loom/contracts/time-zone'
 import { request } from './client'
 import { buildSearchParams } from './query'
 import type {
@@ -47,9 +48,14 @@ export const listDomainSites = () => request<DomainSitesDto>('/api/domain-sites'
 /** 域名列表的 React Query 缓存键前缀；增删改后用该前缀失效所有参数组合。 */
 export const domainsQueryKey = ['domains'] as const
 
-/** 带参数的列表查询键；参数对象会被 React Query 稳定序列化。 */
-export const domainListQueryKey = (params: DomainListParams) =>
-  [...domainsQueryKey, params] as const
+/**
+ * 带参数的列表查询键；参数对象会被 React Query 稳定序列化。
+ * 传入系统当地日历日时一并进入键：跨日/切时区换日后的新键与旧缓存、旧在途请求隔离。
+ */
+export const domainListQueryKey = (params: DomainListParams, localDate?: string | null) =>
+  localDate === undefined
+    ? ([...domainsQueryKey, params] as const)
+    : ([...domainsQueryKey, params, localDate] as const)
 
 /** 构造列表查询串：跳过空值，搜索词去首尾空格。 */
 export function buildDomainListSearchParams(params: DomainListParams): URLSearchParams {
@@ -65,9 +71,20 @@ export function buildDomainListSearchParams(params: DomainListParams): URLSearch
   })
 }
 
-export const listDomains = (params: DomainListParams = {}) => {
+export const listDomains = async (params: DomainListParams = {}) => {
   const search = buildDomainListSearchParams(params).toString()
-  return request<DomainListDto>(search ? `/api/domains?${search}` : '/api/domains')
+  const data = await request<DomainListDto>(search ? `/api/domains?${search}` : '/api/domains')
+  // 边界校验：缺少或非法的 today 快照绝不能落入界面充当状态基准。
+  const candidate: unknown = data
+  if (
+    typeof candidate !== 'object' ||
+    candidate === null ||
+    !('today' in candidate) ||
+    !isValidCalendarDate(candidate.today)
+  ) {
+    throw new Error('Invalid domain list response')
+  }
+  return data
 }
 
 export const createDomain = (input: CreateDomainInput) =>

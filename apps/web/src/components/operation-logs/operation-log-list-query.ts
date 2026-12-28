@@ -156,17 +156,12 @@ export function hasActiveOperationLogFilters(state: OperationLogListState): bool
 
 /**
  * 把查询条件转换为请求参数：
- * - range 始终发送（默认 7d）；
- * - tzOffset 仅在 range=today 时发送，值为本地相对 UTC 的分钟偏移（东为正）；
+ * - range 始终发送（默认 7d）；today 的日界由服务端按系统时区计算，不发送浏览器偏移；
  * - 其余已生效筛选为空时省略，由服务端使用默认值。
  */
-export function toOperationLogListParams(
-  state: OperationLogListState,
-  now: Date = new Date(),
-): OperationLogListParams {
+export function toOperationLogListParams(state: OperationLogListState): OperationLogListParams {
   return {
     range: state.range,
-    tzOffset: state.range === 'today' ? -now.getTimezoneOffset() : undefined,
     result: state.result === 'all' ? undefined : state.result,
     module: state.module ?? undefined,
     action: state.action ?? undefined,

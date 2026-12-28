@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter, Outlet } from 'react-router'
+import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../index'
 
@@ -21,6 +22,12 @@ vi.mock('@/components/layout/AppLayout', () => ({
     </div>
   ),
 }))
+// 系统设置门控单独有单测；路由测试只验证受保护路由的挂载与门控接线。
+vi.mock('@/components/system-settings/SystemSettingsGate', () => ({
+  SystemSettingsGate: ({ children }: { children?: ReactNode }) => (
+    <div data-testid="system-settings-gate">{children}</div>
+  ),
+}))
 vi.mock('@/pages/DomainsPage', () => ({ default: () => <div data-testid="domains-page" /> }))
 vi.mock('@/pages/SitesPage', () => ({ default: () => <div data-testid="sites-page" /> }))
 vi.mock('@/pages/AccountsPage', () => ({ default: () => <div data-testid="accounts-page" /> }))
@@ -29,6 +36,9 @@ vi.mock('@/pages/OperationLogsPage', () => ({
 }))
 vi.mock('@/pages/NotificationsPage', () => ({
   default: () => <div data-testid="notifications-page" />,
+}))
+vi.mock('@/pages/SystemSettingsPage', () => ({
+  default: () => <div data-testid="system-settings-page" />,
 }))
 vi.mock('@/pages/LoginPage', () => ({ default: () => <div data-testid="login-page" /> }))
 
@@ -69,10 +79,30 @@ describe('AppRoutes', () => {
     expect(markup).not.toContain('data-testid="accounts-page"')
   })
 
-  it('renders the login route outside the authed layout', () => {
+  it('renders the login route outside the authed layout and system settings gate', () => {
     const markup = renderAt('/login')
 
     expect(markup).toContain('data-testid="login-page"')
+    expect(markup).not.toContain('data-testid="layout"')
+    expect(markup).not.toContain('data-testid="system-settings-gate"')
+  })
+
+  it('renders the system settings page inside the authed layout and gate at /system-settings', () => {
+    const markup = renderAt('/system-settings')
+
+    expect(markup).toContain('data-testid="layout"')
+    expect(markup).toContain('data-testid="system-settings-gate"')
+    expect(markup).toContain('data-testid="system-settings-page"')
+    expect(markup).not.toContain('data-testid="domains-page"')
+  })
+
+  it('never mounts the system settings page for unauthenticated visitors', () => {
+    mocks.auth = { initialized: true, isAuthenticated: false }
+
+    const markup = renderAt('/system-settings')
+
+    expect(markup).not.toContain('data-testid="system-settings-gate"')
+    expect(markup).not.toContain('data-testid="system-settings-page"')
     expect(markup).not.toContain('data-testid="layout"')
   })
 

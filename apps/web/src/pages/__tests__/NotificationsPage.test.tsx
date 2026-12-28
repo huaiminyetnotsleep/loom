@@ -1,8 +1,17 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { NotificationSettings } from '@loom/contracts/notifications'
+import type {
+  NotificationSettings,
+  NotificationSettingsUpdateInput,
+} from '@loom/contracts/notifications'
+import type { SystemTimeZoneState } from '@/components/system-settings/use-system-settings'
 import NotificationsPage from '../NotificationsPage'
-import { makeChannel } from '@/components/notifications/__tests__/fixtures'
+import {
+  NEW_YORK_ZONE,
+  SHANGHAI_ZONE,
+  makeChannel,
+  makeSystemTimeZoneState,
+} from '@/components/notifications/__tests__/fixtures'
 
 const mocks = vi.hoisted(() => ({
   settingsQuery: { data: undefined as NotificationSettings | undefined, isPending: true },
@@ -28,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   deleteProps: undefined as Record<string, unknown> | undefined,
   states: [] as unknown[],
   stateIndex: 0,
+  systemTimeZone: undefined as SystemTimeZoneState | undefined,
 }))
 
 vi.mock('react', async (importOriginal) => {
@@ -66,6 +76,10 @@ vi.mock('@/components/notifications/use-notification-channels', () => ({
     toggleChannel: mocks.toggleChannel,
     testChannel: mocks.testChannel,
   }),
+}))
+
+vi.mock('@/components/system-settings/use-system-settings', () => ({
+  useSystemTimeZone: () => mocks.systemTimeZone,
 }))
 
 vi.mock('@/components/shared/use-query-retry', () => ({
@@ -147,6 +161,7 @@ beforeEach(() => {
   mocks.deleteProps = undefined
   mocks.states = []
   mocks.stateIndex = 0
+  mocks.systemTimeZone = makeSystemTimeZoneState()
 })
 
 describe('NotificationsPage', () => {
@@ -169,8 +184,10 @@ describe('NotificationsPage', () => {
       onRetry: mocks.settingsRetry.retry,
       saving: false,
       onSave: mocks.save,
+      systemTimeZone: mocks.systemTimeZone,
     })
     expect(mocks.channelsProps).toMatchObject({
+      timeZone: SHANGHAI_ZONE,
       enabled: undefined,
       channels: [],
       loading: true,
@@ -240,9 +257,16 @@ describe('NotificationsPage', () => {
   it('forwards save, toggle and test handlers directly to the sections', () => {
     renderPage()
 
-    const onSave = mocks.settingsProps?.onSave as (input: NotificationSettings) => void
-    onSave(settings)
-    expect(mocks.save).toHaveBeenCalledWith(settings)
+    const update: NotificationSettingsUpdateInput = {
+      enabled: settings.enabled,
+      reminderTime: settings.reminderTime,
+      categories: settings.categories,
+      siteUrl: settings.siteUrl,
+    }
+    const onSave = mocks.settingsProps?.onSave as (input: NotificationSettingsUpdateInput) => void
+    onSave(update)
+    expect(mocks.save).toHaveBeenCalledWith(update)
+    expect(mocks.save.mock.calls[0]?.[0]).not.toHaveProperty('tzOffset')
 
     const onToggle = mocks.channelsProps?.onToggle as (c: typeof channel, enabled: boolean) => void
     onToggle(channel, false)
@@ -286,5 +310,37 @@ describe('NotificationsPage', () => {
     onDeleteOpenChange(false)
     renderPage()
     expect(mocks.deleteProps).toMatchObject({ open: false, channel: null })
+  })
+
+  it('uses the last synced timezone for channels when the timezone refresh is stale', () => {
+    mocks.systemTimeZone = makeSystemTimeZoneState({
+      timeZone: NEW_YORK_ZONE,
+      stale: true,
+      refreshErrorKind: 'network',
+      showError: true,
+    })
+
+    renderPage()
+
+    expect(mocks.settingsProps?.systemTimeZone).toBe(mocks.systemTimeZone)
+    expect(mocks.channelsProps?.timeZone).toEqual(NEW_YORK_ZONE)
+  })
+
+  it('passes the timezone error state to settings while channels stay usable without guessing a zone', () => {
+    mocks.systemTimeZone = makeSystemTimeZoneState({
+      status: 'error',
+      timeZone: null,
+      errorKind: 'corrupted',
+      showError: true,
+    })
+    mocks.channelsQuery = { data: { channels: [channel] }, isPending: false }
+
+    const markup = renderPage()
+
+    expect(markup).toContain('data-stub="settings-section"')
+    expect(markup).toContain('data-stub="channels-section"')
+    expect(mocks.settingsProps?.systemTimeZone).toBe(mocks.systemTimeZone)
+    expect(mocks.channelsProps).toMatchObject({ channels: [channel], timeZone: null })
+    expect(mocks.channelsProps?.loading).toBe(false)
   })
 })

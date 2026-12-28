@@ -22,6 +22,7 @@ import {
   createOperationLogService,
   type OperationLogRecordedListener,
 } from '../operation-logs/service.js'
+import { applyInitialSystemTimeZone } from '../system-settings/service.js'
 
 export type { AuthState }
 
@@ -146,6 +147,11 @@ export function createAuthService(
         },
         now().toISOString(),
       )
+      // 管理员创建成功后一次性初始化系统时区：缺失/异常/非法时区识别回退 UTC，
+      // 仅在全局键不存在时写入；附加设置失败只输出固定告警，不影响初始化结果。
+      const requestedTimeZone =
+        typeof body === 'object' && body !== null && 'timeZone' in body ? body.timeZone : undefined
+      await applyInitialSystemTimeZone(db, requestedTimeZone, now)
       const session = await startSession()
       await recordAuthEvent('setup', 'success', client)
       return { ok: true, value: session }

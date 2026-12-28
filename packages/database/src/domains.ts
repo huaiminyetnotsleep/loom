@@ -55,7 +55,7 @@ export interface Domain {
   renewal_currency: DomainCurrency | null
 }
 
-/** 域名列表查询条件；日期边界由服务层按 UTC 计算后传入。 */
+/** 域名列表查询条件；日期边界由服务层按生效系统时区换算的当地日历日传入。 */
 export interface DomainListFilters {
   status?: DomainStatus
   /** 已去除首尾空格的关键词，同时匹配域名与备注。 */
@@ -66,7 +66,7 @@ export interface DomainListFilters {
   site?: number
   sort: DomainListSort
   order: DomainListOrder
-  /** 服务器当前 UTC 日期，与状态推导使用同一个值。 */
+  /** 请求快照的系统当地日历日，与状态推导使用同一个值。 */
   today: string
   /** 即将到期的最后一天：today + EXPIRING_SOON_DAYS。 */
   expiringCutoff: string

@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
+import type { EffectiveTimeZone } from '@loom/contracts/time-zone'
 import { OperationLogCardList } from '../OperationLogCardList'
-import { formatOperationLogLocalTime } from '@/lib/local-time'
 import { makeOperationLogSummary } from './fixtures'
 
 vi.mock('@/components/ui/tooltip', () => ({
@@ -14,9 +14,11 @@ vi.mock('@/components/ui/tooltip', () => ({
   TooltipProvider: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }))
 
+const SHANGHAI: EffectiveTimeZone = { kind: 'iana', name: 'Asia/Shanghai' }
+
 function renderCards(overrides: Partial<Parameters<typeof OperationLogCardList>[0]> = {}) {
   return renderToStaticMarkup(
-    <OperationLogCardList logs={[makeOperationLogSummary()]} {...overrides} />,
+    <OperationLogCardList logs={[makeOperationLogSummary()]} timeZone={SHANGHAI} {...overrides} />,
   )
 }
 
@@ -37,7 +39,7 @@ describe('OperationLogCardList', () => {
     expect(markup).toContain('grid min-w-0 items-start gap-3 md:grid-cols-2')
     expect(markup).toContain('data-operation-log-card="101"')
     expect(card).toContain(`dateTime="${log.occurred_at}"`)
-    expect(card).toContain(formatOperationLogLocalTime(log.occurred_at))
+    expect(card).toContain('2026-12-25 20:00:00')
     expect(card).toContain('编辑域名')
     expect(card).toContain('example.com')
     expect(card).toContain('#12')
@@ -50,7 +52,7 @@ describe('OperationLogCardList', () => {
     expect(card).toContain('成功')
 
     const order = [
-      formatOperationLogLocalTime(log.occurred_at),
+      '2026-12-25 20:00:00',
       '成功',
       '编辑域名',
       'example.com',
@@ -141,6 +143,38 @@ describe('OperationLogCardList', () => {
     expect(card).not.toContain('is_active')
     expect(card).toContain('>—</span>')
     expect(card).not.toContain('复制 IP 地址')
+  })
+
+  it('renders system-zone time for DST, fixed offsets and null timezone while retaining UTC datetime', () => {
+    const log = makeOperationLogSummary({ occurred_at: '2026-11-01T06:30:00.000Z' })
+    const newYork = renderCards({
+      timeZone: { kind: 'iana', name: 'America/New_York' },
+      logs: [log],
+    })
+    expect(cardOf(newYork, 101)).toContain('2026-11-01 01:30:00')
+    expect(cardOf(newYork, 101)).toContain('dateTime="2026-11-01T06:30:00.000Z"')
+
+    const kathmandu = renderCards({
+      timeZone: { kind: 'iana', name: 'Asia/Kathmandu' },
+      logs: [log],
+    })
+    expect(cardOf(kathmandu, 101)).toContain('2026-11-01 12:15:00')
+
+    const fixed = renderCards({
+      timeZone: { kind: 'fixed-offset', offsetMinutes: 330 },
+      logs: [log],
+    })
+    expect(cardOf(fixed, 101)).toContain('2026-11-01 12:00:00')
+
+    const zero = renderCards({
+      timeZone: { kind: 'fixed-offset', offsetMinutes: 0 },
+      logs: [log],
+    })
+    expect(cardOf(zero, 101)).toContain('2026-11-01 06:30:00')
+
+    const missing = renderCards({ timeZone: null, logs: [log] })
+    expect(cardOf(missing, 101)).toContain('>—</time>')
+    expect(cardOf(missing, 101)).toContain('dateTime="2026-11-01T06:30:00.000Z"')
   })
 
   it('distinguishes unfiltered and filtered empty states with a dashed container', () => {

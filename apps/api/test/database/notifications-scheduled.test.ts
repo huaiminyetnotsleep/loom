@@ -30,6 +30,11 @@ import {
 } from '../../src/modules/notifications/scheduled.js'
 import { NOTIFICATION_SETTINGS_KEY } from '../../src/modules/notifications/service.js'
 import {
+  SYSTEM_TIME_ZONE_CORRUPTED_WARNING,
+  SYSTEM_TIME_ZONE_KEY,
+  SYSTEM_TIME_ZONE_STORAGE_FAILURE_WARNING,
+} from '../../src/modules/system-settings/service.js'
+import {
   applyFixtureMigrations,
   d1Fixture,
   sqliteFixture,
@@ -308,6 +313,108 @@ for (const [engine, createFixture] of fixtures) {
           status: 'pending',
           attempts: 1,
         })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'continues releasing and dispatching when the configured system timezone is corrupted',
+      async () => {
+        const { db } = fixture
+        await setSettings(db, { reminderTime: '09:00', tzOffset: 0 })
+        await appSettings(db).set(SYSTEM_TIME_ZONE_KEY, '"Mars/Olympus"', NOW)
+        const channel = await createChannel(db)
+        await addDomain(db, 'due.example', '2026-12-27')
+        const pending = await insertRecord(db, channel.id, 'operation-pending')
+        const stuck = await insertRecord(db, channel.id, 'operation-stuck')
+        await db.run(
+          "UPDATE notification_records SET status = 'sending', attempts = 1, updated_at = ? WHERE id = ?",
+          [new Date(NOW_MS - SIX_MINUTES_MS).toISOString(), stuck.id],
+        )
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+        const fake = createFakeFetch()
+
+        const result = await runScheduledNotificationTick(db, new Date(NOW_MS), {
+          fetch: fake.fetch,
+        })
+
+        expect(result.expiryScan).toBeNull()
+        expect(result.released).toBe(1)
+        expect(result.dispatch).toEqual({
+          status: 'completed',
+          sent: 2,
+          failed: 0,
+          retried: 0,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(fake.calls).toHaveLength(2)
+        expect(warn).toHaveBeenCalledWith(SYSTEM_TIME_ZONE_CORRUPTED_WARNING)
+        expect(warn).toHaveBeenCalledWith(NOTIFICATION_TICK_EXPIRY_SCAN_FAILURE_WARNING)
+        expect(JSON.stringify(warn.mock.calls)).not.toContain('Mars/Olympus')
+        const rows = await db.all<{ event_key: string; status: string }>(
+          'SELECT event_key, status FROM notification_records ORDER BY id',
+        )
+        expect(rows.find((row) => row.event_key.startsWith('expiry:'))).toBeUndefined()
+        expect(await readRecord(db, pending.id)).toMatchObject({ status: 'sent', attempts: 1 })
+        expect(await readRecord(db, stuck.id)).toMatchObject({ status: 'sent', attempts: 2 })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'continues releasing and dispatching when reading the settings snapshot fails',
+      async () => {
+        const { db } = fixture
+        await setSettings(db)
+        const channel = await createChannel(db)
+        await addDomain(db, 'due.example', '2026-12-27')
+        const pending = await insertRecord(db, channel.id, 'operation-pending')
+        const stuck = await insertRecord(db, channel.id, 'operation-stuck')
+        await db.run(
+          "UPDATE notification_records SET status = 'sending', attempts = 1, updated_at = ? WHERE id = ?",
+          [new Date(NOW_MS - SIX_MINUTES_MS).toISOString(), stuck.id],
+        )
+        let failFirstRead = true
+        const failingSnapshot: Database = {
+          run(sql, parameters) {
+            return db.run(sql, parameters)
+          },
+          all<T>(sql: string, parameters?: SqlValue[]): Promise<T[]> {
+            if (failFirstRead) {
+              failFirstRead = false
+              return Promise.reject(new Error('SECRET-SNAPSHOT-READ-FAILURE'))
+            }
+            return db.all<T>(sql, parameters)
+          },
+        }
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+        const fake = createFakeFetch()
+
+        const result = await runScheduledNotificationTick(failingSnapshot, new Date(NOW_MS), {
+          fetch: fake.fetch,
+        })
+
+        expect(result.expiryScan).toBeNull()
+        expect(result.released).toBe(1)
+        expect(result.dispatch).toEqual({
+          status: 'completed',
+          sent: 2,
+          failed: 0,
+          retried: 0,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(fake.calls).toHaveLength(2)
+        expect(warn).toHaveBeenCalledWith(SYSTEM_TIME_ZONE_STORAGE_FAILURE_WARNING)
+        expect(warn).toHaveBeenCalledWith(NOTIFICATION_TICK_EXPIRY_SCAN_FAILURE_WARNING)
+        expect(JSON.stringify(warn.mock.calls)).not.toContain('SECRET-SNAPSHOT-READ-FAILURE')
+        const rows = await db.all<{ event_key: string; status: string }>(
+          'SELECT event_key, status FROM notification_records ORDER BY id',
+        )
+        expect(rows.find((row) => row.event_key.startsWith('expiry:'))).toBeUndefined()
+        expect(await readRecord(db, pending.id)).toMatchObject({ status: 'sent', attempts: 1 })
+        expect(await readRecord(db, stuck.id)).toMatchObject({ status: 'sent', attempts: 2 })
       },
       slowTimeout.timeout,
     )

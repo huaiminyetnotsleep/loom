@@ -7,6 +7,7 @@ import {
   domainSitesQueryKey,
   domainsQueryKey,
   listDomainSites,
+  listDomains,
   tagsQueryKey,
 } from '../domains'
 
@@ -67,6 +68,48 @@ describe('domainListQueryKey', () => {
     expect(key[0]).toBe(domainsQueryKey[0])
     expect(key).toEqual(['domains', { page: 2, q: 'example' }])
   })
+
+  it('separates cached pages by system local date while keeping the shared invalidation prefix', () => {
+    const params = { page: 1, status: 'expiring_soon' as const }
+    const first = domainListQueryKey(params, '2026-12-31')
+    const nextDay = domainListQueryKey(params, '2027-01-01')
+    const noDate = domainListQueryKey(params, null)
+
+    expect(first).toEqual(['domains', params, '2026-12-31'])
+    expect(nextDay).toEqual(['domains', params, '2027-01-01'])
+    expect(first).not.toEqual(nextDay)
+    expect(noDate).toEqual(['domains', params, null])
+    expect(first[0]).toBe(domainsQueryKey[0])
+    expect(nextDay[0]).toBe(domainsQueryKey[0])
+    expect(noDate[0]).toBe(domainsQueryKey[0])
+  })
+})
+
+describe('listDomains', () => {
+  it('returns a list response with a usable today snapshot', async () => {
+    const response = { domains: [], total: 0, page: 1, pageSize: 20, today: '2026-12-31' }
+    mocks.request.mockResolvedValue(response)
+    await expect(listDomains({ page: 1 })).resolves.toEqual(response)
+    expect(mocks.request).toHaveBeenCalledWith('/api/domains?page=1')
+  })
+
+  it.each([
+    ['missing', undefined],
+    ['invalid date', '2027-02-30'],
+    ['not a string', 20261231],
+  ])(
+    'rejects a list response with %s today instead of rendering unconfirmed status',
+    async (_label, today) => {
+      mocks.request.mockResolvedValue({
+        domains: [],
+        total: 0,
+        page: 1,
+        pageSize: 20,
+        ...(today === undefined ? {} : { today }),
+      })
+      await expect(listDomains()).rejects.toThrow('Invalid domain list response')
+    },
+  )
 })
 
 describe('listDomainSites', () => {

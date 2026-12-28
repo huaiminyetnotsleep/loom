@@ -14,6 +14,7 @@ import {
   type OperationLogCleanupController,
 } from './modules/operation-logs/service.js'
 import { createSiteRoutes } from './modules/sites/routes.js'
+import { createSystemSettingsRoutes } from './modules/system-settings/routes.js'
 
 export interface AppOptions {
   db: Database
@@ -138,6 +139,7 @@ export function createApp(options: AppOptions) {
       options.operationLogCleanup ?? createOperationLogCleanup(db, { now: options.now }),
     ),
   )
+  app.route('/', createSystemSettingsRoutes(db, requireAuth, { now: options.now }))
 
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404))
   return app

@@ -132,6 +132,117 @@ describe('session state', () => {
   })
 })
 
+describe('auth requests and session epoch', () => {
+  const fetchInit = (fetchMock: ReturnType<typeof vi.fn>, call = 0) =>
+    fetchMock.mock.calls[call]?.[1] as RequestInit
+
+  it('sends the normalized browser time zone only when setup is submitted', async () => {
+    stubRememberedStorage()
+    vi.stubGlobal('Intl', {
+      DateTimeFormat: class {
+        resolvedOptions() {
+          return { timeZone: 'Asia/Shanghai' }
+        }
+      },
+    })
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"ok":true}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await useAuthStore.getState().setup('setup-token', 's3cret-pass', false)
+
+    const body: unknown = JSON.parse(String(fetchInit(fetchMock).body))
+    expect(body).toEqual({
+      setupToken: 'setup-token',
+      password: 's3cret-pass',
+      timeZone: 'Asia/Shanghai',
+    })
+  })
+
+  it('falls back to UTC in the setup request when the browser zone cannot be recognized', async () => {
+    stubRememberedStorage()
+    vi.stubGlobal('Intl', {
+      DateTimeFormat: class {
+        resolvedOptions() {
+          return { timeZone: '+08:00' }
+        }
+      },
+    })
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"ok":true}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await useAuthStore.getState().setup('setup-token', 's3cret-pass', false)
+
+    expect(JSON.parse(String(fetchInit(fetchMock).body))).toMatchObject({ timeZone: 'UTC' })
+  })
+
+  it('never sends a time zone with an ordinary login request', async () => {
+    stubRememberedStorage()
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"ok":true}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await useAuthStore.getState().login('s3cret-pass', false)
+
+    const body: unknown = JSON.parse(String(fetchInit(fetchMock).body))
+    expect(body).toEqual({ password: 's3cret-pass' })
+  })
+
+  it('bumps the session epoch on login, setup and authenticated logout/expiry only', async () => {
+    stubRememberedStorage()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => new Response('{"ok":true}', { status: 200 })),
+    )
+    useAuthStore.setState({ sessionEpoch: 3, isAuthenticated: true })
+
+    await useAuthStore.getState().login('s3cret-pass', false)
+    expect(useAuthStore.getState().sessionEpoch).toBe(4)
+
+    await useAuthStore.getState().setup('setup-token', 's3cret-pass', false)
+    expect(useAuthStore.getState().sessionEpoch).toBe(5)
+
+    await useAuthStore.getState().logout()
+    expect(useAuthStore.getState().sessionEpoch).toBe(6)
+    expect(useAuthStore.getState().isAuthenticated).toBe(false)
+
+    // 未登录时再次过期不改变代次，但仍维持原有清理行为。
+    useAuthStore.getState().expire()
+    expect(useAuthStore.getState().sessionEpoch).toBe(6)
+
+    useAuthStore.setState({ isAuthenticated: true })
+    useAuthStore.getState().expire()
+    expect(useAuthStore.getState().sessionEpoch).toBe(7)
+  })
+
+  it('does not bump the session epoch for auth initialization refresh', async () => {
+    stubRememberedStorage()
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response('{"isSetup":true,"isAuthenticated":true}', { status: 200 }),
+        ),
+    )
+    useAuthStore.setState({ sessionEpoch: 3, isAuthenticated: false })
+
+    await useAuthStore.getState().refresh()
+
+    expect(useAuthStore.getState().isAuthenticated).toBe(true)
+    expect(useAuthStore.getState().sessionEpoch).toBe(3)
+  })
+
+  it('does not bump the session epoch when logging out while already signed out', async () => {
+    stubRememberedStorage()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"ok":true}', { status: 200 })))
+    useAuthStore.setState({ sessionEpoch: 3, isAuthenticated: false })
+
+    await useAuthStore.getState().logout()
+
+    expect(useAuthStore.getState().isAuthenticated).toBe(false)
+    expect(useAuthStore.getState().sessionEpoch).toBe(3)
+  })
+})
+
 describe('remembered password', () => {
   it('clears authStateUnavailable after login succeeds', async () => {
     stubRememberedStorage('saved-pass')

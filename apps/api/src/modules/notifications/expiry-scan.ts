@@ -1,64 +1,132 @@
 import { domains, type Database } from '@loom/database/domains'
-import { notificationRecords } from '@loom/database/notifications'
+import { appSettings, notificationRecords } from '@loom/database/notifications'
 import { daysUntilExpiry, formatExpiryDays } from '@loom/contracts/domains'
-import { shouldRemindExpiry } from '@loom/contracts/notifications'
+import {
+  NOTIFICATION_REMINDER_TIME_PATTERN,
+  shouldRemindExpiry,
+} from '@loom/contracts/notifications'
+import {
+  addLocalDays,
+  localDateAt,
+  localDayStart,
+  resolveLocalDateTime,
+  type EffectiveTimeZone,
+} from '@loom/contracts/time-zone'
+import {
+  resolveEffectiveTimeZoneFromRaw,
+  SYSTEM_TIME_ZONE_KEY,
+  SYSTEM_TIME_ZONE_STORAGE_FAILURE_WARNING,
+} from '../system-settings/service.js'
+import { warnFixed } from '../shared/warn.js'
 import { notificationContentWithSiteLink } from './content.js'
 import { enqueueToEnabledChannels } from './enqueue.js'
-import { readNotificationSettings } from './service.js'
+import { NOTIFICATION_SETTINGS_KEY, parseStoredNotificationSettings } from './service.js'
 
 /** 汇总里最多逐行列出的域名数，超出只追加总数量行（发送核心还会按渠道上限再截）。 */
 export const EXPIRY_DIGEST_MAX_LISTED = 50
 /** 提醒时刻之后允许补发的最长延迟（6 小时）；超过则跳过，不补发。 */
 export const EXPIRY_REMINDER_MAX_LATENESS_MS = 6 * 60 * 60 * 1000
-const DAY_MS = 24 * 60 * 60 * 1000
+/** 到期提醒事件键的独立命名空间；旧版 `expiry:<UTC 日期>` 记录保留且互不影响。 */
+export const EXPIRY_EVENT_KEY_PREFIX = 'expiry:v2:'
+/** 向前查找最近一个真实提醒时刻的最大回看天数（覆盖整日缺失等极端日历变化）。 */
+const MAX_REMINDER_LOOKBACK_DAYS = 32
 
 export type DomainExpiryScanSkipReason =
   'disabled' | 'too_late' | 'already_reminded' | 'no_due_domains'
 
-/** 到期扫描返回：跳过时带原因；执行后带提醒所属本地日期、命中数与实际插入或复活的条数。 */
+/** 到期扫描返回：跳过时带原因；执行后带目标提醒的本地日期、命中数与实际插入或复活的条数。 */
 export type DomainExpiryScanResult =
   | { status: 'skipped'; reason: DomainExpiryScanSkipReason }
   | { status: 'completed'; localDate: string; domainCount: number; inserted: number }
 
+export interface ResolvedReminderMoment {
+  /**
+   * 目标提醒时刻所属的名义本地日期（YYYY-MM-DD）。跨午夜跳时缺口保留名义日期；
+   * 多个候选落在同一真实时刻时优先实际存在的本地日期。
+   */
+  localDate: string
+  /** 目标提醒时刻对应的真实 UTC 毫秒。 */
+  reminderMs: number
+}
+
 const expiryLine = (name: string, daysLeft: number): string =>
   `${name}：${formatExpiryDays(daysLeft)}`
 
-/**
- * 求最近一个不晚于现在的本地提醒时刻：现在的本地时间已过今天的提醒时刻就是今天的，
- * 还没到就是昨天的。返回该提醒时刻所属的本地日期（YYYY-MM-DD）对应的 UTC 时刻。
- */
-const latestReminderMoment = (
-  nowMs: number,
-  tzOffsetMinutes: number,
-  reminderHour: number,
-  reminderMinute: number,
-): { localDate: string; reminderMs: number } => {
-  const offsetMs = tzOffsetMinutes * 60_000
-  const localMs = nowMs + offsetMs
-  const local = new Date(localMs)
-  const localDayStartMs = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate())
-  const reminderMinutes = reminderHour * 60 + reminderMinute
-  const todayReminderLocalMs = localDayStartMs + reminderMinutes * 60_000
-  const targetDayStartLocalMs =
-    localMs >= todayReminderLocalMs ? localDayStartMs : localDayStartMs - DAY_MS
-  return {
-    localDate: new Date(targetDayStartLocalMs).toISOString().slice(0, 10),
-    reminderMs: targetDayStartLocalMs + reminderMinutes * 60_000 - offsetMs,
+const validateReminderTime = (reminderTime: string): string => {
+  if (!NOTIFICATION_REMINDER_TIME_PATTERN.test(reminderTime)) {
+    throw new RangeError('Invalid reminder time')
   }
+  return reminderTime
+}
+
+/**
+ * 在生效时区的当地日历上求最近一个不晚于 `nowMs` 的真实提醒时刻：
+ * - 从今天的当地日期起向过去逐日解析 `HH:mm`，不按固定 24 小时回减；
+ * - 夏令时向前跳过的时刻按缺口长度顺延（重复小时取第一次出现），整日缺失同样顺延；
+ * - 跨午夜跳时按名义提醒日期保留所属日，方便后续按目标提醒日计算剩余天数与事件键；
+ * - 多个候选映射到同一真实时刻时优先当地实际存在的日期，避免整日被跳过时凭空多出一条汇总。
+ */
+export function findLatestReminderMoment(
+  nowMs: number,
+  timeZone: EffectiveTimeZone,
+  reminderTime: string,
+): ResolvedReminderMoment {
+  if (!Number.isFinite(nowMs)) throw new RangeError('Invalid expiry scan time')
+  const localTime = validateReminderTime(reminderTime)
+  const today = localDateAt(nowMs, timeZone)
+
+  const existsOnLocalDate = new Map<string, boolean>()
+  const hasLocalDate = (localDate: string): boolean => {
+    const cached = existsOnLocalDate.get(localDate)
+    if (cached !== undefined) return cached
+    const exists = localDateAt(localDayStart(localDate, timeZone), timeZone) === localDate
+    existsOnLocalDate.set(localDate, exists)
+    return exists
+  }
+
+  let best: ResolvedReminderMoment | null = null
+  let bestExists = false
+  for (let offset = 0; offset <= MAX_REMINDER_LOOKBACK_DAYS; offset += 1) {
+    const localDate = addLocalDays(today, -offset)
+    const reminderMs = resolveLocalDateTime(localDate, localTime, timeZone).getTime()
+    if (reminderMs > nowMs) continue
+    if (best === null) {
+      best = { localDate, reminderMs }
+      bestExists = hasLocalDate(localDate)
+      continue
+    }
+    if (reminderMs > best.reminderMs) {
+      best = { localDate, reminderMs }
+      bestExists = hasLocalDate(localDate)
+      continue
+    }
+    if (reminderMs === best.reminderMs) {
+      const exists = hasLocalDate(localDate)
+      if (!bestExists && exists) {
+        best = { localDate, reminderMs }
+        bestExists = exists
+      }
+      continue
+    }
+    break
+  }
+  if (best === null) throw new RangeError('Unable to resolve reminder moment')
+  return best
 }
 
 /**
  * 到期提醒扫描（可被定时任务用注入的当前时间直接调用）：
- * 1. 总开关关闭 → 跳过，不读域名表；
- * 2. 取最近一个不晚于现在的本地提醒时刻；现在比它晚超过 6 小时 → 跳过（太晚了，不补发）；
- * 3. 通知记录里已有目标提醒时刻所属 UTC 日期的有效汇总（任意渠道，状态
+ * 1. 总开关关闭 → 跳过，不读时区与域名表；
+ * 2. 每次扫描只读取一份设置与一份生效时区（全局 IANA/UTC，或只读兼容旧设置的固定偏移）；
+ *    时区损坏或暂不可读时抛出固定错误，由定时任务既有错误隔离输出固定告警，不猜测时区也不写入；
+ * 3. 按配置时区求最近一个不晚于现在的真实提醒时刻；现在比它晚超过 6 小时 → 跳过（太晚了，不补发）；
+ * 4. 通知记录里已有目标提醒本地日期的新版事件键（任意渠道，状态
  *    pending/sending/sent/failed）→ 跳过（已经提醒过），不再重算或插入；cancelled 或 expired
  *    的不算，重新入队时由唯一键复活同渠道的旧记录；
- * 4. 剩余天数按目标提醒时刻的 UTC 日期与契约 `daysUntilExpiry` 计算，用 `shouldRemindExpiry`
- *    筛出该提醒日期该提醒的域名；按剩余天数升序拼一条汇总，给每个启用渠道插入或复活一条
- *    待发送记录；事件键同样用目标提醒时刻的 UTC 日期（`expiry:<YYYY-MM-DD>`），同一 UTC 日期
- *    重复扫描（包括改提醒时间或时区后仍落在同一 UTC 日期）由有效记录挡住。准点运行与之后
- *    补发得到同一份内容，每个提醒日期对应唯一的 UTC 日期。
+ * 5. 剩余天数与汇总内容按目标提醒时刻的系统本地日期计算，用 `shouldRemindExpiry` 筛出该提醒
+ *    日期该提醒的域名；按剩余天数升序拼一条汇总，给每个启用渠道插入或复活一条待发送记录。
+ *    事件键使用独立命名空间 `expiry:v2:<YYYY-MM-DD>`，与旧版 `expiry:<UTC 日期>` 记录互不影响；
+ *    同一本地提醒日期重复扫描（含改提醒时间或地区后仍落在同一提醒日期）由有效记录挡住。
  */
 export async function runDomainExpiryScan(
   db: Database,
@@ -66,22 +134,35 @@ export async function runDomainExpiryScan(
 ): Promise<DomainExpiryScanResult> {
   const nowMs = now.getTime()
   if (!Number.isFinite(nowMs)) throw new RangeError('Invalid expiry scan time')
-  const settings = await readNotificationSettings(db)
+  // 通知设置与全局时区必须来自同一条 SELECT 的同一快照，避免两次读之间经 API 修改后
+  // 混搭从未保存过的旧 HH:mm + 新时区；两个键都缺失时仍能在单次读取里区分。
+  let systemRaw: string | null
+  let notificationRaw: string | null
+  try {
+    ;[systemRaw, notificationRaw] = await appSettings(db).getPair(
+      SYSTEM_TIME_ZONE_KEY,
+      NOTIFICATION_SETTINGS_KEY,
+    )
+  } catch {
+    warnFixed(SYSTEM_TIME_ZONE_STORAGE_FAILURE_WARNING)
+    throw new Error('expiry_scan_timezone_unavailable')
+  }
+  const settings = parseStoredNotificationSettings(notificationRaw)
   if (!settings.enabled) return { status: 'skipped', reason: 'disabled' }
 
-  const [reminderHour, reminderMinute] = settings.reminderTime.split(':').map(Number)
-  const { localDate, reminderMs } = latestReminderMoment(
+  const zoneResult = resolveEffectiveTimeZoneFromRaw(systemRaw, notificationRaw)
+  if (!zoneResult.ok) throw new Error('expiry_scan_timezone_unavailable')
+
+  const { localDate, reminderMs } = findLatestReminderMoment(
     nowMs,
-    settings.tzOffset,
-    reminderHour,
-    reminderMinute,
+    zoneResult.value,
+    settings.reminderTime,
   )
   if (nowMs - reminderMs > EXPIRY_REMINDER_MAX_LATENESS_MS) {
     return { status: 'skipped', reason: 'too_late' }
   }
 
-  const reminderDate = new Date(reminderMs).toISOString().slice(0, 10)
-  const eventKey = `expiry:${reminderDate}`
+  const eventKey = `${EXPIRY_EVENT_KEY_PREFIX}${localDate}`
   const records = notificationRecords(db)
   if (await records.existsByEvent('domain_expiry_digest', eventKey)) {
     return { status: 'skipped', reason: 'already_reminded' }
@@ -89,7 +170,7 @@ export async function runDomainExpiryScan(
 
   const due = (await domains(db).listExpiryCandidates())
     .filter((row) => typeof row.expires_on === 'string' && row.expires_on.length > 0)
-    .map((row) => ({ ...row, daysLeft: daysUntilExpiry(row.expires_on, reminderDate) }))
+    .map((row) => ({ ...row, daysLeft: daysUntilExpiry(row.expires_on, localDate) }))
     .filter((row) => shouldRemindExpiry(row.daysLeft))
     .sort((a, b) => a.daysLeft - b.daysLeft || a.id - b.id)
   if (due.length === 0) return { status: 'skipped', reason: 'no_due_domains' }

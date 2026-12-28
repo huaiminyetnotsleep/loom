@@ -71,6 +71,7 @@ describe('DomainDetailSheet last non-null row wiring', () => {
     const render = (value: DomainRow | null) =>
       renderToStaticMarkup(
         <DomainDetailSheet
+          localDate="2026-12-28"
           domain={value}
           onOpenChange={vi.fn()}
           onEdit={vi.fn()}

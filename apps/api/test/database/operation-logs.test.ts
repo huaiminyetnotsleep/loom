@@ -87,6 +87,7 @@ const domainUpdateEvent = (id: number, name: string, overrides: Record<string, u
 const setupApp = async (
   createFixture: () => Promise<Fixture>,
   nowIso = NOW,
+  timeZone?: string,
 ): Promise<{ fixture: Fixture; app: ReturnType<typeof createApp>; cookie: string }> => {
   const fixture = await createFixture()
   await applyFixtureMigrations(fixture.db)
@@ -101,6 +102,7 @@ const setupApp = async (
   const setup = await post(app, '/api/auth/setup', {
     setupToken: SETUP_TOKEN,
     password: PASSWORD,
+    ...(timeZone ? { timeZone } : {}),
   })
   expect(setup.status).toBe(201)
   // 隔离测试前置的初始化日志，保持本文件只验证显式写入记录与查询行为的基线。
@@ -360,8 +362,8 @@ for (const [name, createFixture] of [
       expect(await maxSafeId.json()).toEqual({ error: 'not_found' })
     })
 
-    it('computes today from an explicit positive timezone offset', async () => {
-      const setup = await setupApp(createFixture)
+    it('computes today from the server system time zone instead of a client offset', async () => {
+      const setup = await setupApp(createFixture, NOW, 'Asia/Shanghai')
       fixture = setup.fixture
       const { app, cookie } = setup
       const db = fixture.db
@@ -370,19 +372,27 @@ for (const [name, createFixture] of [
       await recordOk(db, '2026-12-24T16:00:00.000Z', domainUpdateEvent(2, 'midnight.example'))
       await recordOk(db, NOW, domainUpdateEvent(3, 'now.example'))
 
-      const today = await listLogs(app, cookie, { range: 'today', tzOffset: 480 })
+      const today = await listLogs(app, cookie, { range: 'today' })
       expect(today.range).toBe('today')
       expect(today.from).toBe('2026-12-24T16:00:00.000Z')
       expect(today.to).toBe(NOW)
+      expect(today.today).toEqual({
+        timeZone: { kind: 'iana', name: 'Asia/Shanghai' },
+        localDate: '2026-12-25',
+      })
       expect(today.total).toBe(2)
       expect(today.logs.map((log) => log.object_name)).toEqual(['now.example', 'midnight.example'])
 
+      // 旧客户端传入合法偏移仍接受但被忽略；滚动窗口同样不读取系统时区。
+      const conflicted = await listLogs(app, cookie, { range: 'today', tzOffset: -300 })
+      expect(conflicted.from).toBe(today.from)
+      expect(conflicted.total).toBe(today.total)
       const week = await listLogs(app, cookie, { range: '7d', tzOffset: 480 })
       expect(week.from).toBe(daysAgo(7))
       expect(week.total).toBe(3)
+      expect(week).not.toHaveProperty('today')
 
       const invalidQueries: Record<string, string | number>[] = [
-        { range: 'today' },
         { range: 'today', tzOffset: 900 },
         { range: 'today', tzOffset: -841 },
         { range: 'today', tzOffset: '480.5' },
@@ -395,9 +405,9 @@ for (const [name, createFixture] of [
       }
     })
 
-    it('supports negative timezone offsets when computing today', async () => {
+    it('supports negative system time zones when computing today', async () => {
       const queryNow = '2026-12-25T02:00:00.000Z'
-      const setup = await setupApp(createFixture, queryNow)
+      const setup = await setupApp(createFixture, queryNow, 'America/New_York')
       fixture = setup.fixture
       const { app, cookie } = setup
       const db = fixture.db
@@ -405,9 +415,13 @@ for (const [name, createFixture] of [
       await recordOk(db, '2026-12-24T04:59:59.999Z', domainUpdateEvent(1, 'before.example'))
       await recordOk(db, '2026-12-24T05:00:00.000Z', domainUpdateEvent(2, 'start.example'))
 
-      const today = await listLogs(app, cookie, { range: 'today', tzOffset: -300 })
+      const today = await listLogs(app, cookie, { range: 'today' })
       expect(today.from).toBe('2026-12-24T05:00:00.000Z')
       expect(today.to).toBe(queryNow)
+      expect(today.today).toEqual({
+        timeZone: { kind: 'iana', name: 'America/New_York' },
+        localDate: '2026-12-24',
+      })
       expect(today.total).toBe(1)
       expect(today.logs.map((log) => log.object_name)).toEqual(['start.example'])
     })

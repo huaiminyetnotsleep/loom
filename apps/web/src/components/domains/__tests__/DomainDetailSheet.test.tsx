@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { DomainRow } from '@/api'
+import { formatExpiryCountdown } from '@/lib/domain-expiry'
 import { DomainDetailSheet } from '../DomainDetailSheet'
 
 // Sheet 依赖 Radix Portal，SSR 替身把打开态的内容直接渲染出来验证结构与信息完整性。
@@ -36,6 +37,7 @@ describe('DomainDetailSheet', () => {
   it('renders nothing when closed', () => {
     const markup = renderToStaticMarkup(
       <DomainDetailSheet
+        localDate="2026-12-28"
         domain={null}
         onOpenChange={vi.fn()}
         onEdit={vi.fn()}
@@ -50,6 +52,7 @@ describe('DomainDetailSheet', () => {
   it('shows full domain metadata including dates, fees, linked accounts, tags and notes', () => {
     const markup = renderToStaticMarkup(
       <DomainDetailSheet
+        localDate="2026-12-28"
         domain={domain}
         onOpenChange={vi.fn()}
         onEdit={vi.fn()}
@@ -79,6 +82,7 @@ describe('DomainDetailSheet', () => {
     const render = (overrides: Partial<DomainRow>) =>
       renderToStaticMarkup(
         <DomainDetailSheet
+          localDate="2026-12-28"
           domain={{ ...domain, ...overrides }}
           onOpenChange={vi.fn()}
           onEdit={vi.fn()}
@@ -112,10 +116,107 @@ describe('DomainDetailSheet', () => {
     expect(purchaseOnly).not.toContain('续费')
   })
 
+  it('derives badge, countdown and progress from localDate and keeps pure dates unshifted', () => {
+    const afterExpiry = renderToStaticMarkup(
+      <DomainDetailSheet
+        localDate="2027-02-01"
+        domain={{ ...domain, status: 'active' }}
+        onOpenChange={vi.fn()}
+        onEdit={vi.fn()}
+        onCreateFrom={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+    expect(afterExpiry).toContain('已过期')
+    expect(afterExpiry).toContain(formatExpiryCountdown('2027-01-31', '2027-02-01'))
+    expect(afterExpiry).toContain('aria-label="当前周期已过去 100%"')
+    expect(afterExpiry).toContain('2027/01/31')
+    expect(afterExpiry).toContain('2020/02/01')
+    expect(afterExpiry).not.toContain('正常')
+
+    // localDate 未就绪时不猜日期、不回退旧 status，徽标、倒计时和进度都隐藏，纯日期字段仍原样展示。
+    const beforeReady = renderToStaticMarkup(
+      <DomainDetailSheet
+        localDate={null}
+        actionsDisabled
+        domain={{ ...domain, expires_on: '2026-12-31', status: 'expiring_soon' }}
+        onOpenChange={vi.fn()}
+        onEdit={vi.fn()}
+        onCreateFrom={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+    expect(beforeReady).not.toContain('即将到期')
+    expect(beforeReady).not.toContain('已过期')
+    expect(beforeReady).not.toContain('>正常<')
+    expect(beforeReady).toContain('2026/12/31')
+    expect(beforeReady).not.toContain('今天到期')
+    expect(beforeReady).not.toContain('还有')
+    expect(beforeReady).not.toContain('当前周期进度')
+    expect(beforeReady).not.toContain('当前周期已过去')
+    expect(beforeReady.match(/aria-disabled="true"/g)?.length).toBeGreaterThanOrEqual(3)
+
+    // 伪造的不可用日期同样不能回退旧状态或展示 NaN。
+    const invalidDate = renderToStaticMarkup(
+      <DomainDetailSheet
+        localDate="not-a-date"
+        domain={{ ...domain, expires_on: '2026-12-31', status: 'expiring_soon' }}
+        onOpenChange={vi.fn()}
+        onEdit={vi.fn()}
+        onCreateFrom={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+    expect(invalidDate).not.toContain('即将到期')
+    expect(invalidDate).not.toContain('NaN')
+    expect(invalidDate).not.toContain('当前周期进度')
+  })
+
+  it('uses the server snapshot date for badge, countdown and progress, including reverse day changes', () => {
+    const snapshotExpired = renderToStaticMarkup(
+      <DomainDetailSheet
+        localDate="2027-01-01"
+        domain={{
+          ...domain,
+          expires_on: '2026-12-31',
+          registered_on: '2020-01-01',
+          status: 'expiring_soon',
+        }}
+        onOpenChange={vi.fn()}
+        onEdit={vi.fn()}
+        onCreateFrom={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+    expect(snapshotExpired).toContain('已过期')
+    expect(snapshotExpired).toContain('已过期 1 天')
+    expect(snapshotExpired).not.toContain('即将到期')
+
+    const snapshotBeforeBoundary = renderToStaticMarkup(
+      <DomainDetailSheet
+        localDate="2026-12-31"
+        domain={{
+          ...domain,
+          expires_on: '2026-12-31',
+          registered_on: '2020-01-01',
+          status: 'expired',
+        }}
+        onOpenChange={vi.fn()}
+        onEdit={vi.fn()}
+        onCreateFrom={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+    expect(snapshotBeforeBoundary).toContain('即将到期')
+    expect(snapshotBeforeBoundary).toContain('今天到期')
+    expect(snapshotBeforeBoundary).not.toContain('已过期')
+  })
+
   it('bounds the header for a very long domain name while keeping the full title and copy target', () => {
     const longName = `${'a'.repeat(249)}.com`
     const markup = renderToStaticMarkup(
       <DomainDetailSheet
+        localDate="2026-12-28"
         domain={{ ...domain, name: longName }}
         onOpenChange={vi.fn()}
         onEdit={vi.fn()}

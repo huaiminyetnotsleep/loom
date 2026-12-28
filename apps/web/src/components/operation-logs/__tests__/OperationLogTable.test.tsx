@@ -4,8 +4,8 @@ import type { ReactNode } from 'react'
 import { TableSkeleton } from '@/components/shared/TableSkeleton'
 import { tableHeadAndRowTags } from '@/components/shared/__tests__/table-markup'
 import { TABLE_ROW_REVEAL_CLASS } from '@/components/shared/list-layout'
+import type { EffectiveTimeZone } from '@loom/contracts/time-zone'
 import { OPERATION_LOG_TABLE_COLUMNS, OperationLogTable } from '../OperationLogTable'
-import { formatOperationLogLocalTime } from '@/lib/local-time'
 import { makeOperationLogSummary } from './fixtures'
 
 // Tooltip 内容依赖 Portal，替身直接内联渲染以便检查复制提示。
@@ -18,9 +18,11 @@ vi.mock('@/components/ui/tooltip', () => ({
   TooltipProvider: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }))
 
+const SHANGHAI: EffectiveTimeZone = { kind: 'iana', name: 'Asia/Shanghai' }
+
 function renderTable(overrides: Partial<Parameters<typeof OperationLogTable>[0]> = {}) {
   return renderToStaticMarkup(
-    <OperationLogTable logs={[makeOperationLogSummary()]} {...overrides} />,
+    <OperationLogTable logs={[makeOperationLogSummary()]} timeZone={SHANGHAI} {...overrides} />,
   )
 }
 
@@ -87,7 +89,7 @@ describe('OperationLogTable rows', () => {
 
     expect(markup).toContain('data-operation-log-row="101"')
     expect(row).toContain(`dateTime="${log.occurred_at}"`)
-    expect(row).toContain(formatOperationLogLocalTime(log.occurred_at))
+    expect(row).toContain('2026-12-25 20:00:00')
     expect(row).toContain('tabular-nums')
     expect(row).toContain('编辑域名')
     expect(row).toContain('example.com')
@@ -236,6 +238,48 @@ describe('OperationLogTable rows', () => {
     expect(missingRow).not.toContain('复制 IP 地址')
     expect(rowOf(markup, 32)).toContain('手机')
     expect(rowOf(markup, 32)).toContain('lucide-smartphone')
+  })
+
+  it('renders system-zone local time for DST history, fixed offsets and missing timezone while keeping raw UTC datetime', () => {
+    const spring = makeOperationLogSummary({
+      id: 41,
+      occurred_at: '2026-03-08T07:00:00.000Z',
+    })
+    const overlapAfter = makeOperationLogSummary({
+      id: 42,
+      occurred_at: '2026-11-01T06:30:00.000Z',
+    })
+    const newYork = renderTable({
+      timeZone: { kind: 'iana', name: 'America/New_York' },
+      logs: [spring, overlapAfter],
+    })
+    expect(rowOf(newYork, 41)).toContain('2026-03-08 03:00:00')
+    expect(rowOf(newYork, 41)).toContain('dateTime="2026-03-08T07:00:00.000Z"')
+    expect(rowOf(newYork, 42)).toContain('2026-11-01 01:30:00')
+    expect(rowOf(newYork, 42)).toContain('dateTime="2026-11-01T06:30:00.000Z"')
+
+    const halfHour = renderTable({
+      timeZone: { kind: 'iana', name: 'Asia/Kolkata' },
+      logs: [spring],
+    })
+    expect(rowOf(halfHour, 41)).toContain('2026-03-08 12:30:00')
+
+    const fixedZero = renderTable({
+      timeZone: { kind: 'fixed-offset', offsetMinutes: 0 },
+      logs: [spring],
+    })
+    expect(rowOf(fixedZero, 41)).toContain('2026-03-08 07:00:00')
+
+    const fixedNegative = renderTable({
+      timeZone: { kind: 'fixed-offset', offsetMinutes: -210 },
+      logs: [spring],
+    })
+    expect(rowOf(fixedNegative, 41)).toContain('2026-03-08 03:30:00')
+
+    const missing = renderTable({ timeZone: null, logs: [spring] })
+    const missingRow = rowOf(missing, 41)
+    expect(missingRow).toContain('>—</time>')
+    expect(missingRow).toContain('dateTime="2026-03-08T07:00:00.000Z"')
   })
 
   it('wraps long domain names and IPv6 addresses instead of breaking column layout', () => {

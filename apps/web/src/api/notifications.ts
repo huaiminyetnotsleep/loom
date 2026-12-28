@@ -6,6 +6,7 @@ import type {
   NotificationChannelTestRequest,
   NotificationChannelTestResultDto,
   NotificationSettings,
+  NotificationSettingsUpdateInput,
 } from '@loom/contracts/notifications'
 import { request } from './client'
 
@@ -18,7 +19,7 @@ export const notificationChannelsQueryKey = ['notification-channels'] as const
 export const getNotificationSettings = () =>
   request<NotificationSettings>('/api/notification-settings')
 
-export const updateNotificationSettings = (settings: NotificationSettings) =>
+export const updateNotificationSettings = (settings: NotificationSettingsUpdateInput) =>
   request<NotificationSettings>('/api/notification-settings', {
     method: 'PUT',
     body: JSON.stringify(settings),

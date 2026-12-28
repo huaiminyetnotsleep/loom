@@ -1,6 +1,13 @@
 import { z } from 'zod'
 import { DOMAIN_NAME_MAX_LENGTH, DOMAIN_NAME_PATTERN } from './domains.js'
 import { SITE_NAME_MAX_LENGTH } from './sites.js'
+import {
+  addLocalDays,
+  isValidCalendarDate,
+  parseLegacyOffsetTimeZone,
+  parseTimeZoneSetting,
+  type EffectiveTimeZone,
+} from './time-zone.js'
 
 /**
  * 操作日志共享契约：封闭的模块、动作、结果、原因码与目标结构，写入事件的
@@ -638,11 +645,10 @@ const searchQuerySchema = z
 
 /**
  * 操作日志列表查询参数。
- * - range：today（本地日界至今）或 7d / 14d / 30d（截至服务器当前时刻的 24 小时整数倍）；
- *   缺省 7d。服务端最大窗口固定为 30×24 小时。
- * - tzOffset：本地时间相对 UTC 的分钟偏移（东为正，即 `-new Date().getTimezoneOffset()`；
- *   UTC+8 传 480，UTC-5 传 -300），范围 -840..840。仅 range=today 时必填并参与固定偏移的
- *   日界计算（不处理夏令时）；其余范围不参与计算，但提供时仍须在合法范围内，否则 400。
+ * - range：today（服务端按系统生效时区计算的当地自然日起点至今）或 7d / 14d / 30d
+ *   （截至服务器当前时刻的精确 24 小时整数倍）；缺省 7d。服务端最大窗口固定为 30×24 小时。
+ * - tzOffset：仅为兼容旧客户端保留的浏览器偏移参数，范围 -840..840 的整数；提供时仍按原边界
+ *   校验（非法返回 400），但服务端一律忽略，不再参与 today 的日界计算，也不能覆盖系统时区。
  * - result / module / action：精确筛选；result=partial 可筛出部分完成的名单事件。
  * - q：同时匹配对象名称快照与批量目标中的域名 / 站点名称（ASCII 不区分大小写）。
  */
@@ -661,10 +667,6 @@ export const operationLogListQuerySchema = z
     q: searchQuerySchema,
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(100).default(20),
-  })
-  .refine(({ range, tzOffset }) => range !== 'today' || tzOffset !== undefined, {
-    message: '查看今天时必须提供时区偏移 tzOffset',
-    path: ['tzOffset'],
   })
   .refine(({ page, pageSize }) => Number.isSafeInteger((page - 1) * pageSize), {
     message: '分页偏移超出范围',
@@ -698,7 +700,20 @@ export interface OperationLogDetailDto extends OperationLogSummaryDto {
   targets: OperationLogTarget[] | null
 }
 
-/** 列表响应：`total` 为应用时间窗口与筛选后的总数；`from`/`to` 为实际生效的 UTC 时间界。 */
+/**
+ * `range=today` 时实际查询采用的系统时区与当地日期快照。
+ * 服务端用它计算当日窗口，前端必须用同一快照解释筛选与展示，不采信客户端参数。
+ */
+export interface OperationLogTodaySnapshot {
+  timeZone: EffectiveTimeZone
+  /** 系统生效时区下的当地纯日期 `YYYY-MM-DD`。 */
+  localDate: string
+}
+
+/**
+ * 列表响应：`total` 为应用时间窗口与筛选后的总数；`from`/`to` 为实际生效的 UTC 时间界。
+ * 仅 `range=today` 响应附带 `today` 快照；滚动窗口不读取系统时区设置，也不带该字段。
+ */
 export interface OperationLogListDto {
   logs: OperationLogSummaryDto[]
   total: number
@@ -707,4 +722,33 @@ export interface OperationLogListDto {
   range: OperationLogRange
   from: string
   to: string
+  today?: OperationLogTodaySnapshot
+}
+
+/**
+ * 在边界处校验并规范化列表响应中的 today 快照（不可信输入）：
+ * 时区必须是规范化的 IANA/UTC 设置或合法旧固定偏移，日期必须是时区换算支持的
+ * 公历日期（年份 1–9999）；结构或取值非法返回 null。
+ */
+export function parseOperationLogTodaySnapshot(value: unknown): OperationLogTodaySnapshot | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const snapshot = value as Record<string, unknown>
+  const localDate = snapshot.localDate
+  if (typeof localDate !== 'string' || !isValidCalendarDate(localDate)) return null
+  try {
+    addLocalDays(localDate, 0)
+  } catch {
+    return null
+  }
+  const rawZone = snapshot.timeZone
+  if (typeof rawZone !== 'object' || rawZone === null || Array.isArray(rawZone)) return null
+  const zone = rawZone as Record<string, unknown>
+  let timeZone: EffectiveTimeZone | null = null
+  if (zone.kind === 'iana') {
+    timeZone = parseTimeZoneSetting(zone.name)
+  } else if (zone.kind === 'fixed-offset') {
+    timeZone = parseLegacyOffsetTimeZone(zone.offsetMinutes)
+  }
+  if (timeZone === null) return null
+  return { timeZone, localDate }
 }

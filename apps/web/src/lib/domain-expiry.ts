@@ -1,4 +1,4 @@
-import { daysUntilExpiry, formatExpiryDays, parseUtcDay, todayUtc } from '@loom/contracts/domains'
+import { daysUntilExpiry, formatExpiryDays } from '@loom/contracts/domains'
 
 export { daysUntilExpiry }
 
@@ -11,25 +11,28 @@ export function formatDomainDate(isoDate: string): string {
   return `${match[1]}/${match[2]}/${match[3]}`
 }
 
-/** 生成到期倒计时文案；日期均按 UTC 计算，与「到期当天不算过期」一致。 */
-export function formatExpiryCountdown(expiresOn: string, today: string = todayUtc()): string {
+/**
+ * 生成到期倒计时文案；expiresOn 与 today（系统生效时区的当地日历日）都是纯日期字符串，
+ * 必须显式传入 today，绝不读取浏览器本地日期或 UTC 日期兜底。
+ */
+export function formatExpiryCountdown(expiresOn: string, today: string): string {
   return formatExpiryDays(daysUntilExpiry(expiresOn, today))
 }
 
 /**
  * 计算域名在「注册日 → 到期日」周期内的已走进度（0–100）；
+ * 三个日期都按纯日历日计算（不做小时换算或时区转换），
  * 缺少注册日、格式异常或区间无效时返回 null（不渲染进度条）。
  */
 export function expiryCycleProgress(
   registeredOn: string | null,
   expiresOn: string,
-  today: string = todayUtc(),
+  today: string,
 ): number | null {
   if (!registeredOn) return null
-  const start = parseUtcDay(registeredOn)
-  const end = parseUtcDay(expiresOn)
-  const now = parseUtcDay(today)
-  if (Number.isNaN(start) || Number.isNaN(end) || Number.isNaN(now) || end <= start) return null
-  const ratio = ((now - start) / (end - start)) * 100
+  const totalDays = daysUntilExpiry(expiresOn, registeredOn)
+  const elapsedDays = daysUntilExpiry(today, registeredOn)
+  if (!Number.isFinite(totalDays) || !Number.isFinite(elapsedDays) || totalDays <= 0) return null
+  const ratio = (elapsedDays / totalDays) * 100
   return Math.min(100, Math.max(0, Math.round(ratio)))
 }

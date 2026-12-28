@@ -107,6 +107,8 @@ export interface DetailSheetActionsProps {
   onEdit: () => void
   /** 编辑按钮的守卫：置真时按钮标记 aria-disabled 并忽略点击（账号抽屉在启停切换进行中传入）。 */
   editDisabled?: boolean
+  /** 整组操作的守卫（例如域名详情在系统日期未知/系统时区阻断时禁用全部操作）。 */
+  disabled?: boolean
 }
 
 /** 详情抽屉底部操作栏：删除、以此新建、编辑三个按钮，各抽屉用自己的行闭包接回调。 */
@@ -115,6 +117,7 @@ export function DetailSheetActions({
   onCreateFrom,
   onEdit,
   editDisabled = false,
+  disabled = false,
 }: DetailSheetActionsProps) {
   return (
     <SheetFooter className="flex-row shrink-0 items-center justify-between gap-2 border-t border-border/60 pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -123,22 +126,33 @@ export function DetailSheetActions({
         variant="ghost"
         size="sm"
         className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/20"
-        onClick={onDelete}
+        aria-disabled={disabled || undefined}
+        onClick={() => {
+          if (!disabled) onDelete()
+        }}
       >
         <Trash2 aria-hidden="true" />
         删除
       </Button>
       <div className="flex items-center gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={onCreateFrom}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-disabled={disabled || undefined}
+          onClick={() => {
+            if (!disabled) onCreateFrom()
+          }}
+        >
           <CopyPlus aria-hidden="true" />
           以此新建
         </Button>
         <Button
           type="button"
           size="sm"
-          aria-disabled={editDisabled || undefined}
+          aria-disabled={disabled || editDisabled || undefined}
           onClick={() => {
-            if (!editDisabled) onEdit()
+            if (!disabled && !editDisabled) onEdit()
           }}
         >
           <Pencil aria-hidden="true" />

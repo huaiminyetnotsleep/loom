@@ -22,6 +22,11 @@ import type { Database, SqlValue } from './domains.js'
 export interface AppSettingsRepository {
   /** 按键读取存储的 JSON 文本；不存在返回 null。 */
   get(key: string): Promise<string | null>
+  /**
+   * 用同一条参数化 SELECT 一次读取两个键，返回同一语句快照里的原始文本；
+   * 缺失的键返回 null（存了 JSON null 时是字符串 `'null'`，两者不混淆）。
+   */
+  getPair(firstKey: string, secondKey: string): Promise<readonly [string | null, string | null]>
   /** 按键写入（不存在则插入，已存在则覆盖）；`value` 应为合法 JSON 文本。 */
   set(key: string, value: string, now: string): Promise<void>
   /** 仅当键不存在时插入；返回是否实际插入（并发写入同一键时不会报错，后到者返回 false）。 */
@@ -35,6 +40,20 @@ export function appSettings(db: Database): AppSettingsRepository {
         await db.all<{ value: string }>('SELECT value FROM app_settings WHERE key = ?', [key])
       )[0]
       return row ? row.value : null
+    },
+
+    async getPair(firstKey, secondKey) {
+      const rows = await db.all<{ key: string; value: string }>(
+        'SELECT key, value FROM app_settings WHERE key IN (?, ?)',
+        [firstKey, secondKey],
+      )
+      let first: string | null = null
+      let second: string | null = null
+      for (const row of rows) {
+        if (row.key === firstKey) first = row.value
+        if (row.key === secondKey) second = row.value
+      }
+      return [first, second]
     },
 
     async set(key, value, now) {

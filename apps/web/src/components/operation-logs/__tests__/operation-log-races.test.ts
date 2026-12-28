@@ -92,6 +92,86 @@ describe('operation log query races', () => {
     client.clear()
   })
 
+  it('isolates old local-date and time-zone in-flight responses from the active list result', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const params = { range: 'today' as const, page: 1, pageSize: 20 }
+    const beforeMidnight = { localDate: '2026-12-25', timeZoneKey: 'iana:Asia/Shanghai' }
+    const afterMidnight = { localDate: '2026-12-26', timeZoneKey: 'iana:Asia/Shanghai' }
+    const sameDateNewZone = { localDate: '2026-12-25', timeZoneKey: 'iana:UTC' }
+    const oldRequest = deferred<OperationLogListDto>()
+    const newRequest = deferred<OperationLogListDto>()
+    const queryFnOld = vi.fn(() => oldRequest.promise)
+    const queryFnNew = vi.fn(() => newRequest.promise)
+
+    const observer = new QueryObserver<OperationLogListDto>(client, {
+      queryKey: operationLogListQueryKey(params, beforeMidnight),
+      queryFn: queryFnOld,
+      staleTime: Infinity,
+    })
+    const unsubscribe = observer.subscribe(() => {})
+    expect(queryFnOld).toHaveBeenCalledTimes(1)
+
+    // 跨午夜：新查询键独立请求，旧请求仍在途。
+    observer.setOptions({
+      queryKey: operationLogListQueryKey(params, afterMidnight),
+      queryFn: queryFnNew,
+      staleTime: Infinity,
+    })
+    expect(observer.getCurrentResult().data).toBeUndefined()
+    expect(queryFnNew).toHaveBeenCalledTimes(1)
+
+    const latest = listDto([2, 22])
+    newRequest.resolve(latest)
+    await vi.waitFor(() => {
+      expect(observer.getCurrentResult().data).toEqual(latest)
+    })
+
+    // 旧日期响应迟到，只写入旧键缓存，不会覆盖当前日期的列表。
+    const stale = listDto([1, 11])
+    oldRequest.resolve(stale)
+    await vi.waitFor(() => {
+      expect(client.getQueryData(operationLogListQueryKey(params, beforeMidnight))).toEqual(stale)
+    })
+    expect(observer.getCurrentResult().data).toEqual(latest)
+    expect(client.getQueryData(operationLogListQueryKey(params, afterMidnight))).toEqual(latest)
+    expect(client.getQueryData(operationLogListQueryKey(params, sameDateNewZone))).toBeUndefined()
+    unsubscribe()
+    client.clear()
+  })
+
+  it('keeps same-date old-zone results isolated when switching the effective time zone', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const params = { range: '7d' as const, page: 1, pageSize: 20 }
+    const zoneA = { localDate: '2026-12-25', timeZoneKey: 'iana:Asia/Shanghai' }
+    const zoneB = { localDate: '2026-12-25', timeZoneKey: 'iana:UTC' }
+    const requestA = deferred<OperationLogListDto>()
+    const requestB = deferred<OperationLogListDto>()
+    const observer = new QueryObserver<OperationLogListDto>(client, {
+      queryKey: operationLogListQueryKey(params, zoneA),
+      queryFn: () => requestA.promise,
+      staleTime: Infinity,
+    })
+    const unsubscribe = observer.subscribe(() => {})
+
+    observer.setOptions({
+      queryKey: operationLogListQueryKey(params, zoneB),
+      queryFn: () => requestB.promise,
+      staleTime: Infinity,
+    })
+    const latest = listDto([9])
+    requestB.resolve(latest)
+    await vi.waitFor(() => expect(observer.getCurrentResult().data).toEqual(latest))
+    const stale = listDto([8])
+    requestA.resolve(stale)
+    await vi.waitFor(() => {
+      expect(client.getQueryData(operationLogListQueryKey(params, zoneA))).toEqual(stale)
+    })
+    expect(observer.getCurrentResult().data).toEqual(latest)
+    expect(observer.getCurrentResult().data?.logs.map((log) => log.id)).toEqual([9])
+    unsubscribe()
+    client.clear()
+  })
+
   it('never shows the previous log detail while a newly opened log is loading or completes late', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const detailOne = makeOperationLogDetail({ id: 1, object_name: 'first.example' })

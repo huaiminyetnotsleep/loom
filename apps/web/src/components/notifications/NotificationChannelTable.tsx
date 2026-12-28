@@ -1,4 +1,5 @@
 import type { NotificationChannelDto } from '@loom/contracts/notifications'
+import type { EffectiveTimeZone } from '@loom/contracts/time-zone'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -104,6 +105,7 @@ const [typeColumn, nameColumn, hintColumn, lastDeliveryColumn, enabledColumn, ac
 
 export interface NotificationChannelTableProps {
   channels: readonly NotificationChannelDto[]
+  timeZone: EffectiveTimeZone | null
   togglingIds: ReadonlySet<number>
   testingIds: ReadonlySet<number>
   onToggle: (channel: NotificationChannelDto, enabled: boolean) => void
@@ -115,6 +117,7 @@ export interface NotificationChannelTableProps {
 /** 通知渠道表格（桌面列表）：展示类型、名称、凭据摘要、最近发送、启用开关与操作。 */
 export function NotificationChannelTable({
   channels,
+  timeZone,
   togglingIds,
   testingIds,
   onToggle,
@@ -154,7 +157,10 @@ export function NotificationChannelTable({
                 </span>
               </TableCell>
               <TableCell className={lastDeliveryColumn.cellClassName}>
-                <NotificationChannelLastDelivery delivery={channel.lastDelivery} />
+                <NotificationChannelLastDelivery
+                  delivery={channel.lastDelivery}
+                  timeZone={timeZone}
+                />
               </TableCell>
               <TableCell className={enabledColumn.cellClassName}>
                 <NotificationChannelEnabledSwitch

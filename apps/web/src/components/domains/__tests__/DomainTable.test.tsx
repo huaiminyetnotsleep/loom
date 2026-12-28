@@ -32,6 +32,7 @@ const domain: DomainRow = {
 function renderFeeCell(overrides: Partial<DomainRow> = {}): string {
   const markup = renderToStaticMarkup(
     <DomainTable
+      localDate="2026-12-28"
       domains={[{ ...domain, ...overrides }]}
       selectedIds={new Set()}
       onToggleDomain={vi.fn()}
@@ -50,6 +51,7 @@ describe('DomainTable', () => {
   it('renders a clean 7-column table with status dot, always-visible actions and row click support', () => {
     const markup = renderToStaticMarkup(
       <DomainTable
+        localDate="2026-12-28"
         domains={[domain]}
         selectedIds={new Set()}
         onToggleDomain={vi.fn()}
@@ -70,7 +72,7 @@ describe('DomainTable', () => {
     expect(markup).not.toContain('标签</th>')
     expect(markup).not.toContain('备注</th>')
     expect(markup).not.toContain('2020/02/01')
-    expect(markup).not.toContain(formatExpiryCountdown(domain.expires_on))
+    expect(markup).not.toContain(formatExpiryCountdown(domain.expires_on, '2026-12-28'))
     expect(markup).toContain('cursor-pointer')
     expect(markup).toContain('aria-label="编辑 example.com"')
     expect(markup).toContain('aria-label="删除 example.com"')
@@ -86,6 +88,7 @@ describe('DomainTable', () => {
   it('offers create-from-template before the edit action in each row and keeps actions visible', () => {
     const markup = renderToStaticMarkup(
       <DomainTable
+        localDate="2026-12-28"
         domains={[domain]}
         selectedIds={new Set()}
         onToggleDomain={vi.fn()}
@@ -142,6 +145,7 @@ describe('DomainTable', () => {
   it('shows registrar/dns site name in the cell and account in tooltip (or account when site is empty)', () => {
     const linked = renderToStaticMarkup(
       <DomainTable
+        localDate="2026-12-28"
         domains={[
           {
             ...domain,
@@ -166,6 +170,7 @@ describe('DomainTable', () => {
 
     const accountOnly = renderToStaticMarkup(
       <DomainTable
+        localDate="2026-12-28"
         domains={[
           {
             ...domain,
@@ -186,6 +191,7 @@ describe('DomainTable', () => {
   it('distinguishes a filtered empty result from an empty list across all seven columns', () => {
     const filtered = renderToStaticMarkup(
       <DomainTable
+        localDate="2026-12-28"
         domains={[]}
         filtered
         onClearFilters={vi.fn()}
@@ -199,6 +205,7 @@ describe('DomainTable', () => {
     )
     const empty = renderToStaticMarkup(
       <DomainTable
+        localDate="2026-12-28"
         domains={[]}
         selectedIds={new Set()}
         onToggleDomain={vi.fn()}
@@ -220,6 +227,7 @@ describe('DomainTable', () => {
   it('keeps the empty-state placeholder row free of sticky action column styles', () => {
     const markup = renderToStaticMarkup(
       <DomainTable
+        localDate="2026-12-28"
         domains={[]}
         selectedIds={new Set()}
         onToggleDomain={vi.fn()}
@@ -269,6 +277,7 @@ describe('DomainTable', () => {
   it('keeps the domain name on a single truncating line with a copy button after it', () => {
     const markup = renderToStaticMarkup(
       <DomainTable
+        localDate="2026-12-28"
         domains={[domain]}
         selectedIds={new Set()}
         onToggleDomain={vi.fn()}
@@ -287,9 +296,89 @@ describe('DomainTable', () => {
     expect(markup).toContain('min-w-0 truncate rounded-sm font-mono')
   })
 
+  it('derives row status and countdown from the provided system local date', () => {
+    const before = renderToStaticMarkup(
+      <DomainTable
+        localDate="2026-12-28"
+        domains={[{ ...domain, status: 'expired' }]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+    expect(before).toContain('sr-only">正常，</span>')
+    expect(before).toContain('bg-status-ok')
+    expect(before).not.toContain('已过期')
+    expect(before).not.toContain('bg-status-danger')
+
+    const after = renderToStaticMarkup(
+      <DomainTable
+        localDate="2027-02-01"
+        domains={[{ ...domain, status: 'active' }]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+    expect(after).toContain('sr-only">已过期，</span>')
+    expect(after).toContain('bg-status-danger')
+    expect(after).toContain('2027/01/31')
+    expect(after).not.toContain('sr-only">正常，</span>')
+    expect(after).not.toContain('bg-status-ok')
+  })
+
+  it('renders the server snapshot status in both directions at the year boundary', () => {
+    const before = renderToStaticMarkup(
+      <DomainTable
+        localDate="2026-12-31"
+        domains={[
+          { ...domain, id: 1, expires_on: '2026-12-31', status: 'expired' },
+          { ...domain, id: 2, expires_on: '2027-01-30', status: 'active' },
+        ]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+    expect(before).not.toContain('sr-only">已过期，</span>')
+    expect(before.match(/sr-only">即将到期，<\/span>/g)).toHaveLength(2)
+    expect(before).toContain('2026/12/31')
+    expect(before).toContain('2027/01/30')
+
+    const after = renderToStaticMarkup(
+      <DomainTable
+        localDate="2027-01-01"
+        domains={[
+          { ...domain, id: 1, expires_on: '2026-12-31', status: 'expiring_soon' },
+          { ...domain, id: 2, expires_on: '2027-01-31', status: 'active' },
+        ]}
+        selectedIds={new Set()}
+        onToggleDomain={vi.fn()}
+        onTogglePage={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCreateFrom={vi.fn()}
+      />,
+    )
+    expect(after).toContain('sr-only">已过期，</span>')
+    expect(after.match(/sr-only">即将到期，<\/span>/g)).toHaveLength(1)
+    expect(after).toContain('2026/12/31')
+    expect(after).toContain('2027/01/31')
+  })
+
   it('handles header checkbox selection states cleanly', () => {
     const allSelected = renderToStaticMarkup(
       <DomainTable
+        localDate="2026-12-28"
         domains={[domain]}
         selectedIds={new Set([domain.id])}
         onToggleDomain={vi.fn()}
@@ -308,6 +397,7 @@ describe('DomainTable detail entry', () => {
   it('keeps the row clickable and makes the domain name a named detail button when onView is provided', () => {
     const markup = renderToStaticMarkup(
       <DomainTable
+        localDate="2026-12-28"
         domains={[domain]}
         selectedIds={new Set()}
         onToggleDomain={vi.fn()}
@@ -348,6 +438,7 @@ describe('DomainTable detail entry', () => {
   it('keeps the plain focusable name span when onView is omitted', () => {
     const markup = renderToStaticMarkup(
       <DomainTable
+        localDate="2026-12-28"
         domains={[domain]}
         selectedIds={new Set()}
         onToggleDomain={vi.fn()}

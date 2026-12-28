@@ -19,16 +19,25 @@ export interface FilterableSelectOption {
   label: string
   /** 选项行右侧的标注文字（如数量）；不出现在触发器里。 */
   hint?: string
+  /** 额外搜索关键词（如别名、偏移）；与标签一起参与输入筛选。 */
+  keywords?: string
   /** 置灰且不可选中。 */
   disabled?: boolean
 }
 
-export interface FilterableSelectProps {
-  options: FilterableSelectOption[]
+export interface FilterableSelectProps<
+  Option extends FilterableSelectOption = FilterableSelectOption,
+> {
+  options: Option[]
   /** 当前选中的取值；null 表示未选，触发器显示占位文案。 */
   value: string | null
   /** 用户选中一个选项（点击或键盘确认）后的回调，收到该选项的取值。 */
   onValueChange: (value: string) => void
+  /**
+   * 可选的专用筛选函数；默认使用 filterSelectOptions 的不区分大小写包含匹配。
+   * 用于个别调用方（如时区偏移精确匹配）自定义筛选而不改变其他调用方行为。
+   */
+  filterOptions?: (options: Option[], query: string) => Option[]
   /** 未选中时触发器显示的占位文案。 */
   placeholder: string
   /** 触发器与浮层（筛选输入框、选项列表）的无障碍名称。 */
@@ -38,6 +47,13 @@ export interface FilterableSelectProps {
   /** 触发器的 id；表单里供测试或描述关联定位。 */
   id?: string
   disabled?: boolean
+  /**
+   * 仅语义禁用：外观与 disabled 一致，但不用原生 disabled，进行中不会把焦点甩到 body；
+   * 同时拦截打开与选择。用于保存进行中保持焦点。
+   */
+  ariaDisabled?: boolean
+  /** 浮层打开状态变化（含首次打开）；可让调用方在打开时才计算较重的选项。 */
+  onOpenChange?: (open: boolean) => void
   /** 置真时触发器按既有约定变红（与 ui/select 触发器一致）。 */
   ariaInvalid?: boolean
   ariaDescribedBy?: string
@@ -51,19 +67,25 @@ export interface FilterableSelectProps {
 
 /** 触发器外观与 ui/select 的 SelectTrigger 一致，仅把右侧图标换成上下箭头。 */
 const TRIGGER_CLASSES =
-  'flex h-8 w-fit items-center justify-between gap-1.5 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-placeholder:text-muted-foreground dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4'
+  'flex h-8 w-fit items-center justify-between gap-1.5 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-placeholder:text-muted-foreground dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4'
 
 /**
  * 输入筛选：不区分大小写的「包含」匹配，查询两侧去空白后按子串查找
  * （中文同样按子串匹配）。抽成纯函数以便单测。
  */
-export function filterSelectOptions(
-  options: FilterableSelectOption[],
+export function filterSelectOptions<Option extends FilterableSelectOption>(
+  options: Option[],
   query: string,
-): FilterableSelectOption[] {
+): Option[] {
   const needle = query.trim().toLowerCase()
   if (!needle) return options
-  return options.filter((option) => option.label.toLowerCase().includes(needle))
+  return options.filter((option) => {
+    const haystack =
+      option.keywords === undefined
+        ? option.label.toLowerCase()
+        : `${option.label} ${option.keywords}`.toLowerCase()
+    return haystack.includes(needle)
+  })
 }
 
 /**
@@ -73,34 +95,42 @@ export function filterSelectOptions(
  * 列表（不在关闭时清空，避免浮层在消失动画里闪出完整列表），关闭后焦点还给触发器。
  * 选项仍由调用方给出并负责把当前值补进候选，本组件只按取值显示当前项文案。
  */
-export function FilterableSelect({
+export function FilterableSelect<Option extends FilterableSelectOption = FilterableSelectOption>({
   options,
   value,
   onValueChange,
+  filterOptions,
   placeholder,
   ariaLabel,
   emptyLabel = '没有匹配的选项',
   id,
   disabled,
+  ariaDisabled = false,
+  onOpenChange,
   ariaInvalid,
   ariaDescribedBy,
   triggerRef,
   className,
   contentClassName,
-}: FilterableSelectProps) {
+}: FilterableSelectProps<Option>) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const selected = value === null ? undefined : options.find((option) => option.value === value)
-  const visibleOptions = filterSelectOptions(options, query)
+  const visibleOptions = filterOptions
+    ? filterOptions(options, query)
+    : filterSelectOptions(options, query)
 
   const handleOpenChange = (next: boolean) => {
+    if (ariaDisabled && next) return
     // 打开即清空上一次的筛选文字，这次打开看到的就是完整列表；不在关闭时清空，
     // 以免浮层在消失动画里闪出完整列表。选中关闭也走这里，各关闭路径一致。
     if (next) setQuery('')
     setOpen(next)
+    onOpenChange?.(next)
   }
 
   const handleSelect = (next: string) => {
+    if (ariaDisabled) return
     onValueChange(next)
     // 经 handleOpenChange 关闭，与 Esc、点外面是同一条路径。
     handleOpenChange(false)
@@ -114,6 +144,7 @@ export function FilterableSelect({
           ref={triggerRef}
           id={id}
           disabled={disabled}
+          aria-disabled={ariaDisabled || undefined}
           aria-label={ariaLabel}
           aria-haspopup="listbox"
           aria-invalid={ariaInvalid || undefined}

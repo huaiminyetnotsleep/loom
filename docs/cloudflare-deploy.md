@@ -53,6 +53,15 @@
 - 物理删除时机受 Cron 实际触发影响：Cron 延迟、失败或期间无人读取日志时，过期行可能暂时留在库里，但查询仍按窗口过滤；后续轮次会分批追赶积压，积压较大时需要多轮完成。清理只删除当前数据库中的过期行，不擦除 D1 Time Travel、导出备份或其它副本中的历史数据。
 - 操作日志清理失败会在 Worker 日志输出固定告警「operation_log 过期清理失败，稍后重试」（不含日志内容或原始异常），不影响正常业务结果，也不会吞掉迁移失败。
 - 本地 `wrangler dev` 默认不自动按点触发这两条 Cron；本机自动化测试通过 Miniflare 的本地 scheduled 触发入口验证了无请求时先迁移再清理、失败告警与恢复，以及每 5 分钟那条 Cron 能完成到期扫描并真正把通知发出去（对外请求由本地出站记录器截获）。**真实 Cloudflare 账号上的 Cron 自动触发尚未验证**，详见[部署验证](deployment-validation.md)。
+- 上述固定周期、Cron 的 UTC 触发时间和 30×24 小时等时长都不受系统时区影响；只有到期提醒的 `HH:mm`、操作日志 `today` 的自然日边界等按[系统时区](system-time-zone.md)解释。
+
+## 系统时区
+
+系统时区在页面侧栏「系统 → 系统设置」中设置，保存在 D1 的 `app_settings` 表（键 `system.timezone`），保存后下一次请求或扫描即生效，**不需要重新部署、设置 Cloudflare 环境变量或修改 Worker/账号的时区配置，也不需要新增数据库迁移**。时区规则来自 Workers 运行时内置的 `Intl` 时区数据库，不依赖宿主时区。
+
+- 新安装首次初始化时，前端会尝试把当前浏览器时区随初始化请求提交一次；缺失、非法或写入失败时按 UTC 或旧库规则回退，不阻塞初始化。
+- 已有安装升级后先沿用旧通知设置里的 `tzOffset`（固定偏移，含 0）或 UTC，不改写历史数据和时间戳；在系统设置重新选择地区时区或 UTC 并保存后，才以 `system.timezone` 为准。
+- 运行时 `Intl` 的时区数据版本可能随 Workers 运行时变化，与本地 Node 的版本不保证完全一致。详见[系统时区](system-time-zone.md)与[部署验证](deployment-validation.md)。
 
 ## 备份与恢复
 
@@ -139,4 +148,5 @@ pnpm exec wrangler deploy
 - Workers Builds 推送部署的预填命令与构建环境行为；
 - 自定义域名配置；
 - Time Travel 恢复与导出命令在真实库上的执行；
-- 两条 Cron（`0 3 * * *` 与 `*/5 * * * *`）在真实 Cloudflare 账号上的自动触发，以及生产 D1 上的定时派发（本地 Miniflare 运行时的 scheduled 触发已验证）。
+- 两条 Cron（`0 3 * * *` 与 `*/5 * * * *`）在真实 Cloudflare 账号上的自动触发，以及生产 D1 上的定时派发（本地 Miniflare 运行时的 scheduled 触发已验证）；
+- 真实 Cloudflare 生产运行时的 `Intl` 时区数据库与本地 Node / workerd 的具体行为差异（本地只用 workerd/Miniflare 对比过选定的时区操作，未在真实线上执行系统时区相关的端到端验收）。

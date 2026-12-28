@@ -22,6 +22,18 @@ describe('describeDomainError', () => {
       '删除失败（not_found）',
     )
   })
+
+  it.each([
+    ['system_timezone_corrupted', '系统时区设置已损坏，请前往系统设置重新选择时区并保存'],
+    ['system_timezone_unavailable', '系统时区暂时不可用，请稍后重试'],
+  ])('maps %s to actionable Chinese guidance without leaking the raw code', (code, expected) => {
+    // 后端这些业务错误实际返回 500；文案只由稳定错误码决定，与状态码无关。
+    const message = describeDomainError(new ApiError(500, code), '保存失败')
+    expect(message).toBe(expected)
+    expect(message).not.toContain(code)
+    expect(message).not.toContain('保存失败')
+    expect(describeDomainError(new ApiError(409, code), '保存失败')).toBe(expected)
+  })
 })
 
 describe('splitDomainSaveError', () => {
@@ -78,6 +90,23 @@ describe('splitDomainSaveError', () => {
         '保存失败',
       ),
     ).toEqual({ link: {}, fee: {}, message: '输入无效，请检查填写内容' })
+  })
+
+  it('keeps time zone save failures on the form-level message', () => {
+    expect(
+      splitDomainSaveError(new ApiError(500, 'system_timezone_corrupted'), '保存失败'),
+    ).toEqual({
+      link: {},
+      fee: {},
+      message: '系统时区设置已损坏，请前往系统设置重新选择时区并保存',
+    })
+    expect(
+      splitDomainSaveError(new ApiError(500, 'system_timezone_unavailable'), '保存失败'),
+    ).toEqual({
+      link: {},
+      fee: {},
+      message: '系统时区暂时不可用，请稍后重试',
+    })
   })
 
   it('falls back to the existing message rules when details point nowhere', () => {

@@ -8,6 +8,7 @@ import { Response as MiniflareResponse, type V4FetchHandler } from 'miniflare'
 import { build } from 'tsup'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { addDays } from '@loom/contracts/domains'
+import { localDateAt, zonedDateTimeAt, type EffectiveTimeZone } from '@loom/contracts/time-zone'
 import { OPERATION_LOG_MAX_WINDOW_MS } from '@loom/contracts/operation-logs'
 import { sha256Hex } from '@loom/contracts/auth'
 import type { Database, SqlValue } from '@loom/database/domains'
@@ -24,6 +25,7 @@ import {
   getOrCreateNotificationConfigKey,
 } from '../../src/modules/notifications/config-crypto.js'
 import { NOTIFICATION_SETTINGS_KEY } from '../../src/modules/notifications/service.js'
+import { SYSTEM_TIME_ZONE_KEY } from '../../src/modules/system-settings/service.js'
 import type { D1Binding, D1Statement } from '../../src/platform/adapters.js'
 import { d1Database } from '../../src/platform/adapters.js'
 
@@ -659,6 +661,78 @@ describe('Worker scheduled operation log cleanup', () => {
       ])
       expect(stored).toMatchObject({ status: 'sent', attempts: 1, last_error: null })
       expect(stored?.sent_at).not.toBeNull()
+    } finally {
+      await mf.dispose()
+    }
+  }, 30000)
+
+  it('five-minute cron reminds on the configured global IANA timezone and uses the local date event key', async () => {
+    const { deliveries, outboundService } = createOutboundRecorder()
+    const mf = createD1Miniflare(
+      script,
+      {},
+      {
+        cronTriggers: ['0 3 * * *', '*/5 * * * *'],
+        unsafeTriggerHandlers: true,
+        outboundService,
+      },
+    )
+    try {
+      expect((await triggerScheduled(mf)).status).toBe(200)
+      const db = d1Database(await mf.getD1Database('DB'))
+      const nowMs = Date.now()
+      const utcDate = new Date(nowMs).toISOString().slice(0, 10)
+      const utcHour = new Date(nowMs).getUTCHours()
+      // 选择此刻当地日期必然不同于 UTC 日期的 IANA 地区，证明事件键按系统时区的当地日期生成。
+      const zoneName = utcHour >= 10 ? 'Pacific/Kiritimati' : 'Pacific/Pago_Pago'
+      const zone: EffectiveTimeZone = { kind: 'iana', name: zoneName }
+      const local = zonedDateTimeAt(nowMs, zone)
+      expect(local.localDate).not.toBe(utcDate)
+      expect(localDateAt(nowMs, zone)).toBe(local.localDate)
+      const reminderTime = `${String(local.hour).padStart(2, '0')}:${String(local.minute).padStart(2, '0')}`
+      const nowIso = new Date(nowMs).toISOString()
+      await prepareNotificationChannel(
+        db,
+        { url: 'https://hooks.example.com/notify' },
+        nowIso,
+        reminderTime,
+      )
+      await db.run(
+        `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        [SYSTEM_TIME_ZONE_KEY, JSON.stringify(zoneName), nowIso],
+      )
+      await db.run('INSERT INTO domains (name, expires_on) VALUES (?, ?)', [
+        'worker-tz.example',
+        addDays(local.localDate, 7),
+      ])
+
+      expect((await triggerScheduled(mf, '*/5 * * * *')).status).toBe(200)
+
+      const records = await db.all<{
+        event_type: string
+        event_key: string
+        status: string
+        payload: string
+      }>('SELECT event_type, event_key, status, payload FROM notification_records ORDER BY id')
+      expect(records).toHaveLength(1)
+      expect(records[0]).toMatchObject({
+        event_type: 'domain_expiry_digest',
+        event_key: `expiry:v2:${local.localDate}`,
+        status: 'sent',
+      })
+      const payload = parseJson<{ title: string; lines: string[] }>(records[0]?.payload ?? 'null')
+      expect(payload.title).toBe('域名到期提醒（共 1 个）')
+      expect(payload.lines).toEqual([expect.stringMatching(/^worker-tz\.example：/)])
+      expect(deliveries).toHaveLength(1)
+      const delivery = deliveries[0]
+      if (!delivery) throw new Error('missing delivery')
+      const body = parseJson<{
+        type: string
+        data: { title: string; lines: string[] }
+      }>(delivery.body)
+      expect(body.type).toBe('domain_expiry_digest')
+      expect(body.data).toEqual(payload)
     } finally {
       await mf.dispose()
     }

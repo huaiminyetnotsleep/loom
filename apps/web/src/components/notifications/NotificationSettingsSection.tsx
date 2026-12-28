@@ -1,5 +1,8 @@
 import { useRef, useState } from 'react'
-import type { NotificationSettings } from '@loom/contracts/notifications'
+import type {
+  NotificationSettings,
+  NotificationSettingsUpdateInput,
+} from '@loom/contracts/notifications'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -7,11 +10,15 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { QueryErrorState } from '@/components/shared/QueryErrorState'
+import { SystemTimeZoneError } from '@/components/system-settings/SystemTimeZoneError'
+import { SystemTimeZoneRefreshError } from '@/components/system-settings/SystemTimeZoneRefreshError'
+import { describeEffectiveTimeZone } from '@/components/system-settings/time-zone-options'
+import type { SystemTimeZoneState } from '@/components/system-settings/use-system-settings'
+import { paths } from '@/routes/paths'
 import { cn } from '@/lib/utils'
 import {
   NOTIFICATION_CATEGORY_KEYS,
   NOTIFICATION_CATEGORY_LABELS,
-  browserTimezoneNote,
   buildSettingsSaveInput,
   initialSettingsFormValues,
   settingsClientContext,
@@ -28,7 +35,9 @@ export interface NotificationSettingsSectionProps {
   onRetry: () => void
   saving: boolean
   /** 保存成功返回 true（本地草稿清空）；失败或重复提交返回 false（保留草稿）。 */
-  onSave: (input: NotificationSettings) => Promise<boolean>
+  onSave: (input: NotificationSettingsUpdateInput) => Promise<boolean>
+  /** 系统生效时区状态：提醒时间按它解释，后台刷新失败保留上次同步值并提示。 */
+  systemTimeZone: SystemTimeZoneState
 }
 
 function NotificationSettingsSkeleton() {
@@ -68,9 +77,18 @@ function NotificationSettingsSkeleton() {
   )
 }
 
+function reminderTimeZoneNote(systemTimeZone: SystemTimeZoneState): string {
+  if (systemTimeZone.status === 'loading') return '正在读取系统时区…'
+  if (systemTimeZone.status === 'error') return '暂时无法读取系统时区，无法显示提醒所用地区与偏移。'
+  if (systemTimeZone.timeZone === null) return '无法识别系统时区。'
+  const description = describeEffectiveTimeZone(systemTimeZone.timeZone)
+  return description === null ? '无法识别系统时区。' : `按系统时区 ${description} 计算。`
+}
+
 /**
- * 提醒设置：总开关、每天提醒时间（附浏览器当前时区）、关键操作通知的四个分类开关。
- * 保存时由浏览器环境补齐 tzOffset 与 siteUrl，请求体由纯函数组装。
+ * 提醒设置：总开关、每天提醒时间（显示系统生效时区或旧版固定偏移，可前往系统设置）、
+ * 关键操作通知的四个分类开关。保存时只发送设置与 siteUrl，不再发送浏览器时区偏移。
+ * 系统时区加载失败或后台刷新失败只提示对应状态，不清空正在编辑的草稿，也不影响渠道区。
  */
 export function NotificationSettingsSection({
   settings,
@@ -80,15 +98,16 @@ export function NotificationSettingsSection({
   onRetry,
   saving,
   onSave,
+  systemTimeZone,
 }: NotificationSettingsSectionProps) {
-  // 草稿为 null 时直接展示服务端当前值；用户改动后保留草稿，后台刷新不会覆盖正在编辑的内容。
+  // 草稿为 null 时直接展示服务端当前值；用户改动后保留草稿，后台刷新或时区状态变化不会覆盖正在编辑的内容。
   const [draft, setDraft] = useState<NotificationSettingsFormValues | null>(null)
   const [reminderError, setReminderError] = useState<string | null>(null)
   const reminderInputRef = useRef<HTMLInputElement | null>(null)
 
   const serverValues = initialSettingsFormValues(settings)
   const values = draft ?? serverValues
-  const timezoneNote = browserTimezoneNote()
+  const timezoneNote = reminderTimeZoneNote(systemTimeZone)
 
   const update = (
     updater: (prev: NotificationSettingsFormValues) => NotificationSettingsFormValues,
@@ -124,7 +143,7 @@ export function NotificationSettingsSection({
         <CardTitle>提醒设置</CardTitle>
         <CardDescription>每天按设定时间发送域名到期提醒，关键操作发生时即时通知。</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-5">
         {failed ? (
           <QueryErrorState
             title="通知设置加载失败。"
@@ -135,90 +154,117 @@ export function NotificationSettingsSection({
         ) : loading ? (
           <NotificationSettingsSkeleton />
         ) : (
-          <form onSubmit={submit} className="space-y-5" noValidate>
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0 space-y-1">
-                <Label htmlFor="notification-settings-enabled">启用通知</Label>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  关闭后不会发送到期提醒和关键操作通知，渠道配置会保留。
-                </p>
-              </div>
-              <Switch
-                id="notification-settings-enabled"
-                checked={values.enabled}
-                aria-disabled={saving || undefined}
-                className={cn('mt-0.5', saving && 'opacity-50')}
-                onCheckedChange={(checked) => update((prev) => ({ ...prev, enabled: checked }))}
+          <>
+            {systemTimeZone.status === 'error' && (
+              <SystemTimeZoneError
+                errorKind={systemTimeZone.errorKind}
+                onRetry={systemTimeZone.retry}
+                retrying={systemTimeZone.retrying}
               />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="notification-reminder-time">每天提醒时间</Label>
-              <Input
-                id="notification-reminder-time"
-                ref={reminderInputRef}
-                type="time"
-                value={values.reminderTime}
-                readOnly={saving}
-                aria-invalid={reminderError ? true : undefined}
-                aria-describedby={
-                  reminderError
-                    ? 'notification-reminder-time-note notification-reminder-time-error'
-                    : 'notification-reminder-time-note'
-                }
-                onChange={(event) => {
-                  const next = event.target.value
-                  setReminderError(null)
-                  update((prev) => ({ ...prev, reminderTime: next }))
-                }}
-                className="h-10 w-40 sm:h-8"
-              />
-              {reminderError && (
-                <p id="notification-reminder-time-error" className="text-sm text-destructive">
-                  {reminderError}
-                </p>
+            )}
+            {systemTimeZone.status === 'ready' &&
+              systemTimeZone.stale &&
+              systemTimeZone.refreshErrorKind !== null && (
+                <SystemTimeZoneRefreshError
+                  refreshErrorKind={systemTimeZone.refreshErrorKind}
+                  onRetry={systemTimeZone.retry}
+                  retrying={systemTimeZone.retrying}
+                />
               )}
-              <p id="notification-reminder-time-note" className="text-xs text-muted-foreground">
-                {timezoneNote}
-              </p>
-            </div>
-
-            <fieldset className="space-y-2">
-              <legend className="text-sm leading-none font-medium">关键操作通知</legend>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                发生以下操作时立即通过已启用的渠道发送通知。
-              </p>
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                {NOTIFICATION_CATEGORY_KEYS.map((key) => (
-                  <div
-                    key={key}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-border/60 px-3 py-2"
-                  >
-                    <Label htmlFor={`notification-category-${key}`} className="font-normal">
-                      {NOTIFICATION_CATEGORY_LABELS[key]}
-                    </Label>
-                    <Switch
-                      id={`notification-category-${key}`}
-                      checked={values.categories[key]}
-                      aria-disabled={saving || undefined}
-                      className={cn(saving && 'opacity-50')}
-                      onCheckedChange={(checked) => setCategory(key, checked)}
-                    />
-                  </div>
-                ))}
+            <form onSubmit={submit} className="space-y-5" noValidate>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <Label htmlFor="notification-settings-enabled">启用通知</Label>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    关闭后不会发送到期提醒和关键操作通知，渠道配置会保留。
+                  </p>
+                </div>
+                <Switch
+                  id="notification-settings-enabled"
+                  checked={values.enabled}
+                  aria-disabled={saving || undefined}
+                  className={cn('mt-0.5', saving && 'opacity-50')}
+                  onCheckedChange={(checked) => update((prev) => ({ ...prev, enabled: checked }))}
+                />
               </div>
-            </fieldset>
 
-            <div className="flex justify-end">
-              <Button
-                type="submit"
-                aria-disabled={saving || undefined}
-                className={cn('h-10 w-full sm:h-8 sm:w-auto', saving && 'opacity-50')}
-              >
-                {saving ? '保存中…' : '保存设置'}
-              </Button>
-            </div>
-          </form>
+              <div className="space-y-1.5">
+                <Label htmlFor="notification-reminder-time">每天提醒时间</Label>
+                <Input
+                  id="notification-reminder-time"
+                  ref={reminderInputRef}
+                  type="time"
+                  value={values.reminderTime}
+                  readOnly={saving}
+                  aria-invalid={reminderError ? true : undefined}
+                  aria-describedby={
+                    reminderError
+                      ? 'notification-reminder-time-note notification-reminder-time-error'
+                      : 'notification-reminder-time-note'
+                  }
+                  onChange={(event) => {
+                    const next = event.target.value
+                    setReminderError(null)
+                    update((prev) => ({ ...prev, reminderTime: next }))
+                  }}
+                  className="h-10 w-40 sm:h-8"
+                />
+                {reminderError && (
+                  <p id="notification-reminder-time-error" className="text-sm text-destructive">
+                    {reminderError}
+                  </p>
+                )}
+                <div
+                  id="notification-reminder-time-note"
+                  className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-relaxed text-muted-foreground"
+                >
+                  <span>{timezoneNote}</span>
+                  <a
+                    href={paths.systemSettings}
+                    className="font-medium text-foreground underline underline-offset-4 hover:text-primary"
+                  >
+                    前往系统设置
+                  </a>
+                </div>
+              </div>
+
+              <fieldset className="space-y-2">
+                <legend className="text-sm leading-none font-medium">关键操作通知</legend>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  发生以下操作时立即通过已启用的渠道发送通知。
+                </p>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {NOTIFICATION_CATEGORY_KEYS.map((key) => (
+                    <div
+                      key={key}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-border/60 px-3 py-2"
+                    >
+                      <Label htmlFor={`notification-category-${key}`} className="font-normal">
+                        {NOTIFICATION_CATEGORY_LABELS[key]}
+                      </Label>
+                      <Switch
+                        id={`notification-category-${key}`}
+                        checked={values.categories[key]}
+                        aria-disabled={saving || undefined}
+                        className={cn(saving && 'opacity-50')}
+                        onCheckedChange={(checked) => setCategory(key, checked)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </fieldset>
+
+              <div className="flex justify-end">
+                <Button
+                  type="submit"
+                  aria-disabled={saving || undefined}
+                  className={cn('h-10 w-full sm:h-8 sm:w-auto', saving && 'opacity-50')}
+                >
+                  {saving ? '保存中…' : '保存设置'}
+                </Button>
+              </div>
+            </form>
+          </>
         )}
       </CardContent>
     </Card>

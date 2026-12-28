@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { DomainRow } from '@/api'
+import { formatExpiryCountdown } from '@/lib/domain-expiry'
 import { DomainTable } from '../DomainTable'
 
 // Tooltip 内容经 Portal 延迟挂载；静态渲染用透传替身展开账号文字检查换行约束。
@@ -44,6 +45,7 @@ describe('DomainTable link tooltip', () => {
   it('wraps a long account identifier inside the tooltip instead of overflowing it', () => {
     const markup = renderToStaticMarkup(
       <DomainTable
+        localDate="2026-12-28"
         domains={[domain]}
         selectedIds={new Set()}
         onToggleDomain={vi.fn()}
@@ -59,5 +61,6 @@ describe('DomainTable link tooltip', () => {
     expect(markup).toContain(
       `<span class="max-w-full break-all font-mono text-xs">${longIdentifier}</span>`,
     )
+    expect(markup).toContain(formatExpiryCountdown(domain.expires_on, '2026-12-28'))
   })
 })

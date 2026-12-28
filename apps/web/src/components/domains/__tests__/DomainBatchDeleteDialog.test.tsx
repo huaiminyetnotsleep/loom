@@ -129,6 +129,93 @@ describe('DomainBatchDeleteDialog', () => {
     expect(mocks.invalidate).toHaveBeenCalledTimes(3)
   })
 
+  it('blocks submission and closes when the validity context changed after opening', () => {
+    const onOpenChange = vi.fn()
+    renderToStaticMarkup(
+      <DomainBatchDeleteDialog
+        open
+        onOpenChange={onOpenChange}
+        items={items}
+        onAllDeleted={vi.fn()}
+        openedContextKey="2026-12-31:ctx-a"
+        currentContextKey="2027-01-01:ctx-b"
+      />,
+    )
+
+    const click = { preventDefault: vi.fn() }
+    handlerOf(mocks.actionProps, 'onClick')(click)
+    expect(click.preventDefault).toHaveBeenCalledTimes(1)
+    expect(mocks.mutate).not.toHaveBeenCalled()
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(mocks.batchDeleteDomains).not.toHaveBeenCalled()
+  })
+
+  it('blocks submission when the context becomes unavailable or was never opened with a key', () => {
+    for (const [openedContextKey, currentContextKey] of [
+      ['2026-12-31:ctx-a', null],
+      [null, '2026-12-31:ctx-a'],
+      [null, null],
+    ] as const) {
+      const onOpenChange = vi.fn()
+      renderToStaticMarkup(
+        <DomainBatchDeleteDialog
+          open
+          onOpenChange={onOpenChange}
+          items={items}
+          onAllDeleted={vi.fn()}
+          openedContextKey={openedContextKey}
+          currentContextKey={currentContextKey}
+        />,
+      )
+      handlerOf(mocks.actionProps, 'onClick')({ preventDefault: vi.fn() })
+      expect(mocks.mutate).not.toHaveBeenCalled()
+      expect(onOpenChange).toHaveBeenCalledWith(false)
+      for (const record of [mocks.actionProps, mocks.contentProps, mocks.cancelProps]) {
+        for (const key of Object.keys(record)) delete record[key]
+      }
+      onOpenChange.mockClear()
+    }
+  })
+
+  it('allows submission when the opened and current context keys match', () => {
+    renderToStaticMarkup(
+      <DomainBatchDeleteDialog
+        open
+        onOpenChange={vi.fn()}
+        items={items}
+        onAllDeleted={vi.fn()}
+        openedContextKey="2026-12-31:ctx-a"
+        currentContextKey="2026-12-31:ctx-a"
+      />,
+    )
+    handlerOf(mocks.actionProps, 'onClick')({ preventDefault: vi.fn() })
+    expect(mocks.mutate).toHaveBeenCalledTimes(1)
+  })
+
+  it('notifies once that the current round submitted and does not notify again for retries', () => {
+    const onSubmitted = vi.fn()
+    renderToStaticMarkup(
+      <DomainBatchDeleteDialog
+        open
+        onOpenChange={vi.fn()}
+        items={items}
+        onAllDeleted={vi.fn()}
+        openedContextKey="2026-12-31:ctx-a"
+        currentContextKey="2026-12-31:ctx-a"
+        onSubmitted={onSubmitted}
+      />,
+    )
+    const click = { preventDefault: vi.fn() }
+    handlerOf(mocks.actionProps, 'onClick')(click)
+    expect(onSubmitted).toHaveBeenCalledTimes(1)
+    expect(mocks.mutate).toHaveBeenCalledTimes(1)
+
+    mocks.onSettled?.()
+    handlerOf(mocks.actionProps, 'onClick')({ preventDefault: vi.fn() })
+    expect(mocks.mutate).toHaveBeenCalledTimes(2)
+    expect(onSubmitted).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores a second activation in the same task while the request is in flight', () => {
     // 回归：连点「删除」时第二次 click 赶在 isPending 重渲染之前到达，只有同步
     // 锁拦得住。mutationFn 替身不接线到这里（mutate 是桩），本用例只看 mutate

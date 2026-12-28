@@ -259,3 +259,124 @@ describe('pageSelectionState', () => {
     expect(pageSelectionState(new Set([1]), [])).toBe('none')
   })
 })
+
+describe('date-dependent selection basis', () => {
+  const basis = { clientDate: '2026-12-31', listDate: '2026-12-31' }
+  const filtered = { ...conditions, status: 'expired' as const }
+
+  it('clears a status-filtered selection when the client date changes and never resurrects on return', () => {
+    const selected = toggleDomain(createSelection(filtered, [], basis), row(1), filtered)
+    expect(resolveSelection(selected, filtered, basis)).toEqual([{ id: 1, name: 'domain-1.com' }])
+
+    const nextDay = { clientDate: '2027-01-01', listDate: '2026-12-31' }
+    const cleared = reconcileSelection(selected, filtered, nextDay)
+    expect(cleared).not.toBe(selected)
+    expect(cleared.items).toEqual([])
+    expect(resolveSelection(cleared, filtered, nextDay)).toEqual([])
+    // 回到原日期也不会复活旧选择。
+    expect(reconcileSelection(cleared, filtered, basis).items).toEqual([])
+    expect(resolveSelection(cleared, filtered, basis)).toEqual([])
+  })
+
+  it('clears when the server snapshot changes even though the client date did not', () => {
+    const selected = toggleDomain(createSelection(filtered, [], basis), row(1), filtered)
+    const newSnapshot = { clientDate: '2026-12-31', listDate: '2027-01-01' }
+    const cleared = reconcileSelection(selected, filtered, newSnapshot)
+    expect(cleared.items).toEqual([])
+    expect(resolveSelection(selected, filtered, newSnapshot)).toEqual([])
+    // 新快照下重新勾选可用，旧选择仍不复活。
+    const rescanned = toggleDomain(cleared, row(2), filtered)
+    expect(reconcileSelection(rescanned, filtered, newSnapshot).items).toEqual([
+      { id: 2, name: 'domain-2.com' },
+    ])
+    expect(reconcileSelection(rescanned, filtered, newSnapshot).items).not.toEqual(
+      resolveSelection(selected, filtered, newSnapshot),
+    )
+  })
+
+  it('clears when either date or the timezone-blocked basis becomes unavailable', () => {
+    const selected = toggleDomain(createSelection(filtered, [], basis), row(1), filtered)
+    for (const unavailable of [
+      { clientDate: null, listDate: null },
+      { clientDate: null, listDate: '2026-12-31' },
+      { clientDate: '2026-12-31', listDate: null },
+    ]) {
+      const cleared = reconcileSelection(selected, filtered, unavailable)
+      expect(cleared.items).toEqual([])
+      expect(resolveSelection(selected, filtered, unavailable)).toEqual([])
+    }
+  })
+
+  it('preserves unfiltered selection across date changes and page/page-size changes', () => {
+    const selected = togglePage(createSelection(conditions, [], basis), pageOne, true, conditions)
+    const nextDay = { clientDate: '2027-01-01', listDate: '2027-01-01' }
+    expect(reconcileSelection(selected, conditions, nextDay)).toBe(selected)
+    expect(resolveSelection(selected, conditions, nextDay)).toEqual(selected.items)
+    const nextPage: DomainListState = { ...conditions, page: 2 }
+    const biggerPage: DomainListState = { ...conditions, pageSize: 100 }
+    expect(reconcileSelection(selected, nextPage, nextDay)).toBe(selected)
+    expect(reconcileSelection(selected, biggerPage, nextDay)).toBe(selected)
+    // 无日期筛选的阻断也不清空，但由确认框守卫阻止误删。
+    expect(reconcileSelection(selected, conditions, { clientDate: null, listDate: null })).toBe(
+      selected,
+    )
+  })
+
+  it('uses the list snapshot baseline for edit-exit checks instead of the returned stale status', () => {
+    // 列表基准 2026-12-31 下，到期日 2026-12-31 推导为即将到期，已不在 expired 筛选内；
+    // 编辑响应即使把 status 写成 expired，也必须按基准移出选择。
+    const selectedAtBoundary = toggleDomain(
+      createSelection(filtered, [], basis),
+      { ...row(1), expires_on: '2026-12-31', status: 'expired' },
+      filtered,
+    )
+    const exited = updateSelectedAfterEdit(
+      selectedAtBoundary,
+      {
+        ...row(1),
+        name: 'renamed.example',
+        expires_on: '2026-12-31',
+        status: 'expired',
+      },
+      filtered,
+      basis,
+    )
+    expect(exited.items).toEqual([])
+
+    // 反向：列表基准已是 2027-01-01，到期日 2026-12-31 推导为已过期仍在 expired 内；
+    // 编辑响应沿用旧时点写 active 也不能把行移出选择，只更新名称快照。
+    const nextBasis = { clientDate: '2027-01-01', listDate: '2027-01-01' }
+    const selectedNextDay = toggleDomain(
+      createSelection(filtered, [], nextBasis),
+      { ...row(1), expires_on: '2026-12-31', status: 'expired' },
+      filtered,
+    )
+    const kept = updateSelectedAfterEdit(
+      selectedNextDay,
+      {
+        ...row(1),
+        name: 'renamed.example',
+        expires_on: '2026-12-31',
+        status: 'active',
+      },
+      filtered,
+      nextBasis,
+    )
+    expect(kept.items).toEqual([{ id: 1, name: 'renamed.example' }])
+  })
+
+  it('drops a status-filtered row conservatively when the list snapshot is unknown after edit', () => {
+    const selected = toggleDomain(
+      createSelection(filtered, [], basis),
+      { ...row(1), status: 'expired' },
+      filtered,
+    )
+    const cleared = updateSelectedAfterEdit(
+      selected,
+      { ...row(1), name: 'renamed.example', status: 'expired' },
+      filtered,
+      { clientDate: null, listDate: null },
+    )
+    expect(cleared.items).toEqual([])
+  })
+})

@@ -10,6 +10,7 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react'
+import { deriveDomainStatus } from '@loom/contracts/domains'
 import type { DomainRow } from '@/api'
 import { CARD_LIST_GRID_CLASS } from '@/components/shared/card-list-grid'
 import { ClickableCardBody } from '@/components/shared/ClickableCardBody'
@@ -32,6 +33,8 @@ import { StatusBadge } from './StatusBadge'
 
 export interface DomainCardListProps {
   domains: DomainRow[]
+  /** 系统生效时区的当地日历日 `YYYY-MM-DD`：状态与倒计时统一按此纯日期推导。 */
+  localDate: string
   onEdit: (domain: DomainRow) => void
   onDelete: (domain: DomainRow) => void
   /** 以该行为模板打开新建表单（“以此新建”）。 */
@@ -101,6 +104,7 @@ export function CopyFeedback({ state }: { state: 'copying' | 'success' | 'failur
 
 function DomainCard({
   domain,
+  localDate,
   onEdit,
   onCreateFrom,
   onDelete,
@@ -108,6 +112,7 @@ function DomainCard({
   active,
 }: {
   domain: DomainRow
+  localDate: string
   onEdit: (domain: DomainRow) => void
   onCreateFrom: (domain: DomainRow) => void
   onDelete: (domain: DomainRow) => void
@@ -132,12 +137,13 @@ function DomainCard({
   const compactFee = formatCompactDomainFee(domain)
   const registrarName = domain.registrar_site?.name ?? domain.registrar_account?.identifier ?? null
   const hasMetaLine = compactFee !== null || registrarName !== null
+  const status = deriveDomainStatus(domain.expires_on, localDate)
 
   return (
     <Card
       className={cn(
         'relative min-w-0 gap-0 rounded-2xl py-0 shadow-xs ring-border/75',
-        STATUS_CARD_STYLE[domain.status],
+        STATUS_CARD_STYLE[status],
         active && 'bg-accent/40 ring-ring/50',
       )}
     >
@@ -150,7 +156,7 @@ function DomainCard({
           <h3 className="min-w-0 flex-1 break-all font-mono text-[15px] leading-snug font-semibold tracking-tight text-foreground">
             {domain.name}
           </h3>
-          <StatusBadge status={domain.status} className="mt-0.5 shrink-0" />
+          <StatusBadge status={status} className="mt-0.5 shrink-0" />
         </div>
 
         {/* 第 2 行：到期日期 + 倒计时 */}
@@ -161,8 +167,8 @@ function DomainCard({
               {formatDomainDate(domain.expires_on)}
             </time>
           </span>
-          <span className={cn('shrink-0 tabular-nums', STATUS_COUNTDOWN_STYLE[domain.status])}>
-            {formatExpiryCountdown(domain.expires_on)}
+          <span className={cn('shrink-0 tabular-nums', STATUS_COUNTDOWN_STYLE[status])}>
+            {formatExpiryCountdown(domain.expires_on, localDate)}
           </span>
         </div>
 
@@ -284,6 +290,7 @@ function DomainCard({
 /** 窄屏精简域名卡片列表；点击卡片主体查看详情抽屉，业务操作交由页面处理。 */
 export function DomainCardList({
   domains,
+  localDate,
   onEdit,
   onDelete,
   onCreateFrom,
@@ -307,6 +314,7 @@ export function DomainCardList({
         <li key={domain.id} className="min-w-0">
           <DomainCard
             domain={domain}
+            localDate={localDate}
             onEdit={onEdit}
             onCreateFrom={onCreateFrom}
             onDelete={onDelete}
