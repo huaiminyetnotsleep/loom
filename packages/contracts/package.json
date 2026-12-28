@@ -9,7 +9,8 @@
     "./auth": "./src/auth.ts",
     "./tags": "./src/tags.ts",
     "./operation-logs": "./src/operation-logs.ts",
-    "./notifications": "./src/notifications.ts"
+    "./notifications": "./src/notifications.ts",
+    "./time-zone": "./src/time-zone.ts"
   },
   "dependencies": {
     "zod": "^4.0.0"
