@@ -85,6 +85,11 @@ describe('operation log time formatting', () => {
       utc: '2026-12-25 00:00:00',
       timezone: 'UTC+05:30',
     })
+    expect(describeOperationLogTime('2026-12-25T00:00:00.000Z', fixed(480))).toEqual({
+      local: '2026-12-25 08:00:00',
+      utc: '2026-12-25 00:00:00',
+      timezone: 'UTC+08:00',
+    })
     expect(describeOperationLogTime('2026-12-25T00:00:00.000Z', fixed(-210))).toEqual({
       local: '2026-12-24 20:30:00',
       utc: '2026-12-25 00:00:00',
@@ -158,5 +163,14 @@ describe('operation log time formatting', () => {
       utc: null,
       timezone: '—',
     })
+  })
+
+  it('keeps historical four-digit years for both detail UTC and local display', () => {
+    expect(describeOperationLogTime('0001-01-01T00:00:00.000Z', UTC)).toEqual({
+      local: '0001-01-01 00:00:00',
+      utc: '0001-01-01 00:00:00',
+      timezone: 'UTC+00:00',
+    })
+    expect(formatOperationLogTime('0001-01-01T00:00:00.000Z', fixed(0))).toBe('0001-01-01 00:00:00')
   })
 })

@@ -159,7 +159,7 @@ describe('useNotificationSettings', () => {
     ['system_timezone_corrupted', '系统时区设置已损坏，请前往系统设置重新选择时区并保存'],
     ['system_timezone_unavailable', '系统时区暂时不可用，请稍后重试'],
   ])('reports %s in Chinese and keeps save false without a raw code', async (code, expected) => {
-    const error = new ApiError(409, code)
+    const error = new ApiError(500, code)
     mocks.mutateAsync.mockRejectedValue(error)
     renderToStaticMarkup(<Consumer />)
 

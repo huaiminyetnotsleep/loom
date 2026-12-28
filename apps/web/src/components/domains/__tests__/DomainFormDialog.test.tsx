@@ -946,7 +946,7 @@ describe('DomainFormDialog save error placement', () => {
         feeFields.onAmountChange('purchase', '10.44')
         renderDialog(props)
 
-        mocks.onError?.(new ApiError(409, code))
+        mocks.onError?.(new ApiError(500, code))
         const markup = renderDialog(props)
 
         expect(markup).toContain(props.domain ? '编辑域名' : '新建域名')

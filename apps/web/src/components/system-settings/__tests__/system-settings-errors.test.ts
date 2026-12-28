@@ -13,7 +13,26 @@ import {
   isFatalSystemSettingsErrorKind,
   isRecoverableRefreshErrorKind,
   StaleSystemSettingsSaveError,
+  systemTimeZoneApiErrorKind,
 } from '../system-settings-errors'
+
+describe('systemTimeZoneApiErrorKind', () => {
+  it('classifies only explicit time zone API error codes as time zone errors', () => {
+    expect(systemTimeZoneApiErrorKind(new ApiError(500, 'system_timezone_corrupted'))).toBe(
+      'corrupted',
+    )
+    expect(systemTimeZoneApiErrorKind(new ApiError(500, 'system_timezone_unavailable'))).toBe(
+      'unavailable',
+    )
+    expect(systemTimeZoneApiErrorKind(new ApiError(500, 'internal_error'))).toBeNull()
+    expect(systemTimeZoneApiErrorKind(new ApiError(404, 'not_found'))).toBeNull()
+    expect(systemTimeZoneApiErrorKind(new ApiError(401, 'unauthorized'))).toBeNull()
+    expect(systemTimeZoneApiErrorKind(new Error('Failed to fetch'))).toBeNull()
+    expect(systemTimeZoneApiErrorKind(null)).toBeNull()
+    // 仅凭形状相似的对象不能冒充 ApiError 触发时区专用提示。
+    expect(systemTimeZoneApiErrorKind({ code: 'system_timezone_corrupted' })).toBeNull()
+  })
+})
 
 describe('classifySystemSettingsError', () => {
   it('maps server error codes to explicit kinds', () => {

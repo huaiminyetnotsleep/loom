@@ -7,9 +7,9 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { QueryErrorState } from '@/components/shared/QueryErrorState'
 import { cn } from '@/lib/utils'
 import { SystemTimeZoneClock } from './SystemTimeZoneClock'
+import { SystemTimeZoneRefreshError } from './SystemTimeZoneRefreshError'
 import {
   describeSystemSettingsLoadError,
-  describeSystemSettingsRefreshError,
   type SystemSettingsErrorKind,
   type SystemSettingsRefreshErrorKind,
 } from './system-settings-errors'
@@ -117,8 +117,6 @@ export function SystemTimeZoneSectionContent({
   const previewDescription = view.previewZone ? describeEffectiveTimeZone(view.previewZone) : null
   const loadError =
     status === 'error' && errorKind !== null ? describeSystemSettingsLoadError(errorKind) : null
-  const refreshErrorDescription =
-    refreshErrorKind === null ? null : describeSystemSettingsRefreshError(refreshErrorKind)
 
   return (
     <Card className="rounded-xl">
@@ -167,12 +165,10 @@ export function SystemTimeZoneSectionContent({
                 {`已保存的时区 ${view.savedZoneName} 无法识别，设置未被修改。请重新选择有效时区并保存。`}
               </NoticeBox>
             )}
-            {refreshErrorKind !== null && refreshErrorDescription !== null && (
-              <QueryErrorState
+            {refreshErrorKind !== null && (
+              <SystemTimeZoneRefreshError
                 key="refresh-error"
-                variant="compact"
-                title="未能刷新系统时区。"
-                description={refreshErrorDescription}
+                refreshErrorKind={refreshErrorKind}
                 onRetry={onRetry}
                 retrying={retrying}
               />

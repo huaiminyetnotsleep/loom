@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { QueryErrorState } from '@/components/shared/QueryErrorState'
 import { SystemTimeZoneError } from '@/components/system-settings/SystemTimeZoneError'
-import { describeSystemSettingsRefreshError } from '@/components/system-settings/system-settings-errors'
+import { SystemTimeZoneRefreshError } from '@/components/system-settings/SystemTimeZoneRefreshError'
 import { describeEffectiveTimeZone } from '@/components/system-settings/time-zone-options'
 import type { SystemTimeZoneState } from '@/components/system-settings/use-system-settings'
 import { paths } from '@/routes/paths'
@@ -165,10 +165,8 @@ export function NotificationSettingsSection({
             {systemTimeZone.status === 'ready' &&
               systemTimeZone.stale &&
               systemTimeZone.refreshErrorKind !== null && (
-                <QueryErrorState
-                  variant="compact"
-                  title="未能刷新系统时区。"
-                  description={describeSystemSettingsRefreshError(systemTimeZone.refreshErrorKind)}
+                <SystemTimeZoneRefreshError
+                  refreshErrorKind={systemTimeZone.refreshErrorKind}
                   onRetry={systemTimeZone.retry}
                   retrying={systemTimeZone.retrying}
                 />

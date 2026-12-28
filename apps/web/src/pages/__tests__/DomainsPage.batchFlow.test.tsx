@@ -310,8 +310,8 @@ vi.mock('@/components/shared/QueryErrorState', () => ({
   ),
 }))
 
-vi.mock('@/components/domains/DomainSystemTimeZoneError', () => ({
-  DomainSystemTimeZoneError: (props: { errorKind: string }) => (
+vi.mock('@/components/system-settings/SystemTimeZoneError', () => ({
+  SystemTimeZoneError: (props: { errorKind: string }) => (
     <div data-stub="time-zone-error">{props.errorKind}</div>
   ),
 }))

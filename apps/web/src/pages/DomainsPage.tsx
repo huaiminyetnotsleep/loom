@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from 'react'
 import { DOMAIN_BATCH_DELETE_MAX_ITEMS } from '@loom/contracts/domains'
 import { isValidCalendarDate } from '@loom/contracts/time-zone'
 import type { DomainRow } from '@/api'
-import { ApiError } from '@/api/client'
 import { DomainBatchBar } from '@/components/domains/DomainBatchBar'
 import { DomainBatchDeleteDialog } from '@/components/domains/DomainBatchDeleteDialog'
 import { DomainCardList } from '@/components/domains/DomainCardList'
@@ -10,7 +9,6 @@ import { DomainCardListSkeleton } from '@/components/domains/DomainCardListSkele
 import { DomainDeleteDialog } from '@/components/domains/DomainDeleteDialog'
 import { DomainDetailSheet } from '@/components/domains/DomainDetailSheet'
 import { DomainFormDialog } from '@/components/domains/DomainFormDialog'
-import { DomainSystemTimeZoneError } from '@/components/domains/DomainSystemTimeZoneError'
 import { DomainTable, DOMAIN_TABLE_COLUMNS } from '@/components/domains/DomainTable'
 import { DomainToolbar } from '@/components/domains/DomainToolbar'
 import { createDomainBatchDeleteContextKey } from '@/components/domains/domain-batch-context'
@@ -47,19 +45,14 @@ import {
   tableFillsViewport,
 } from '@/components/shared/list-layout'
 import { listPageLoading, searchDebouncePending } from '@/components/shared/use-list-query'
-import { describeSystemSettingsRefreshError } from '@/components/system-settings/system-settings-errors'
+import { SystemTimeZoneError } from '@/components/system-settings/SystemTimeZoneError'
+import { SystemTimeZoneRefreshError } from '@/components/system-settings/SystemTimeZoneRefreshError'
+import { systemTimeZoneApiErrorKind } from '@/components/system-settings/system-settings-errors'
 import { effectiveTimeZoneKey } from '@/components/system-settings/time-zone-options'
 import { useSystemDateSync } from '@/components/system-settings/use-system-date-sync'
 import { useSystemLocalDate } from '@/components/system-settings/use-system-local-date'
 import { focusFirstVisible } from '@/lib/focus'
 import { cn } from '@/lib/utils'
-
-function getListTimeZoneErrorKind(error: unknown): 'corrupted' | 'unavailable' | null {
-  if (!(error instanceof ApiError)) return null
-  if (error.code === 'system_timezone_corrupted') return 'corrupted'
-  if (error.code === 'system_timezone_unavailable') return 'unavailable'
-  return null
-}
 
 export default function DomainsPage() {
   // 系统时区与当地日历日是全页日期相关展示、筛选刷新与倒计时的唯一来源；
@@ -107,7 +100,7 @@ export default function DomainsPage() {
   const listRetry = useQueryRetry(query, listRetryScope)
   const listFailed = listRetry.showError || listInvalidResponse
   // 只有明确的时区 ApiError.code 才进入系统时区错误态；其余错误保持通用列表失败。
-  const listTimeZoneErrorKind = getListTimeZoneErrorKind(query.isError ? query.error : null)
+  const listTimeZoneErrorKind = systemTimeZoneApiErrorKind(query.isError ? query.error : null)
 
   // 页面日期同步：服务端快照与客户端日期不一致时做有界重新校准；时区变化但
   // 当地日期未变、或系统设置从 stale 恢复时显式重取列表，避免旧基准停留一整天。
@@ -412,24 +405,22 @@ export default function DomainsPage() {
         </p>
       )}
       {!systemBlocked && systemDate.stale && systemDate.refreshErrorKind !== null && (
-        <QueryErrorState
-          variant="compact"
-          title="未能刷新系统时区。"
-          description={describeSystemSettingsRefreshError(systemDate.refreshErrorKind)}
+        <SystemTimeZoneRefreshError
+          refreshErrorKind={systemDate.refreshErrorKind}
           onRetry={systemDate.retry}
           retrying={systemDate.retrying}
           className="mb-4 shrink-0"
         />
       )}
       {systemBlocked ? (
-        <DomainSystemTimeZoneError
+        <SystemTimeZoneError
           errorKind={systemBlockedErrorKind}
           onRetry={systemDate.retry}
           retrying={systemDate.retrying}
         />
       ) : listFailed ? (
         listTimeZoneErrorKind !== null ? (
-          <DomainSystemTimeZoneError
+          <SystemTimeZoneError
             errorKind={listTimeZoneErrorKind}
             onRetry={retryGroup.retry}
             retrying={retryGroup.retrying}

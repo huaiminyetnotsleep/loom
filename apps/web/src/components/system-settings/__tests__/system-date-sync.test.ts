@@ -91,6 +91,10 @@ describe('createSystemDateSync', () => {
       { ...aligned, systemBlocked: true, snapshotTimeZoneKey: 'iana:UTC' },
       { ...aligned, localDate: null, snapshotTimeZoneKey: 'iana:UTC' },
       { ...aligned, snapshot: null, snapshotTimeZoneKey: 'iana:UTC' },
+      // 未提供 snapshotTimeZoneKey 的调用方在日期不一致时同样不校准。
+      { ...behind, systemBlocked: true, snapshotTimeZoneKey: undefined },
+      { ...behind, localDate: null, snapshotTimeZoneKey: undefined },
+      { ...behind, snapshot: null, snapshotTimeZoneKey: undefined },
     ]) {
       expect(controller.sync(input, calls)).toEqual({
         recalibrated: false,
@@ -126,12 +130,42 @@ describe('createSystemDateSync', () => {
     }
     controller.sync(alignedUtc, calls)
     controller.sync({ ...alignedUtc, systemStale: true }, calls)
-    expect(controller.sync({ ...alignedUtc, systemStale: false }, calls)).toEqual({
+    const recovered = { ...alignedUtc, systemStale: false }
+    expect(controller.sync(recovered, calls)).toEqual({
       recalibrated: false,
       refreshedForSystem: true,
     })
     expect(calls.refetchList).toHaveBeenCalledTimes(1)
     expect(calls.retrySystemDate).not.toHaveBeenCalled()
+    expect(controller.sync(recovered, calls)).toEqual({
+      recalibrated: false,
+      refreshedForSystem: false,
+    })
+    expect(calls.refetchList).toHaveBeenCalledTimes(1)
+  })
+
+  it('refetches once when stale refresh recovers on the same date with snapshotTimeZoneKey omitted', () => {
+    const controller = createSystemDateSync()
+    const calls = actions()
+    const stale: SystemDateSyncInput = {
+      systemBlocked: false,
+      localDate: '2026-12-25',
+      snapshot: '2026-12-25',
+      timeZoneKey: 'iana:Asia/Shanghai',
+      systemStale: true,
+    }
+    controller.sync(stale, calls)
+    expect(calls.refetchList).not.toHaveBeenCalled()
+
+    const recovered = { ...stale, systemStale: false }
+    expect(controller.sync(recovered, calls)).toEqual({
+      recalibrated: false,
+      refreshedForSystem: true,
+    })
+    expect(calls.retrySystemDate).not.toHaveBeenCalled()
+    expect(calls.refetchList).toHaveBeenCalledTimes(1)
+    controller.sync(recovered, calls)
+    expect(calls.refetchList).toHaveBeenCalledTimes(1)
   })
 
   it('keeps refetching on same-date time zone changes when enabled by default', () => {
@@ -145,6 +179,123 @@ describe('createSystemDateSync', () => {
       refreshedForSystem: true,
     })
     expect(calls.refetchList).toHaveBeenCalledTimes(1)
+  })
+
+  it('refetches once on a same-date time zone change when snapshotTimeZoneKey is omitted', () => {
+    const controller = createSystemDateSync()
+    const calls = actions()
+    const dateOnlyAligned: SystemDateSyncInput = {
+      systemBlocked: false,
+      localDate: '2026-12-31',
+      snapshot: '2026-12-31',
+      timeZoneKey: 'iana:Asia/Shanghai',
+      systemStale: false,
+    }
+    controller.sync(dateOnlyAligned, calls)
+    expect(calls.refetchList).not.toHaveBeenCalled()
+
+    const sameDateNewZone = { ...dateOnlyAligned, timeZoneKey: 'iana:UTC' }
+    expect(controller.sync(sameDateNewZone, calls)).toEqual({
+      recalibrated: false,
+      refreshedForSystem: true,
+    })
+    expect(calls.retrySystemDate).not.toHaveBeenCalled()
+    expect(calls.refetchList).toHaveBeenCalledTimes(1)
+
+    controller.sync(sameDateNewZone, calls)
+    expect(calls.refetchList).toHaveBeenCalledTimes(1)
+
+    // 时区变化同时改变客户端日期与快照（新查询键自动重取）时，不再额外重复请求。
+    expect(
+      controller.sync(
+        { ...sameDateNewZone, localDate: '2027-01-01', snapshot: '2027-01-01' },
+        calls,
+      ),
+    ).toEqual({ recalibrated: false, refreshedForSystem: false })
+    expect(calls.refetchList).toHaveBeenCalledTimes(1)
+  })
+
+  it('recalibrates date-only mismatches a bounded number of times and resets when aligned', () => {
+    const controller = createSystemDateSync()
+    const calls = actions()
+    const mismatch: SystemDateSyncInput = {
+      systemBlocked: false,
+      localDate: '2027-01-01',
+      snapshot: '2026-12-31',
+      timeZoneKey: 'iana:Asia/Shanghai',
+      systemStale: false,
+    }
+
+    expect(controller.sync(mismatch, calls)).toEqual({
+      recalibrated: true,
+      refreshedForSystem: false,
+    })
+    expect(calls.retrySystemDate).toHaveBeenCalledTimes(1)
+    expect(calls.refetchList).toHaveBeenCalledTimes(1)
+
+    // 同一对日期的重复渲染不会无限重取。
+    controller.sync(mismatch, calls)
+    controller.sync(mismatch, calls)
+    expect(calls.retrySystemDate).toHaveBeenCalledTimes(1)
+    expect(calls.refetchList).toHaveBeenCalledTimes(1)
+
+    // 另一个旧快照仍可再尝试一次，但总次数有上限。
+    controller.sync({ ...mismatch, snapshot: '2026-12-30' }, calls)
+    expect(calls.retrySystemDate).toHaveBeenCalledTimes(MAX_SYSTEM_DATE_RECALIBRATIONS)
+    expect(calls.refetchList).toHaveBeenCalledTimes(MAX_SYSTEM_DATE_RECALIBRATIONS)
+    controller.sync({ ...mismatch, snapshot: '2026-12-29' }, calls)
+    expect(calls.retrySystemDate).toHaveBeenCalledTimes(MAX_SYSTEM_DATE_RECALIBRATIONS)
+    expect(calls.refetchList).toHaveBeenCalledTimes(MAX_SYSTEM_DATE_RECALIBRATIONS)
+
+    // 快照与客户端日期对齐后清零，后续新的不一致仍可进行新的一轮有界校准。
+    controller.sync({ ...mismatch, snapshot: '2027-01-01' }, calls)
+    expect(controller.sync(mismatch, calls).recalibrated).toBe(true)
+    expect(calls.retrySystemDate).toHaveBeenCalledTimes(MAX_SYSTEM_DATE_RECALIBRATIONS + 1)
+    expect(calls.refetchList).toHaveBeenCalledTimes(MAX_SYSTEM_DATE_RECALIBRATIONS + 1)
+    controller.dispose()
+  })
+
+  it('gives each new client date its own bounded calibration budget', () => {
+    const controller = createSystemDateSync()
+    const calls = actions()
+    const mismatch: SystemDateSyncInput = {
+      systemBlocked: false,
+      localDate: '2027-01-01',
+      snapshot: '2026-12-31',
+      timeZoneKey: 'iana:Asia/Shanghai',
+      systemStale: false,
+    }
+    controller.sync(mismatch, calls)
+    controller.sync({ ...mismatch, snapshot: '2026-12-30' }, calls)
+    controller.sync({ ...mismatch, snapshot: '2026-12-29' }, calls)
+    expect(calls.retrySystemDate).toHaveBeenCalledTimes(MAX_SYSTEM_DATE_RECALIBRATIONS)
+
+    const nextDay = { ...mismatch, localDate: '2027-01-02', snapshot: '2027-01-01' }
+    expect(controller.sync(nextDay, calls).recalibrated).toBe(true)
+    expect(calls.retrySystemDate).toHaveBeenCalledTimes(MAX_SYSTEM_DATE_RECALIBRATIONS + 1)
+    controller.dispose()
+  })
+
+  it('does not double refetch when recalibration already refetched the list', () => {
+    const controller = createSystemDateSync()
+    const calls = actions()
+    controller.sync(aligned, calls)
+
+    const next: SystemDateSyncInput = {
+      ...aligned,
+      localDate: '2026-12-26',
+      snapshot: '2026-12-25',
+      snapshotTimeZoneKey: undefined,
+      timeZoneKey: 'iana:UTC',
+      systemStale: true,
+    }
+    expect(controller.sync(next, calls)).toEqual({
+      recalibrated: true,
+      refreshedForSystem: false,
+    })
+    expect(calls.retrySystemDate).toHaveBeenCalledTimes(1)
+    expect(calls.refetchList).toHaveBeenCalledTimes(1)
+    controller.dispose()
   })
 
   it('rechecks after a bounded delay when the server date is behind and uses the fresh refetch', () => {

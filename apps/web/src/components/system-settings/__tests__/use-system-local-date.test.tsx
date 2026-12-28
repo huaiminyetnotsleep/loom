@@ -23,6 +23,7 @@ vi.mock('../use-system-settings', () => ({
 }))
 
 let captured: { localDate: string | null } | undefined
+let systemCaptured: ReturnType<typeof useSystemLocalDate> | undefined
 
 function LocalDateConsumer() {
   captured = { localDate: useLocalCalendarDate(mocks.system.timeZone) }
@@ -30,7 +31,7 @@ function LocalDateConsumer() {
 }
 
 function SystemLocalDateConsumer() {
-  captured = useSystemLocalDate()
+  systemCaptured = useSystemLocalDate()
   return null
 }
 
@@ -49,6 +50,7 @@ beforeEach(() => {
     showError: false,
   }
   captured = undefined
+  systemCaptured = undefined
 })
 
 afterEach(() => {
@@ -87,11 +89,12 @@ describe('useLocalCalendarDate', () => {
 describe('useSystemLocalDate', () => {
   it('exposes shared status, time zone, retry and the local date together', () => {
     renderToStaticMarkup(<SystemLocalDateConsumer />)
-    expect(captured).toMatchObject({
+    expect(systemCaptured).toMatchObject({
       status: 'ready',
       timeZone: { kind: 'iana', name: 'Asia/Shanghai' },
       localDate: '2026-01-16',
     })
+    expect(systemCaptured?.retry).toBe(mocks.system.retry)
   })
 
   it('returns a null local date while loading or in error while preserving retry access', () => {
@@ -103,13 +106,15 @@ describe('useSystemLocalDate', () => {
       showError: true,
     }
     renderToStaticMarkup(<SystemLocalDateConsumer />)
-    expect(captured).toMatchObject({
+    expect(systemCaptured).toMatchObject({
       status: 'error',
       timeZone: null,
       localDate: null,
       errorKind: 'unavailable',
     })
-    expect(typeof mocks.system.retry).toBe('function')
+    expect(systemCaptured?.retry).toBe(mocks.system.retry)
+    systemCaptured?.retry()
+    expect(mocks.system.retry).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the last synced local date while exposing stale refresh state downstream', () => {
@@ -121,7 +126,7 @@ describe('useSystemLocalDate', () => {
       showError: true,
     }
     renderToStaticMarkup(<SystemLocalDateConsumer />)
-    expect(captured).toMatchObject({
+    expect(systemCaptured).toMatchObject({
       status: 'ready',
       timeZone: { kind: 'iana', name: 'Asia/Shanghai' },
       localDate: '2026-01-16',

@@ -43,10 +43,16 @@ describe('operation log list defaults', () => {
     const todayParams = toOperationLogListParams(withState({ range: 'today' }))
     expect(todayParams).toMatchObject({ range: 'today' })
     expect(todayParams).not.toHaveProperty('tzOffset')
+    expect(todayParams).toStrictEqual({
+      range: 'today',
+      result: undefined,
+      module: undefined,
+      action: undefined,
+      q: undefined,
+      page: 1,
+      pageSize: 20,
+    })
     expect(toOperationLogListParams(withState({ range: '14d' }))).not.toHaveProperty('tzOffset')
-    expect(Object.values(toOperationLogListParams(withState({ range: 'today' })))).not.toContain(
-      'tzOffset',
-    )
   })
 
   it('includes selected filters and committed search without blank values', () => {

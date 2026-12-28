@@ -31,10 +31,10 @@ import {
   OPERATION_LOGS_PAGE_SIZE_OPTIONS,
   hasActiveOperationLogFilters,
 } from '@/components/operation-logs/operation-log-list-query'
-import { operationLogTimeZoneErrorKind } from '@/components/operation-logs/operation-log-query'
 import { useOperationLogList } from '@/components/operation-logs/use-operation-log-list'
-import { describeSystemSettingsRefreshError } from '@/components/system-settings/system-settings-errors'
 import { SystemTimeZoneError } from '@/components/system-settings/SystemTimeZoneError'
+import { SystemTimeZoneRefreshError } from '@/components/system-settings/SystemTimeZoneRefreshError'
+import { systemTimeZoneApiErrorKind } from '@/components/system-settings/system-settings-errors'
 import { effectiveTimeZoneKey } from '@/components/system-settings/time-zone-options'
 import { useSystemDateSync } from '@/components/system-settings/use-system-date-sync'
 import { useSystemLocalDate } from '@/components/system-settings/use-system-local-date'
@@ -111,7 +111,7 @@ export default function OperationLogsPage() {
   const listRetry = useQueryRetry(query, listRetryScope)
   const listFailed = listRetry.showError || listInvalidResponse
   // 只有明确的时区 ApiError.code 才进入系统时区错误态；其余 500 保持通用列表失败。
-  const listTimeZoneErrorKind = operationLogTimeZoneErrorKind(query.isError ? query.error : null)
+  const listTimeZoneErrorKind = systemTimeZoneApiErrorKind(query.isError ? query.error : null)
 
   // 日期/时区同步：服务端快照与客户端不一致时有界重新校准；系统设置从 stale 恢复
   // 且日期未变时重取列表。列表查询键已含时区，切区时变键会自动发起新请求。
@@ -187,10 +187,8 @@ export default function OperationLogsPage() {
         </p>
       )}
       {!systemBlocked && systemDate.stale && systemDate.refreshErrorKind !== null && (
-        <QueryErrorState
-          variant="compact"
-          title="未能刷新系统时区。"
-          description={describeSystemSettingsRefreshError(systemDate.refreshErrorKind)}
+        <SystemTimeZoneRefreshError
+          refreshErrorKind={systemDate.refreshErrorKind}
           onRetry={systemDate.retry}
           retrying={systemDate.retrying}
           className="mb-4 shrink-0"

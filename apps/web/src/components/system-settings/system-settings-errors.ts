@@ -34,6 +34,20 @@ export class StaleSystemSettingsSaveError extends Error {
   }
 }
 
+/** 明确的系统时区异常错误码对应的提示类别；其余错误（含伪对象）返回 null。 */
+export type SystemTimeZoneApiErrorKind = 'corrupted' | 'unavailable'
+
+/**
+ * 只有 `ApiError` 且错误码明确为系统时区异常时才归为时区错误；
+ * 其余 500/404、网络错误或伪对象保持调用方原有的通用失败处理。
+ */
+export function systemTimeZoneApiErrorKind(error: unknown): SystemTimeZoneApiErrorKind | null {
+  if (!(error instanceof ApiError)) return null
+  if (error.code === 'system_timezone_corrupted') return 'corrupted'
+  if (error.code === 'system_timezone_unavailable') return 'unavailable'
+  return null
+}
+
 function isAbortError(error: unknown): boolean {
   return (
     typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
@@ -49,8 +63,8 @@ export function classifySystemSettingsError(error: unknown): SystemSettingsError
   if (isAbortError(error)) return 'cancelled'
   if (error instanceof ApiError) {
     if (error.status === 401 || error.code === 'unauthorized') return 'unauthorized'
-    if (error.code === 'system_timezone_corrupted') return 'corrupted'
-    if (error.code === 'system_timezone_unavailable') return 'unavailable'
+    const timeZoneErrorKind = systemTimeZoneApiErrorKind(error)
+    if (timeZoneErrorKind !== null) return timeZoneErrorKind
     if (error.code === 'invalid_request' || error.code === 'invalid_input') return 'invalid'
     if (error.status >= 500) return 'unavailable'
     return 'unknown'

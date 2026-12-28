@@ -89,18 +89,15 @@ function mismatchKey(input: SystemDateSyncInput): string | null {
   return `${input.localDate}|${input.snapshot}|${input.snapshotTimeZoneKey ?? ''}`
 }
 
-function isAligned(input: SystemDateSyncInput): boolean {
-  return (
-    !input.systemBlocked &&
-    input.localDate !== null &&
-    input.snapshot !== null &&
-    input.snapshot === input.localDate &&
-    snapshotZoneMatches(input)
-  )
+function isAligned(input: SystemDateSyncInput, key: string | null): boolean {
+  // mismatchKey 非空已保证未阻断且客户端日期与快照都存在。
+  return key !== null && input.snapshot === input.localDate && snapshotZoneMatches(input)
 }
 
 /** 服务端快照日期早于客户端当地日期（典型为客户端时钟略快）。 */
-function isServerDateBehind(input: SystemDateSyncInput): boolean {
+function isServerDateBehind(
+  input: SystemDateSyncInput,
+): input is SystemDateSyncInput & { localDate: string } {
   return input.localDate !== null && input.snapshot !== null && input.snapshot < input.localDate
 }
 
@@ -148,7 +145,7 @@ export function createSystemDateSync(
   const scheduleRecheck = (input: SystemDateSyncInput, key: string) => {
     if (pending !== null || disposed) return
     if (attempts >= MAX_SYSTEM_DATE_RECALIBRATIONS) return
-    if (!isServerDateBehind(input) || input.localDate === null) return
+    if (!isServerDateBehind(input)) return
     const localDate = input.localDate
     const timeZoneKey = input.timeZoneKey
     const token = Symbol('system-date-recheck')
@@ -160,9 +157,9 @@ export function createSystemDateSync(
       if (actions === null || live === null) return
       if (attempts >= MAX_SYSTEM_DATE_RECALIBRATIONS) return
       if (
-        live.systemBlocked ||
         live.localDate !== localDate ||
         live.timeZoneKey !== timeZoneKey ||
+        // 阻断或日期/快照缺失时 mismatchKey 为 null，不可能等于排定时保存的非空 key。
         mismatchKey(live) !== key ||
         !isServerDateBehind(live)
       ) {
@@ -185,7 +182,7 @@ export function createSystemDateSync(
       lastInput = { ...input }
 
       const key = mismatchKey(input)
-      const aligned = isAligned(input)
+      const aligned = isAligned(input, key)
       const activeMismatch = key !== null && !aligned
       if (pending !== null) {
         if (
@@ -205,12 +202,8 @@ export function createSystemDateSync(
       }
 
       let recalibrated = false
-      if (
-        key !== null &&
-        !input.systemBlocked &&
-        input.localDate !== null &&
-        input.snapshot !== null
-      ) {
+      // mismatchKey 非空已保证未阻断且客户端日期与快照都存在。
+      if (key !== null) {
         if (aligned) {
           attempts = 0
           lastAttemptKey = null
