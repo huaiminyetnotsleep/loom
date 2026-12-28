@@ -554,6 +554,9 @@ export function notificationChannelHint({ type, config }: NotificationChannelTyp
 // 通知设置
 // ---------------------------------------------------------------------------
 
+/** app_settings 中通知设置的固定键；系统时区兼容读取与通知服务共用。 */
+export const NOTIFICATION_SETTINGS_KEY = 'notifications.settings'
+
 /** 提醒时刻（本地时间）格式 HH:mm；默认每天 09:00。 */
 export const NOTIFICATION_REMINDER_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
 const reminderTimeSchema = z

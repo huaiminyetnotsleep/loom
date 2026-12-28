@@ -25,6 +25,8 @@ export function createNotificationRoutes(
     invalid_request: 400,
     channel_not_found: 404,
     channel_limit_reached: 409,
+    system_timezone_corrupted: 500,
+    system_timezone_unavailable: 500,
   })
 
   routes.get('/api/notification-settings', async (c) => {

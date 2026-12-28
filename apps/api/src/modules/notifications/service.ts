@@ -9,6 +9,7 @@ import {
 } from '@loom/database/notifications'
 import {
   NOTIFICATION_CHANNEL_TYPE_LABELS,
+  NOTIFICATION_SETTINGS_KEY,
   isNotificationChannelType,
   notificationChannelCreateSchema,
   notificationChannelHint,
@@ -41,9 +42,10 @@ import {
   type ServiceResult,
 } from '../shared/service-result.js'
 import { warnFixed } from '../shared/warn.js'
+import { notificationSaveTzOffsetPolicy } from '../system-settings/service.js'
 
-/** 通知设置存在 app_settings 的固定键下，值即设置对象的 JSON。 */
-export const NOTIFICATION_SETTINGS_KEY = 'notifications.settings'
+/** 通知设置存在 app_settings 的固定键下，值即设置对象的 JSON；键常量与系统时区兼容读取共用。 */
+export { NOTIFICATION_SETTINGS_KEY }
 
 /** 已存设置损坏（非法 JSON 或不合契约）时的唯一固定告警，不含那一行的内容。 */
 export const NOTIFICATION_SETTINGS_CORRUPTED_WARNING =
@@ -53,7 +55,11 @@ export const NOTIFICATION_SETTINGS_CORRUPTED_WARNING =
 export const NOTIFICATION_CHANNEL_CHANGE_ENQUEUE_FAILURE_WARNING = '通知渠道变更后的通知入队失败'
 
 export type NotificationServiceError =
-  'invalid_request' | 'channel_not_found' | 'channel_limit_reached'
+  | 'invalid_request'
+  | 'channel_not_found'
+  | 'channel_limit_reached'
+  | 'system_timezone_corrupted'
+  | 'system_timezone_unavailable'
 
 export type NotificationServiceResult<T> = ServiceResult<T, NotificationServiceError>
 
@@ -263,10 +269,23 @@ export function createNotificationService(db: Database, options: NotificationSer
       const parsed = notificationSettingsSchema.safeParse(body)
       if (!parsed.success)
         return { ok: false, error: 'invalid_request', issues: zodIssues(parsed.error) }
+      // 旧库尚无系统时区键时，保存通知设置不得让生效时区随浏览器传入的 tzOffset 漂移：
+      // 保留已保存的旧偏移，没有旧偏移则省略该字段以保持 UTC。新库/已设全局键时按原样保存。
+      // 无法确定旧偏移或读取失败时在写入/取消待发前返回错误。
+      const policyResult = await notificationSaveTzOffsetPolicy(db)
+      if (!policyResult.ok) return { ok: false, error: policyResult.error }
+      const policy = policyResult.value
+      const { enabled, reminderTime, categories, siteUrl } = parsed.data
+      const stored =
+        policy.kind === 'unchanged'
+          ? parsed.data
+          : policy.kind === 'preserve-offset'
+            ? { ...parsed.data, tzOffset: policy.offsetMinutes }
+            : { enabled, reminderTime, categories, siteUrl }
       const nowIso = now().toISOString()
-      await settingsStore.set(NOTIFICATION_SETTINGS_KEY, JSON.stringify(parsed.data), nowIso)
+      await settingsStore.set(NOTIFICATION_SETTINGS_KEY, JSON.stringify(stored), nowIso)
       if (!parsed.data.enabled) await recordsRepo.cancelAllPending(nowIso)
-      return { ok: true, value: parsed.data }
+      return { ok: true, value: parseNotificationSettings(stored) }
     },
 
     /** 全部渠道，按创建时间从早到晚，附带各自最近一条通知记录概要。 */

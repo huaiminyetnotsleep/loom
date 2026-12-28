@@ -1,6 +1,6 @@
 import type { ServiceIssues } from './service-result.js'
 
-export type ServiceErrorStatus = 400 | 404 | 409
+export type ServiceErrorStatus = 400 | 404 | 409 | 500
 
 /**
  * 生成把服务层错误映射为 HTTP 响应的处理器。
