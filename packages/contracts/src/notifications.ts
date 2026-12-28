@@ -609,6 +609,14 @@ export const notificationSettingsSchema = z.object({
 })
 export type NotificationSettings = z.infer<typeof notificationSettingsSchema>
 
+/**
+ * PUT /api/notification-settings 的请求体：时区由系统设置决定，新客户端不再发送 tzOffset；
+ * 仍兼容旧客户端提交合法的 tzOffset，服务端按保存策略决定是否保留到旧数据中。
+ */
+export type NotificationSettingsUpdateInput = Omit<NotificationSettings, 'tzOffset'> & {
+  tzOffset?: number
+}
+
 /** 数据库里没有设置记录或记录为空时使用的默认设置。 */
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   enabled: false,

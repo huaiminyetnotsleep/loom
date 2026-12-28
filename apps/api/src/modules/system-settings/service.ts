@@ -44,9 +44,8 @@ export interface SystemSettingsServiceOptions {
   now?: () => Date
 }
 
-type ReadableLegacyTimeZone = { kind: 'none' } | { kind: 'offset'; offsetMinutes: number }
-
-type LegacyTimeZone = ReadableLegacyTimeZone | { kind: 'corrupted' }
+type LegacyTimeZone =
+  { kind: 'none' } | { kind: 'offset'; offsetMinutes: number } | { kind: 'corrupted' }
 
 /** 解析本服务写入的存储值：必须是 JSON 字符串且为合法可写时区；否则视为损坏。 */
 const parseStoredTimeZone = (raw: string): TimeZoneSetting | null => {
@@ -83,23 +82,53 @@ const parseLegacyNotificationTimeZone = (raw: string | null): LegacyTimeZone => 
   return { kind: 'offset', offsetMinutes: offset.offsetMinutes }
 }
 
-/** 读取并解析旧通知设置时区；存储异常与损坏统一输出固定告警并返回可辨别错误。 */
-async function readLegacyNotificationTimeZone(
-  store: ReturnType<typeof appSettings>,
-): Promise<SystemTimeZoneReadResult<ReadableLegacyTimeZone>> {
-  let raw: string | null
-  try {
-    raw = await store.get(NOTIFICATION_SETTINGS_KEY)
-  } catch {
-    warnFixed(SYSTEM_TIME_ZONE_STORAGE_FAILURE_WARNING)
-    return { ok: false, error: 'system_timezone_unavailable' }
+const resolveStoredTimeZone = (raw: string): EffectiveTimeZoneResult => {
+  const setting = parseStoredTimeZone(raw)
+  if (setting === null) {
+    warnFixed(SYSTEM_TIME_ZONE_CORRUPTED_WARNING)
+    return { ok: false, error: 'system_timezone_corrupted' }
   }
+  return { ok: true, value: setting }
+}
+
+const resolveLegacyNotificationTimeZone = (raw: string | null): EffectiveTimeZoneResult => {
   const legacy = parseLegacyNotificationTimeZone(raw)
   if (legacy.kind === 'corrupted') {
     warnFixed(LEGACY_TIME_ZONE_CORRUPTED_WARNING)
     return { ok: false, error: 'system_timezone_corrupted' }
   }
-  return { ok: true, value: legacy }
+  return {
+    ok: true,
+    value:
+      legacy.kind === 'none'
+        ? UTC_TIME_ZONE
+        : { kind: 'fixed-offset', offsetMinutes: legacy.offsetMinutes },
+  }
+}
+
+/** 读取旧通知设置的原始文本；存储异常输出固定告警并返回可辨别错误。 */
+async function readLegacyNotificationRaw(
+  store: ReturnType<typeof appSettings>,
+): Promise<SystemTimeZoneReadResult<string | null>> {
+  try {
+    return { ok: true, value: await store.get(NOTIFICATION_SETTINGS_KEY) }
+  } catch {
+    warnFixed(SYSTEM_TIME_ZONE_STORAGE_FAILURE_WARNING)
+    return { ok: false, error: 'system_timezone_unavailable' }
+  }
+}
+
+/**
+ * 从已读取的两行原始值解析生效时区，不再访问数据库；供需要两键同一快照的读取复用。
+ * 优先全局键；不存在时只解析传入的旧通知设置原文（含缺失、实际 0、非法值与 JSON null 区分）。
+ */
+export function resolveEffectiveTimeZoneFromRaw(
+  systemRaw: string | null,
+  notificationSettingsRaw: string | null,
+): EffectiveTimeZoneResult {
+  return systemRaw !== null
+    ? resolveStoredTimeZone(systemRaw)
+    : resolveLegacyNotificationTimeZone(notificationSettingsRaw)
 }
 
 /**
@@ -118,20 +147,11 @@ export async function readEffectiveTimeZone(db: Database): Promise<EffectiveTime
     warnFixed(SYSTEM_TIME_ZONE_STORAGE_FAILURE_WARNING)
     return { ok: false, error: 'system_timezone_unavailable' }
   }
-  if (raw !== null) {
-    const setting = parseStoredTimeZone(raw)
-    if (setting === null) {
-      warnFixed(SYSTEM_TIME_ZONE_CORRUPTED_WARNING)
-      return { ok: false, error: 'system_timezone_corrupted' }
-    }
-    return { ok: true, value: setting }
-  }
+  if (raw !== null) return resolveStoredTimeZone(raw)
 
-  const legacy = await readLegacyNotificationTimeZone(store)
-  if (!legacy.ok) return legacy
-  return legacy.value.kind === 'none'
-    ? { ok: true, value: UTC_TIME_ZONE }
-    : { ok: true, value: { kind: 'fixed-offset', offsetMinutes: legacy.value.offsetMinutes } }
+  const legacyRaw = await readLegacyNotificationRaw(store)
+  if (!legacyRaw.ok) return legacyRaw
+  return resolveLegacyNotificationTimeZone(legacyRaw.value)
 }
 
 /**
@@ -163,12 +183,14 @@ export async function notificationSaveTzOffsetPolicy(
     return { ok: false, error: 'system_timezone_unavailable' }
   }
   if (systemRaw !== null) return { ok: true, value: { kind: 'unchanged' } }
-  const legacy = await readLegacyNotificationTimeZone(store)
+  const legacyRaw = await readLegacyNotificationRaw(store)
+  if (!legacyRaw.ok) return legacyRaw
+  const legacy = resolveLegacyNotificationTimeZone(legacyRaw.value)
   if (!legacy.ok) return legacy
   return {
     ok: true,
     value:
-      legacy.value.kind === 'offset'
+      legacy.value.kind === 'fixed-offset'
         ? { kind: 'preserve-offset', offsetMinutes: legacy.value.offsetMinutes }
         : { kind: 'preserve-without-offset' },
   }

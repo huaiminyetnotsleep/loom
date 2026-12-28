@@ -8,6 +8,7 @@ import { NotificationChannelsSection } from '@/components/notifications/Notifica
 import { NotificationSettingsSection } from '@/components/notifications/NotificationSettingsSection'
 import { useNotificationChannels } from '@/components/notifications/use-notification-channels'
 import { useNotificationSettings } from '@/components/notifications/use-notification-settings'
+import { useSystemTimeZone } from '@/components/system-settings/use-system-settings'
 
 /** 渠道尚未加载时的稳定空数组，避免每次渲染都产生新数组。 */
 const EMPTY_CHANNELS: readonly NotificationChannelDto[] = []
@@ -15,13 +16,16 @@ const EMPTY_CHANNELS: readonly NotificationChannelDto[] = []
 /**
  * 通知设置页：上方「提醒设置」保存总开关、每天提醒时间与关键操作通知分类，
  * 下方「通知渠道」在宽屏用表格、窄屏用卡片管理渠道，并通过弹窗新建、编辑与确认删除。
- * 两组查询各自失败提示与重试，互不影响。
+ * 两组查询各自失败提示与重试，互不影响；系统时区统一由 useSystemTimeZone 读取，
+ * 提醒时间说明与渠道最近发送时间都只按系统生效时区显示。
  */
 export default function NotificationsPage() {
   const settingsState = useNotificationSettings()
   const settingsRetry = useQueryRetry(settingsState.query)
   const channelsState = useNotificationChannels()
   const channelsRetry = useQueryRetry(channelsState.query)
+  const systemTimeZone = useSystemTimeZone()
+  const displayTimeZone = systemTimeZone.status === 'ready' ? systemTimeZone.timeZone : null
 
   const [formOpen, setFormOpen] = useState(false)
   const [formChannel, setFormChannel] = useState<NotificationChannelDto | null>(null)
@@ -57,10 +61,12 @@ export default function NotificationsPage() {
         onRetry={settingsRetry.retry}
         saving={settingsState.saving}
         onSave={settingsState.save}
+        systemTimeZone={systemTimeZone}
       />
       <NotificationChannelsSection
         enabled={settingsState.query.data?.enabled}
         channels={channelsState.query.data?.channels ?? EMPTY_CHANNELS}
+        timeZone={displayTimeZone}
         loading={channelsState.query.isPending}
         failed={channelsRetry.showError}
         retrying={channelsRetry.retrying}

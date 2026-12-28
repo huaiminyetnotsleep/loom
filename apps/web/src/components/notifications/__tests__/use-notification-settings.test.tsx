@@ -1,6 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { NotificationSettings } from '@loom/contracts/notifications'
+import type {
+  NotificationSettings,
+  NotificationSettingsUpdateInput,
+} from '@loom/contracts/notifications'
 import { notificationSettingsQueryKey } from '@/api'
 import { ApiError } from '@/api/client'
 import { useNotificationSettings } from '../use-notification-settings'
@@ -12,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   isPending: false,
   mutation: {} as {
-    mutationFn?: (input: NotificationSettings) => Promise<NotificationSettings>
+    mutationFn?: (input: NotificationSettingsUpdateInput) => Promise<NotificationSettings>
     onSuccess?: () => void
     onError?: (error: unknown) => void
   },
@@ -31,7 +34,7 @@ vi.mock('@tanstack/react-query', () => ({
     return { data: undefined, isPending: true }
   },
   useMutation: (options: {
-    mutationFn: (input: NotificationSettings) => Promise<NotificationSettings>
+    mutationFn: (input: NotificationSettingsUpdateInput) => Promise<NotificationSettings>
     onSuccess: () => void
     onError: (error: unknown) => void
   }) => {
@@ -55,10 +58,17 @@ const settings: NotificationSettings = {
   siteUrl: 'https://loom.example',
 }
 
+const updateInput: NotificationSettingsUpdateInput = {
+  enabled: settings.enabled,
+  reminderTime: settings.reminderTime,
+  categories: settings.categories,
+  siteUrl: settings.siteUrl,
+}
+
 let captured:
   | {
       query: { data: unknown; isPending: boolean }
-      save: (input: NotificationSettings) => Promise<boolean>
+      save: (input: NotificationSettingsUpdateInput) => Promise<boolean>
       saving: boolean
     }
   | undefined
@@ -98,15 +108,15 @@ describe('useNotificationSettings', () => {
     )
     renderToStaticMarkup(<Consumer />)
 
-    const first = captured?.save(settings)
-    const second = captured?.save(settings)
+    const first = captured?.save(updateInput)
+    const second = captured?.save(updateInput)
     await expect(second).resolves.toBe(false)
     expect(mocks.mutateAsync).toHaveBeenCalledTimes(1)
-    expect(mocks.mutateAsync).toHaveBeenCalledWith(settings)
+    expect(mocks.mutateAsync).toHaveBeenCalledWith(updateInput)
 
     resolvePending?.()
     await expect(first).resolves.toBe(true)
-    const third = captured?.save(settings)
+    const third = captured?.save(updateInput)
     expect(mocks.mutateAsync).toHaveBeenCalledTimes(2)
     resolvePending?.()
     await expect(third).resolves.toBe(true)
@@ -118,8 +128,9 @@ describe('useNotificationSettings', () => {
     mocks.mutateAsync.mockResolvedValue(saved)
     renderToStaticMarkup(<Consumer />)
 
-    await expect(mocks.mutation.mutationFn?.(settings)).resolves.toEqual(saved)
-    expect(mocks.update).toHaveBeenCalledWith(settings)
+    await expect(mocks.mutation.mutationFn?.(updateInput)).resolves.toEqual(saved)
+    expect(mocks.update).toHaveBeenCalledWith(updateInput)
+    expect(mocks.update.mock.calls[0]?.[0]).not.toHaveProperty('tzOffset')
     expect(mocks.invalidateQueries).toHaveBeenCalledWith({
       queryKey: notificationSettingsQueryKey,
     })
@@ -136,7 +147,7 @@ describe('useNotificationSettings', () => {
     mocks.mutateAsync.mockRejectedValue(error)
     renderToStaticMarkup(<Consumer />)
 
-    await expect(captured?.save(settings)).resolves.toBe(false)
+    await expect(captured?.save(updateInput)).resolves.toBe(false)
     mocks.mutation.onError?.(error)
     expect(mocks.toastError).toHaveBeenCalledWith('保存通知设置失败', {
       description: '请求内容无效，请检查填写内容',

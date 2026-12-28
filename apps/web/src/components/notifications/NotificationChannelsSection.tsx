@@ -4,6 +4,7 @@ import {
   NOTIFICATION_CHANNEL_LIMIT,
   type NotificationChannelDto,
 } from '@loom/contracts/notifications'
+import type { EffectiveTimeZone } from '@loom/contracts/time-zone'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -25,6 +26,8 @@ export interface NotificationChannelsSectionProps {
   /** 全局通知总开关；加载完成前为 undefined，为 false 时在顶部提示渠道不会发送。 */
   enabled: boolean | undefined
   channels: readonly NotificationChannelDto[]
+  /** 系统生效时区；未就绪或失败时为 null，用于按记录时刻的偏移显示最近发送时间。 */
+  timeZone: EffectiveTimeZone | null
   loading: boolean
   failed: boolean
   retrying: boolean
@@ -47,6 +50,7 @@ export interface NotificationChannelsSectionProps {
 export function NotificationChannelsSection({
   enabled,
   channels,
+  timeZone,
   loading,
   failed,
   retrying,
@@ -64,6 +68,7 @@ export function NotificationChannelsSection({
   const createBlocked = loading || failed || atLimit
   const listProps = {
     channels,
+    timeZone,
     togglingIds,
     testingIds,
     onToggle,

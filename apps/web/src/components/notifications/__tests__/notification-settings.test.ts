@@ -5,10 +5,6 @@ import {
 } from '@loom/contracts/notifications'
 import {
   buildSettingsSaveInput,
-  browserTimezoneNote,
-  contractTzOffset,
-  describeBrowserTimeZone,
-  formatUtcOffset,
   initialSettingsFormValues,
   settingsClientContext,
   validateReminderTime,
@@ -27,9 +23,9 @@ afterEach(() => {
 })
 
 const TZ_CASES = [
-  { timeZone: 'Asia/Shanghai', jsOffset: -480, expected: 480 },
-  { timeZone: 'America/New_York', jsOffset: 300, expected: -300 },
-  { timeZone: 'UTC', jsOffset: 0, expected: 0 },
+  { timeZone: 'Asia/Shanghai', jsOffset: -480 },
+  { timeZone: 'America/New_York', jsOffset: 300 },
+  { timeZone: 'UTC', jsOffset: 0 },
 ] as const
 
 /** 临时钉死进程时区，结束后恢复原值，避免断言依赖运行机器的时区。 */
@@ -75,129 +71,110 @@ describe('validateReminderTime', () => {
   })
 })
 
-describe('contractTzOffset', () => {
-  it('flips the sign of JS getTimezoneOffset so east is positive', () => {
-    // UTC+8 的浏览器 getTimezoneOffset 为 -480，契约口径应为 480。
-    expect(contractTzOffset(-480)).toBe(480)
-    // UTC-5 的浏览器 getTimezoneOffset 为 300，契约口径应为 -300。
-    expect(contractTzOffset(300)).toBe(-300)
-    expect(contractTzOffset(0)).toBe(0)
-  })
-})
-
 describe('settingsClientContext', () => {
-  it.each(TZ_CASES)(
-    'converts $timeZone to the east-positive tzOffset $expected with the provided origin',
-    ({ timeZone, jsOffset, expected }) => {
-      const context = withSystemTimeZone(timeZone, () => {
-        const now = new Date('2026-12-27T12:00:00.000Z')
-        // 先确认进程已按钉死的时区计算 JS 偏移，避免断言跟随运行环境。
-        expect(now.getTimezoneOffset()).toBe(jsOffset)
-        return settingsClientContext(now, 'https://loom.example')
-      })
-
-      expect(context.tzOffset).toBe(expected)
-      expect(context.siteUrl).toBe('https://loom.example')
-    },
-  )
-
-  it('returns positive zero rather than -0 in UTC', () => {
-    const context = withSystemTimeZone('UTC', () => {
-      const now = new Date('2026-12-27T12:00:00.000Z')
-      expect(now.getTimezoneOffset()).toBe(0)
-      return settingsClientContext(now, 'https://loom.example')
-    })
-
-    expect(Object.is(context.tzOffset, 0)).toBe(true)
-  })
-
   it('reads window.location.origin when no origin is passed', () => {
     vi.stubGlobal('window', { location: { origin: 'https://app.example' } })
 
-    const context = withSystemTimeZone('Asia/Shanghai', () => {
-      const now = new Date('2026-12-27T12:00:00.000Z')
-      expect(now.getTimezoneOffset()).toBe(-480)
-      return settingsClientContext(now)
-    })
+    expect(settingsClientContext()).toEqual({ siteUrl: 'https://app.example' })
+  })
 
-    expect(context).toEqual({
-      tzOffset: 480,
-      siteUrl: 'https://app.example',
+  it('uses an explicit origin over window.location.origin', () => {
+    vi.stubGlobal('window', { location: { origin: 'https://app.example' } })
+
+    expect(settingsClientContext('https://loom.example')).toEqual({
+      siteUrl: 'https://loom.example',
     })
   })
 
   it('keeps an explicit null origin as null even when window exists', () => {
     vi.stubGlobal('window', { location: { origin: 'https://app.example' } })
 
-    expect(settingsClientContext(new Date(), null).siteUrl).toBeNull()
+    expect(settingsClientContext(null).siteUrl).toBeNull()
   })
 
   it('returns a null siteUrl when there is no window', () => {
-    expect(settingsClientContext(new Date()).siteUrl).toBeNull()
+    expect(settingsClientContext().siteUrl).toBeNull()
   })
 })
 
 describe('buildSettingsSaveInput', () => {
-  it('assembles the PUT body with the given tzOffset and siteUrl', () => {
+  it('assembles the PUT body with siteUrl and without a browser tzOffset', () => {
     const input = buildSettingsSaveInput(
       {
         enabled: true,
         reminderTime: ' 09:15 ',
         categories: { auth: false, domains: true, sites: true, accounts: false },
       },
-      { tzOffset: 480, siteUrl: 'https://loom.example' },
+      { siteUrl: 'https://loom.example' },
     )
 
     expect(input).toEqual({
       enabled: true,
       reminderTime: '09:15',
-      tzOffset: 480,
       categories: { auth: false, domains: true, sites: true, accounts: false },
+      siteUrl: 'https://loom.example',
+    })
+    expect(input).not.toHaveProperty('tzOffset')
+  })
+
+  it.each(TZ_CASES)(
+    'omits tzOffset in $timeZone while preserving siteUrl',
+    ({ timeZone, jsOffset }) => {
+      const body = withSystemTimeZone(timeZone, () => {
+        const now = new Date('2026-12-27T12:00:00.000Z')
+        // 先确认进程已按钉死的时区计算 JS 偏移，再验证保存请求体不读取它。
+        expect(now.getTimezoneOffset()).toBe(jsOffset)
+        return buildSettingsSaveInput(
+          { ...initialSettingsFormValues(settings), reminderTime: '09:00' },
+          settingsClientContext('https://loom.example'),
+        )
+      })
+
+      expect(body).toEqual({
+        enabled: true,
+        reminderTime: '09:00',
+        categories: settings.categories,
+        siteUrl: 'https://loom.example',
+      })
+      expect(body).not.toHaveProperty('tzOffset')
+    },
+  )
+
+  it('keeps positive-zero UTC browsers from leaking a signed zero tzOffset into JSON', () => {
+    const body = withSystemTimeZone('UTC', () => {
+      const now = new Date('2026-12-27T12:00:00.000Z')
+      expect(now.getTimezoneOffset()).toBe(0)
+      return buildSettingsSaveInput(
+        initialSettingsFormValues(settings),
+        settingsClientContext('https://loom.example'),
+      )
+    })
+
+    expect(Object.keys(body)).not.toContain('tzOffset')
+    expect(JSON.parse(JSON.stringify(body))).toEqual({
+      enabled: true,
+      reminderTime: '08:30',
+      categories: settings.categories,
       siteUrl: 'https://loom.example',
     })
   })
 
-  it('preserves negative tzOffset (west of UTC) and a null siteUrl', () => {
+  it('preserves a disabled state and a null siteUrl', () => {
     const input = buildSettingsSaveInput(
       { ...initialSettingsFormValues(settings), enabled: false },
-      { tzOffset: -300, siteUrl: null },
+      { siteUrl: null },
     )
 
-    expect(input.tzOffset).toBe(-300)
     expect(input.siteUrl).toBeNull()
     expect(input.enabled).toBe(false)
+    expect(input).not.toHaveProperty('tzOffset')
   })
 
   it('does not share the categories object with the form values', () => {
     const values = initialSettingsFormValues(settings)
-    const input = buildSettingsSaveInput(values, { tzOffset: 0, siteUrl: null })
+    const input = buildSettingsSaveInput(values, { siteUrl: null })
 
     expect(input.categories).not.toBe(values.categories)
     expect(input.categories).toEqual(values.categories)
-  })
-})
-
-describe('timezone note formatting', () => {
-  it('formats positive, negative and half-hour offsets', () => {
-    expect(formatUtcOffset(480)).toBe('UTC+8')
-    expect(formatUtcOffset(-300)).toBe('UTC-5')
-    expect(formatUtcOffset(330)).toBe('UTC+5:30')
-    expect(formatUtcOffset(-210)).toBe('UTC-3:30')
-    expect(formatUtcOffset(0)).toBe('UTC+0')
-  })
-
-  it('formats the browser timezone note in the expected shape', () => {
-    expect(describeBrowserTimeZone('Asia/Shanghai', 480)).toBe(
-      '按你当前的时区 Asia/Shanghai (UTC+8)',
-    )
-  })
-
-  it('reads the resolved timezone and current offset from the runtime', () => {
-    const now = new Date()
-    const note = browserTimezoneNote(now)
-    const expectedOffset = formatUtcOffset(-now.getTimezoneOffset())
-
-    expect(note).toContain('按你当前的时区 ')
-    expect(note).toContain(`(${expectedOffset})`)
   })
 })

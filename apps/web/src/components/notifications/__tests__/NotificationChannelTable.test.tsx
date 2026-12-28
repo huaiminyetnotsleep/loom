@@ -5,14 +5,18 @@ import {
   NOTIFICATION_CHANNEL_TABLE_COLUMNS,
   NotificationChannelTable,
 } from '../NotificationChannelTable'
-import { makeChannel } from './fixtures'
+import { NEW_YORK_ZONE, SHANGHAI_ZONE, makeChannel } from './fixtures'
 
 const noop = vi.fn()
 
-const renderTable = (channels = [makeChannel()]) =>
+const renderTable = (
+  channels = [makeChannel()],
+  timeZone: Parameters<typeof NotificationChannelTable>[0]['timeZone'] = SHANGHAI_ZONE,
+) =>
   renderToStaticMarkup(
     <NotificationChannelTable
       channels={channels}
+      timeZone={timeZone}
       togglingIds={new Set()}
       testingIds={new Set()}
       onToggle={noop}
@@ -81,7 +85,7 @@ describe('NotificationChannelTable', () => {
     ])
 
     expect(markup).toContain(`dateTime="${sentAt}"`)
-    expect(markup).toContain(formatNotificationTime(sentAt))
+    expect(markup).toContain(formatNotificationTime(sentAt, SHANGHAI_ZONE))
     expect(markup).toContain(`dateTime="${failedAt}"`)
     expect(markup).toContain('失败：发送超时，请稍后重试')
     expect(markup).toContain('还没发送过')
@@ -115,6 +119,7 @@ describe('NotificationChannelTable', () => {
     const markup = renderToStaticMarkup(
       <NotificationChannelTable
         channels={[makeChannel({ id: 1, name: '测试中' }), makeChannel({ id: 2, name: '空闲' })]}
+        timeZone={SHANGHAI_ZONE}
         togglingIds={new Set([1])}
         testingIds={new Set([1])}
         onToggle={noop}
@@ -128,5 +133,48 @@ describe('NotificationChannelTable', () => {
     expect(markup).toContain('aria-label="发送测试 测试中"')
     expect(markup).toContain('aria-label="启用 测试中"')
     expect(markup).not.toMatch(/<button[^>]*\sdisabled=""/)
+  })
+
+  it('formats each recent send time with the configured timezone at that record instant', () => {
+    const winterAt = '2026-01-15T12:00:00.000Z'
+    const summerAt = '2026-07-15T12:00:00.000Z'
+    const markup = renderTable(
+      [
+        makeChannel({
+          id: 1,
+          name: '冬季',
+          lastDelivery: { status: 'sent', at: winterAt, error: null },
+        }),
+        makeChannel({
+          id: 2,
+          name: '夏季',
+          lastDelivery: { status: 'sent', at: summerAt, error: null },
+        }),
+      ],
+      NEW_YORK_ZONE,
+    )
+
+    expect(markup).toContain('2026-01-15 07:00:00')
+    expect(markup).toContain('2026-07-15 08:00:00')
+    expect(markup).toContain(`dateTime="${winterAt}"`)
+    expect(markup).toContain(`dateTime="${summerAt}"`)
+  })
+
+  it('shows a placeholder rather than a browser-local time while the system timezone is unavailable', () => {
+    const at = '2026-12-26T01:02:03.000Z'
+    const markup = renderTable(
+      [
+        makeChannel({
+          id: 1,
+          lastDelivery: { status: 'failed', at, error: 'timeout' },
+        }),
+      ],
+      null,
+    )
+
+    expect(markup).not.toContain(`dateTime="${at}"`)
+    expect(markup).not.toContain('2026-12-26')
+    expect(markup).toContain('aria-label="发送时间暂不可用"')
+    expect(markup).toContain('失败：发送超时，请稍后重试')
   })
 })

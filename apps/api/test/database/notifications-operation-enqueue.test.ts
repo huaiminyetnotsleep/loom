@@ -21,6 +21,7 @@ import {
   NOTIFICATION_CHANNEL_CHANGE_ENQUEUE_FAILURE_WARNING,
   NOTIFICATION_SETTINGS_KEY,
 } from '../../src/modules/notifications/service.js'
+import { SYSTEM_TIME_ZONE_KEY } from '../../src/modules/system-settings/service.js'
 import {
   OPERATION_LOG_ON_RECORDED_FAILURE_WARNING,
   type OperationLogCleanupController,
@@ -1632,6 +1633,34 @@ for (const [name, createFixture] of fixtures) {
           title: 'Loom 关键操作',
           lines: ['新建域名 unlinked.example'],
         })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'keeps enqueueing critical operation notifications while the system timezone setting is corrupted',
+      async () => {
+        const { app, channels } = await setup({
+          channels: [DEFAULT_CHANNELS[0]],
+          settings: { enabled: true },
+        })
+        const channel = channels[0]
+        if (!channel) throw new Error('missing channel')
+        await appSettings(fixture.db).set(
+          SYSTEM_TIME_ZONE_KEY,
+          JSON.stringify('Mars/Olympus'),
+          NOW_ISO,
+        )
+        const response = await post(app, '/api/auth/login', { password: PASSWORD })
+        expect(response.status).toBe(200)
+        const log = await expectOperationNotification(fixture.db, [channel.id], {
+          module: 'auth',
+          action: 'login',
+          line: '登录成功',
+        })
+        const rows = await recordsForEvent(fixture.db, `op:${log.id}`)
+        expect(rows).toHaveLength(1)
+        expect(rows.every((row) => row.event_type === 'operation')).toBe(true)
       },
       slowTimeout.timeout,
     )

@@ -89,11 +89,10 @@ const corruptedSettings = (): never => {
 }
 
 /**
- * 读取通知设置：没有记录用默认设置；已存的那一行不是合法 JSON、不是对象，
+ * 解析已读出的通知设置原文：没有记录用默认设置；已存的那一行不是合法 JSON、不是对象，
  * 或不符合契约时都不能静默降级为默认值，输出固定告警后抛出。
  */
-export async function readNotificationSettings(db: Database): Promise<NotificationSettings> {
-  const raw = await appSettings(db).get(NOTIFICATION_SETTINGS_KEY)
+export function parseStoredNotificationSettings(raw: string | null): NotificationSettings {
   if (raw === null) return parseNotificationSettings(null)
   let value: unknown
   try {
@@ -109,6 +108,12 @@ export async function readNotificationSettings(db: Database): Promise<Notificati
   } catch {
     return corruptedSettings()
   }
+}
+
+/** 读取通知设置：没有记录用默认设置；已存设置损坏时输出固定告警后抛出。 */
+export async function readNotificationSettings(db: Database): Promise<NotificationSettings> {
+  const raw = await appSettings(db).get(NOTIFICATION_SETTINGS_KEY)
+  return parseStoredNotificationSettings(raw)
 }
 
 const channelTypeOf = (body: unknown): NotificationChannelType | null => {

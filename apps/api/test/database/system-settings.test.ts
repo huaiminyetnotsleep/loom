@@ -3,6 +3,7 @@ import {
   DEFAULT_NOTIFICATION_SETTINGS,
   NOTIFICATION_SETTINGS_KEY,
   notificationSettingsSchema,
+  type NotificationSettings,
 } from '@loom/contracts/notifications'
 import { SYSTEM_TIME_ZONE_INVALID_MESSAGE } from '@loom/contracts/system-settings'
 import type { EffectiveTimeZone } from '@loom/contracts/time-zone'
@@ -1371,6 +1372,152 @@ for (const [engine, createFixture] of fixtures) {
           expect((await readNotificationSettings(db)).tzOffset).toBe(-300)
           const system = await call(app, 'GET', PATH, { cookie })
           expect(await system.json()).toEqual({ timeZone: iana('Asia/Shanghai') })
+        })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'saves web notification settings without tzOffset while preserving reminder time and effective timezone',
+      async () => {
+        // 已有全局时区：新前端只改分类与站点地址，提醒时间与系统时区不变。
+        await withFixture(createFixture, async ({ db }) => {
+          const app = createTestApp(db)
+          const cookie = await setupAdmin(app, { timeZone: 'Asia/Shanghai' })
+          await seedNotificationSettings(db, {
+            ...DEFAULT_NOTIFICATION_SETTINGS,
+            enabled: true,
+            reminderTime: '08:30',
+            tzOffset: 480,
+            siteUrl: 'https://old.example',
+          })
+          const categories = { auth: true, domains: false, sites: true, accounts: true }
+          const saved = await call(app, 'PUT', '/api/notification-settings', {
+            cookie,
+            body: {
+              enabled: true,
+              reminderTime: '08:30',
+              categories,
+              siteUrl: 'https://new.example',
+            },
+          })
+          expect(saved.status).toBe(200)
+          const body = (await saved.json()) as NotificationSettings
+          expect(body).toMatchObject({
+            enabled: true,
+            reminderTime: '08:30',
+            categories,
+            siteUrl: 'https://new.example',
+          })
+          const stored = JSON.parse(
+            (await settingRow(db, NOTIFICATION_SETTINGS_KEY))?.value ?? 'null',
+          ) as NotificationSettings
+          expect(stored).toMatchObject({
+            reminderTime: '08:30',
+            categories,
+            siteUrl: 'https://new.example',
+          })
+          expect((await settingRow(db, SYSTEM_TIME_ZONE_KEY))?.value).toBe(
+            JSON.stringify('Asia/Shanghai'),
+          )
+          expect(await readEffectiveTimeZone(db)).toEqual({
+            ok: true,
+            value: iana('Asia/Shanghai'),
+          })
+          const system = await call(app, 'GET', PATH, { cookie })
+          expect(await system.json()).toEqual({ timeZone: iana('Asia/Shanghai') })
+        })
+
+        // 旧库已有真实偏移：新前端不发送 tzOffset，仍保留旧偏移而不漂移成 UTC 或浏览器值。
+        await withFixture(createFixture, async ({ db }) => {
+          const app = createTestApp(db)
+          const cookie = await setupAdmin(app)
+          await db.run('DELETE FROM app_settings WHERE key = ?', [SYSTEM_TIME_ZONE_KEY])
+          await seedNotificationSettings(db, {
+            ...DEFAULT_NOTIFICATION_SETTINGS,
+            enabled: true,
+            reminderTime: '08:30',
+            tzOffset: 480,
+            siteUrl: 'https://old.example',
+          })
+          const categories = { auth: true, domains: true, sites: false, accounts: true }
+          const saved = await call(app, 'PUT', '/api/notification-settings', {
+            cookie,
+            body: {
+              enabled: true,
+              reminderTime: '08:30',
+              categories,
+              siteUrl: 'https://new.example',
+            },
+          })
+          expect(saved.status).toBe(200)
+          const body = (await saved.json()) as NotificationSettings
+          expect(body).toMatchObject({
+            reminderTime: '08:30',
+            tzOffset: 480,
+            categories,
+            siteUrl: 'https://new.example',
+          })
+          const stored = JSON.parse(
+            (await settingRow(db, NOTIFICATION_SETTINGS_KEY))?.value ?? 'null',
+          ) as NotificationSettings
+          expect(stored.tzOffset).toBe(480)
+          expect(await settingRow(db, SYSTEM_TIME_ZONE_KEY)).toBeNull()
+          expect(await readEffectiveTimeZone(db)).toEqual({
+            ok: true,
+            value: fixed(480),
+          })
+        })
+
+        // 旧库原本没有偏移：新前端与旧客户端都不能让它悄悄变成固定 0 或浏览器偏移。
+        await withFixture(createFixture, async ({ db }) => {
+          const app = createTestApp(db)
+          const cookie = await setupAdmin(app)
+          await db.run('DELETE FROM app_settings WHERE key = ?', [SYSTEM_TIME_ZONE_KEY])
+          const categories = { auth: true, domains: true, sites: true, accounts: false }
+          const saved = await call(app, 'PUT', '/api/notification-settings', {
+            cookie,
+            body: {
+              enabled: true,
+              reminderTime: '08:30',
+              categories,
+              siteUrl: 'https://new.example',
+            },
+          })
+          expect(saved.status).toBe(200)
+          expect(await saved.json()).toMatchObject({
+            reminderTime: '08:30',
+            tzOffset: 0,
+            categories,
+            siteUrl: 'https://new.example',
+          })
+          const storedRaw = (await settingRow(db, NOTIFICATION_SETTINGS_KEY))?.value ?? 'null'
+          expect(JSON.parse(storedRaw)).not.toHaveProperty('tzOffset')
+          expect(await settingRow(db, SYSTEM_TIME_ZONE_KEY)).toBeNull()
+          expect(await readEffectiveTimeZone(db)).toEqual({ ok: true, value: UTC_ZONE })
+
+          const legacySaved = await call(app, 'PUT', '/api/notification-settings', {
+            cookie,
+            body: {
+              ...DEFAULT_NOTIFICATION_SETTINGS,
+              enabled: true,
+              reminderTime: '07:15',
+              tzOffset: -300,
+              categories,
+              siteUrl: 'https://legacy.example',
+            },
+          })
+          expect(legacySaved.status).toBe(200)
+          expect(await legacySaved.json()).toMatchObject({
+            reminderTime: '07:15',
+            tzOffset: 0,
+            categories,
+            siteUrl: 'https://legacy.example',
+          })
+          const afterLegacyRaw = (await settingRow(db, NOTIFICATION_SETTINGS_KEY))?.value ?? 'null'
+          expect(JSON.parse(afterLegacyRaw)).not.toHaveProperty('tzOffset')
+          expect(await settingRow(db, SYSTEM_TIME_ZONE_KEY)).toBeNull()
+          expect(await readEffectiveTimeZone(db)).toEqual({ ok: true, value: UTC_ZONE })
         })
       },
       slowTimeout.timeout,
