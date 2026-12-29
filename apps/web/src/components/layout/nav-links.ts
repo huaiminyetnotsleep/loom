@@ -3,6 +3,7 @@ import {
   Bell,
   Globe,
   KeyRound,
+  ListChecks,
   ScrollText,
   Settings,
   type LucideIcon,
@@ -34,6 +35,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { href: paths.systemSettings, label: '系统设置', icon: Settings },
       { href: paths.operationLogs, label: '操作日志', icon: ScrollText },
+      { href: paths.taskLogs, label: '任务日志', icon: ListChecks },
       { href: paths.notifications, label: '通知设置', icon: Bell },
     ],
   },

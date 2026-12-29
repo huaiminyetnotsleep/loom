@@ -9,6 +9,7 @@ import DomainsPage from '@/pages/DomainsPage'
 import SitesPage from '@/pages/SitesPage'
 import AccountsPage from '@/pages/AccountsPage'
 import OperationLogsPage from '@/pages/OperationLogsPage'
+import TaskLogsPage from '@/pages/TaskLogsPage'
 import NotificationsPage from '@/pages/NotificationsPage'
 import SystemSettingsPage from '@/pages/SystemSettingsPage'
 import { paths } from './paths'
@@ -38,6 +39,7 @@ export function AppRoutes() {
         <Route path={paths.sites} element={<SitesPage />} />
         <Route path={paths.accounts} element={<AccountsPage />} />
         <Route path={paths.operationLogs} element={<OperationLogsPage />} />
+        <Route path={paths.taskLogs} element={<TaskLogsPage />} />
         <Route path={paths.notifications} element={<NotificationsPage />} />
         <Route path={paths.systemSettings} element={<SystemSettingsPage />} />
       </Route>

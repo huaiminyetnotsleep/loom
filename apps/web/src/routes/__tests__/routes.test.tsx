@@ -34,6 +34,9 @@ vi.mock('@/pages/AccountsPage', () => ({ default: () => <div data-testid="accoun
 vi.mock('@/pages/OperationLogsPage', () => ({
   default: () => <div data-testid="operation-logs-page" />,
 }))
+vi.mock('@/pages/TaskLogsPage', () => ({
+  default: () => <div data-testid="task-logs-page" />,
+}))
 vi.mock('@/pages/NotificationsPage', () => ({
   default: () => <div data-testid="notifications-page" />,
 }))
@@ -77,6 +80,15 @@ describe('AppRoutes', () => {
     expect(markup).toContain('data-testid="layout"')
     expect(markup).toContain('data-testid="operation-logs-page"')
     expect(markup).not.toContain('data-testid="accounts-page"')
+  })
+
+  it('renders the task logs page inside the authed layout at /task-logs', () => {
+    const markup = renderAt('/task-logs')
+
+    expect(markup).toContain('data-testid="layout"')
+    expect(markup).toContain('data-testid="system-settings-gate"')
+    expect(markup).toContain('data-testid="task-logs-page"')
+    expect(markup).not.toContain('data-testid="operation-logs-page"')
   })
 
   it('renders the login route outside the authed layout and system settings gate', () => {
@@ -132,6 +144,15 @@ describe('AppRoutes', () => {
     const markup = renderAt('/logs')
 
     expect(markup).not.toContain('data-testid="operation-logs-page"')
+    expect(markup).not.toContain('data-testid="layout"')
+  })
+
+  it('never mounts the task logs page for unauthenticated visitors', () => {
+    mocks.auth = { initialized: true, isAuthenticated: false }
+
+    const markup = renderAt('/task-logs')
+
+    expect(markup).not.toContain('data-testid="task-logs-page"')
     expect(markup).not.toContain('data-testid="layout"')
   })
 
