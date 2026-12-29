@@ -46,6 +46,50 @@ export function validateReminderTime(value: string): string | null {
     : '提醒时间必须是 HH:mm 格式（例如 09:00）'
 }
 
+/** 界面提供的整点选项：00:00 到 23:00，每小时一个。 */
+export const NOTIFICATION_REMINDER_HOUR_OPTIONS: readonly string[] = Array.from(
+  { length: 24 },
+  (_, hour) => `${String(hour).padStart(2, '0')}:00`,
+)
+
+/** 旧版分钟值在界面上的标注后缀。 */
+export const LEGACY_REMINDER_TIME_SUFFIX = '（旧版时间）'
+
+/** 合法的非整点分钟值（旧库或旧客户端保存的 HH:mm），界面不自动舍入。 */
+export function isLegacyReminderTime(value: string): boolean {
+  const trimmed = value.trim()
+  return (
+    validateReminderTime(trimmed) === null && !NOTIFICATION_REMINDER_HOUR_OPTIONS.includes(trimmed)
+  )
+}
+
+/** 提醒时间在触发器与选项里的显示文案；旧版分钟值保留原值并标注。 */
+export function reminderTimeLabel(value: string): string {
+  const trimmed = value.trim()
+  return isLegacyReminderTime(trimmed) ? `${trimmed}${LEGACY_REMINDER_TIME_SUFFIX}` : trimmed
+}
+
+export interface ReminderTimeOption {
+  value: string
+  label: string
+}
+
+/**
+ * 提醒时间下拉选项：24 个整点，另把已保存的旧版分钟值（如 09:15）作为兼容选项放在最前，
+ * 让它能原样显示、保留或改选整点，不由界面自动舍入。
+ */
+export function reminderTimeOptions(savedReminderTime?: string | null): ReminderTimeOption[] {
+  const options: ReminderTimeOption[] = NOTIFICATION_REMINDER_HOUR_OPTIONS.map((value) => ({
+    value,
+    label: value,
+  }))
+  if (savedReminderTime && isLegacyReminderTime(savedReminderTime)) {
+    const legacy = savedReminderTime.trim()
+    options.unshift({ value: legacy, label: reminderTimeLabel(legacy) })
+  }
+  return options
+}
+
 export interface NotificationSettingsSaveContext {
   /** 当前站点的访问地址，后端用它拼接通知里的链接。 */
   siteUrl: string | null

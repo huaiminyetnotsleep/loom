@@ -6,6 +6,11 @@ import {
 import {
   buildSettingsSaveInput,
   initialSettingsFormValues,
+  isLegacyReminderTime,
+  LEGACY_REMINDER_TIME_SUFFIX,
+  NOTIFICATION_REMINDER_HOUR_OPTIONS,
+  reminderTimeLabel,
+  reminderTimeOptions,
   settingsClientContext,
   validateReminderTime,
 } from '../notification-settings'
@@ -68,6 +73,55 @@ describe('validateReminderTime', () => {
 
   it.each(['', '9:00', '24:00', '09:60', '09:00:00', '09', 'ab:cd'])('rejects %s', (value) => {
     expect(validateReminderTime(value)).toBe('提醒时间必须是 HH:mm 格式（例如 09:00）')
+  })
+})
+
+describe('reminder time hour options and legacy values', () => {
+  it('offers every whole hour from 00:00 to 23:00', () => {
+    expect(NOTIFICATION_REMINDER_HOUR_OPTIONS).toHaveLength(24)
+    expect(NOTIFICATION_REMINDER_HOUR_OPTIONS[0]).toBe('00:00')
+    expect(NOTIFICATION_REMINDER_HOUR_OPTIONS[23]).toBe('23:00')
+    for (const value of NOTIFICATION_REMINDER_HOUR_OPTIONS) {
+      expect(validateReminderTime(value), value).toBeNull()
+      expect(isLegacyReminderTime(value), value).toBe(false)
+    }
+  })
+
+  it('detects only valid non-whole-hour minute values as legacy', () => {
+    expect(isLegacyReminderTime('09:15')).toBe(true)
+    expect(isLegacyReminderTime('23:59')).toBe(true)
+    expect(isLegacyReminderTime('09:00')).toBe(false)
+    expect(isLegacyReminderTime('08:30')).toBe(true)
+    expect(isLegacyReminderTime('9:00')).toBe(false)
+    expect(isLegacyReminderTime('24:00')).toBe(false)
+    expect(reminderTimeLabel('09:15')).toBe(`09:15${LEGACY_REMINDER_TIME_SUFFIX}`)
+    expect(reminderTimeLabel('09:00')).toBe('09:00')
+  })
+
+  it('builds 24 hour options and keeps a saved legacy minute value unrounded as an extra option', () => {
+    const hoursOnly = reminderTimeOptions('09:00')
+    expect(hoursOnly).toHaveLength(24)
+    expect(hoursOnly.map((option) => option.value)).toEqual(NOTIFICATION_REMINDER_HOUR_OPTIONS)
+
+    expect(reminderTimeOptions()).toHaveLength(24)
+    expect(reminderTimeOptions('not-a-time')).toHaveLength(24)
+
+    const withLegacy = reminderTimeOptions('09:15')
+    expect(withLegacy).toHaveLength(25)
+    expect(withLegacy[0]).toEqual({ value: '09:15', label: `09:15${LEGACY_REMINDER_TIME_SUFFIX}` })
+    expect(withLegacy.slice(1).map((option) => option.value)).toEqual(
+      NOTIFICATION_REMINDER_HOUR_OPTIONS,
+    )
+    expect(withLegacy[10]?.value).toBe('09:00')
+  })
+
+  it('preserves a legacy reminder time through form values and save input', () => {
+    const legacySettings = { ...settings, reminderTime: '09:15' }
+    const values = initialSettingsFormValues(legacySettings)
+    expect(values.reminderTime).toBe('09:15')
+    const input = buildSettingsSaveInput(values, { siteUrl: null })
+    expect(input.reminderTime).toBe('09:15')
+    expect(input).not.toHaveProperty('tzOffset')
   })
 })
 

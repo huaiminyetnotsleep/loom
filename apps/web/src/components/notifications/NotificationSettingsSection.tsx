@@ -1,12 +1,18 @@
-import { useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type {
   NotificationSettings,
   NotificationSettingsUpdateInput,
 } from '@loom/contracts/notifications'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { QueryErrorState } from '@/components/shared/QueryErrorState'
@@ -21,8 +27,10 @@ import {
   NOTIFICATION_CATEGORY_LABELS,
   buildSettingsSaveInput,
   initialSettingsFormValues,
+  isLegacyReminderTime,
+  reminderTimeLabel,
+  reminderTimeOptions,
   settingsClientContext,
-  validateReminderTime,
   type NotificationCategoryKey,
   type NotificationSettingsFormValues,
 } from './notification-settings'
@@ -86,8 +94,27 @@ function reminderTimeZoneNote(systemTimeZone: SystemTimeZoneState): string {
 }
 
 /**
- * 提醒设置：总开关、每天提醒时间（显示系统生效时区或旧版固定偏移，可前往系统设置）、
- * 关键操作通知的四个分类开关。保存时只发送设置与 siteUrl，不再发送浏览器时区偏移。
+ * 保存中只拦截会展开下拉、触发 Radix typeahead 改值或通过按钮默认行为提交的按键；
+ * Tab / Shift+Tab 以及其他导航快捷键放行，保留焦点与键盘导航。
+ */
+function blocksTimeSelectKeyWhileSaving(event: React.KeyboardEvent<HTMLButtonElement>): boolean {
+  if (event.key === 'Tab') return false
+  if (
+    event.key === 'Enter' ||
+    event.key === ' ' ||
+    event.key === 'ArrowUp' ||
+    event.key === 'ArrowDown'
+  ) {
+    return true
+  }
+  const hasModifier = event.ctrlKey || event.altKey || event.metaKey
+  return !hasModifier && event.key.length === 1
+}
+
+/**
+ * 提醒设置：总开关、每天提醒时间（整点下拉，显示系统生效时区或旧版固定偏移，可前往系统设置）、
+ * 关键操作通知的四个分类开关。旧版分钟值保留原样显示并可继续保存，不自动舍入。
+ * 保存时只发送设置与 siteUrl，不再发送浏览器时区偏移。
  * 系统时区加载失败或后台刷新失败只提示对应状态，不清空正在编辑的草稿，也不影响渠道区。
  */
 export function NotificationSettingsSection({
@@ -102,12 +129,27 @@ export function NotificationSettingsSection({
 }: NotificationSettingsSectionProps) {
   // 草稿为 null 时直接展示服务端当前值；用户改动后保留草稿，后台刷新或时区状态变化不会覆盖正在编辑的内容。
   const [draft, setDraft] = useState<NotificationSettingsFormValues | null>(null)
-  const [reminderError, setReminderError] = useState<string | null>(null)
-  const reminderInputRef = useRef<HTMLInputElement | null>(null)
+  const [timeSelectOpen, setTimeSelectOpen] = useState(false)
+
+  useEffect(() => {
+    if (saving) setTimeSelectOpen(false)
+  }, [saving])
 
   const serverValues = initialSettingsFormValues(settings)
   const values = draft ?? serverValues
   const timezoneNote = reminderTimeZoneNote(systemTimeZone)
+  const timeOptions = reminderTimeOptions(settings?.reminderTime)
+  const selectedTimeLabel =
+    timeOptions.find((option) => option.value === values.reminderTime)?.label ??
+    reminderTimeLabel(values.reminderTime)
+  const legacyReminderTime = isLegacyReminderTime(values.reminderTime)
+  const reminderTimeDescribedBy = [
+    'notification-reminder-time-note',
+    'notification-reminder-time-scan-note',
+    legacyReminderTime ? 'notification-reminder-time-legacy-note' : null,
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   const update = (
     updater: (prev: NotificationSettingsFormValues) => NotificationSettingsFormValues,
@@ -120,20 +162,18 @@ export function NotificationSettingsSection({
     update((prev) => ({ ...prev, categories: { ...prev.categories, [key]: checked } }))
   }
 
+  const blockWhileSaving = (event: { preventDefault: () => void }) => {
+    if (saving) event.preventDefault()
+  }
+
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (saving) return
-    const error = validateReminderTime(values.reminderTime)
-    setReminderError(error)
-    if (error) {
-      reminderInputRef.current?.focus()
-      return
-    }
+    setTimeSelectOpen(false)
     void onSave(buildSettingsSaveInput(values, settingsClientContext())).then((saved) => {
       if (!saved) return
       // 保存成功后回到服务端最新值（已重新获取），失败时保留草稿便于修改重试。
       setDraft(null)
-      setReminderError(null)
     })
   }
 
@@ -190,30 +230,39 @@ export function NotificationSettingsSection({
 
               <div className="space-y-1.5">
                 <Label htmlFor="notification-reminder-time">每天提醒时间</Label>
-                <Input
-                  id="notification-reminder-time"
-                  ref={reminderInputRef}
-                  type="time"
+                <Select
                   value={values.reminderTime}
-                  readOnly={saving}
-                  aria-invalid={reminderError ? true : undefined}
-                  aria-describedby={
-                    reminderError
-                      ? 'notification-reminder-time-note notification-reminder-time-error'
-                      : 'notification-reminder-time-note'
-                  }
-                  onChange={(event) => {
-                    const next = event.target.value
-                    setReminderError(null)
-                    update((prev) => ({ ...prev, reminderTime: next }))
+                  open={saving ? false : timeSelectOpen}
+                  onOpenChange={(nextOpen) => {
+                    if (saving) return
+                    setTimeSelectOpen(nextOpen)
                   }}
-                  className="h-10 w-40 sm:h-8"
-                />
-                {reminderError && (
-                  <p id="notification-reminder-time-error" className="text-sm text-destructive">
-                    {reminderError}
-                  </p>
-                )}
+                  onValueChange={(value) => {
+                    if (saving) return
+                    update((prev) => ({ ...prev, reminderTime: value }))
+                  }}
+                >
+                  <SelectTrigger
+                    id="notification-reminder-time"
+                    aria-describedby={reminderTimeDescribedBy}
+                    aria-disabled={saving || undefined}
+                    className={cn('h-10 w-40 sm:h-8', saving && 'opacity-50')}
+                    onClick={blockWhileSaving}
+                    onKeyDown={(event) => {
+                      if (saving && blocksTimeSelectKeyWhileSaving(event)) event.preventDefault()
+                    }}
+                    onPointerDown={blockWhileSaving}
+                  >
+                    <SelectValue>{selectedTimeLabel}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {timeOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <div
                   id="notification-reminder-time-note"
                   className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-relaxed text-muted-foreground"
@@ -226,6 +275,22 @@ export function NotificationSettingsSection({
                     前往系统设置
                   </a>
                 </div>
+                <p
+                  id="notification-reminder-time-scan-note"
+                  className="text-xs leading-relaxed text-muted-foreground"
+                >
+                  {
+                    '后台在每个 UTC 整点扫描一次，提醒时间按系统时区解释。整小时偏移时区的整点会在对应 UTC 整点发出；非整小时偏移（如 UTC+5:30、UTC+5:45）或旧版分钟值在目标时刻后的首次扫描提醒，通常可能等待不足一小时。'
+                  }
+                </p>
+                {legacyReminderTime && (
+                  <p
+                    id="notification-reminder-time-legacy-note"
+                    className="text-xs leading-relaxed text-muted-foreground"
+                  >
+                    {`当前为旧版分钟值 ${values.reminderTime}，保持不改即可继续使用；也可以改选整点。`}
+                  </p>
+                )}
               </div>
 
               <fieldset className="space-y-2">
