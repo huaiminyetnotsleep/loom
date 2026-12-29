@@ -29,7 +29,7 @@
 
 ## 执行时机
 
-- **Node/Docker**：`node.ts` / `docker.ts` 入口在启动时自动执行 `applyMigrations`，失败则进程退出；迁移成功后启动操作日志过期清理（立即一次，此后每 24 小时一次，见[操作日志](operation-log.md)）。
+- **Node/Docker**：`node.ts` / `docker.ts` 入口在启动时自动执行 `applyMigrations`，失败则进程退出；迁移成功后启动每日清理任务（立即清理操作日志、通知记录与任务日志并写一条数据清理任务日志，此后每 24 小时一次）与每小时 UTC 整点的通知定时，见[操作日志](operation-log.md)、[通知](notifications.md)与[任务日志与手动触发](task-log.md)。
 - **Cloudflare**：Worker 在首次请求或 Cron 定时触发时自动执行 `applyMigrations`（`scheduled` 与 `fetch` 共用同一迁移就绪检查，首次触发早于任何请求也会先迁移）；无需单独的迁移命令。
 
 ## 注意事项
