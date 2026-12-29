@@ -28,7 +28,7 @@ import {
   type NotificationSettings,
 } from '@loom/contracts/notifications'
 import { encryptNotificationConfig, getOrCreateNotificationConfigKey } from './config-crypto.js'
-import { notificationContentWithSiteLink } from './content.js'
+import { notificationTestMessageContent } from './content.js'
 import { enqueueChannelChange, randomHex, type ChannelChangeNotification } from './enqueue.js'
 import {
   sendNotification,
@@ -69,16 +69,6 @@ export interface NotificationServiceOptions {
 }
 
 const testEventId = (current: Date): string => `test-${current.getTime()}-${randomHex(8)}`
-
-const testMessageContent = (
-  type: NotificationChannelType,
-  siteUrl: string | null,
-): NotificationContent =>
-  notificationContentWithSiteLink(
-    'Loom 测试消息',
-    [`收到这条消息，说明「${NOTIFICATION_CHANNEL_TYPE_LABELS[type]}」的通知配置可以正常工作`],
-    siteUrl,
-  )
 
 const toTestResult = (result: NotificationSendResult): NotificationChannelTestResultDto =>
   result.ok ? { ok: true } : { ok: false, error: result.error }
@@ -256,7 +246,7 @@ export function createNotificationService(db: Database, options: NotificationSer
     const settings = await readNotificationSettings(db)
     const current = now()
     const result = await send({
-      content: testMessageContent(type, settings.siteUrl),
+      content: notificationTestMessageContent(type, settings.siteUrl),
       eventId: testEventId(current),
       now: current.toISOString(),
     })

@@ -3,6 +3,7 @@ import { DEFAULT_NOTIFICATION_SETTINGS } from '@loom/contracts/notifications'
 import type { Database, SqlValue } from '@loom/database/domains'
 import { createApp } from '../../src/app.js'
 import { NOTIFICATION_POST_WRITE_DISPATCH_FAILURE_WARNING } from '../../src/modules/notifications/dispatcher.js'
+import { runScheduledNotificationTick } from '../../src/modules/notifications/scheduled.js'
 import type { OperationLogCleanupController } from '../../src/modules/operation-logs/service.js'
 import {
   applyFixtureMigrations,
@@ -423,6 +424,103 @@ for (const [engine, createFixture] of fixtures) {
         expect(
           await db.all("SELECT event_key FROM notification_records WHERE event_key LIKE '%boom%'"),
         ).toEqual([])
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'sends fresh notifications immediately without pulling a future retry forward',
+      async () => {
+        const { app, db, cookie, fake, tasks, runBackground } = await setup()
+        const retryAt = new Date(NOW_MS + 60 * 60 * 1000).toISOString()
+        await db.run(
+          `INSERT INTO notification_records (channel_id, event_type, event_key, payload, status, attempts, next_attempt_at, last_error, created_at, updated_at, sent_at)
+           SELECT id, 'operation', 'future-retry', ?, 'pending', 1, ?, 'http_error', ?, ?, NULL
+           FROM notification_channels ORDER BY id LIMIT 1`,
+          [JSON.stringify({ title: '到期重试', lines: ['不应提前发送'] }), retryAt, NOW, NOW],
+        )
+
+        const response = await post(
+          app,
+          '/api/domains',
+          { name: 'between-scans.example', expires_on: '2030-01-01' },
+          cookie,
+        )
+        expect(response.status).toBe(201)
+        expect(tasks).toHaveLength(1)
+        await runBackground()
+
+        // 写入后的即时派发只发新通知，还没到 next_attempt_at 的重试不会被提前发送。
+        expect(fake.calls).toHaveLength(1)
+        expect(parseJson<WebhookBody>(String(fake.calls[0]?.init.body)).data.title).toBe(
+          'Loom 关键操作',
+        )
+        const afterWrite = await recordsOf(db)
+        expect(afterWrite).toHaveLength(2)
+        expect(afterWrite.find((record) => record.event_key === 'future-retry')).toMatchObject({
+          status: 'pending',
+          attempts: 1,
+          sent_at: null,
+        })
+        const fresh = afterWrite.find((record) => record.event_key !== 'future-retry')
+        expect(fresh).toMatchObject({ status: 'sent', attempts: 1 })
+
+        // 到了重试时间后由下一次定时扫描（或到期后的派发）正常发送，且不会重复。
+        const tick = await runScheduledNotificationTick(db, new Date(NOW_MS + 60 * 60 * 1000), {
+          fetch: fake.fetch,
+        })
+        expect(tick.dispatch).toMatchObject({ status: 'completed', sent: 1 })
+        expect(fake.calls).toHaveLength(2)
+        expect(parseJson<WebhookBody>(String(fake.calls[1]?.init.body)).data.title).toBe('到期重试')
+        const retryRecord = (await recordsOf(db)).find(
+          (record) => record.event_key === 'future-retry',
+        )
+        expect(retryRecord).toMatchObject({ status: 'sent', attempts: 2 })
+
+        const again = await runScheduledNotificationTick(db, new Date(NOW_MS + 60 * 60 * 1000), {
+          fetch: fake.fetch,
+        })
+        expect(again.dispatch).toMatchObject({ status: 'completed', sent: 0 })
+        expect(fake.calls).toHaveLength(2)
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'does not write task-log rows or schedule extra background tasks for channel setup and immediate dispatch',
+      async () => {
+        const { app, db, cookie, fake, tasks, runBackground } = await setup()
+        const globalFetch = vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+          throw new Error('old channel setup and immediate dispatch must use injected fetch only')
+        })
+        const taskLogCount = async () => {
+          const rows = await db.all<{ count: number }>('SELECT COUNT(*) AS count FROM task_log')
+          return rows[0]?.count ?? 0
+        }
+        // 创建渠道、保存设置等既有接口流程不产生任务日志。
+        expect(fake.calls).toHaveLength(0)
+        expect(tasks).toHaveLength(0)
+        expect(await taskLogCount()).toBe(0)
+
+        const response = await post(
+          app,
+          '/api/domains',
+          { name: 'immediate-no-task-log.example', expires_on: '2030-01-01' },
+          cookie,
+        )
+        expect(response.status).toBe(201)
+        expect(tasks).toHaveLength(1)
+        await runBackground()
+        expect(tasks).toHaveLength(0)
+        expect(globalFetch).not.toHaveBeenCalled()
+        expect(fake.calls).toHaveLength(1)
+        const records = await recordsOf(db)
+        expect(records).toMatchObject([{ status: 'sent', attempts: 1 }])
+        expect(await taskLogCount()).toBe(0)
+
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(tasks).toHaveLength(0)
+        expect(await taskLogCount()).toBe(0)
       },
       slowTimeout.timeout,
     )

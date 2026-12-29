@@ -9,13 +9,15 @@ import {
 } from '@loom/contracts/notifications'
 import type { Database } from '@loom/database/domains'
 import {
+  appSettings,
   notificationChannels,
   notificationRecords,
   type NotificationRawRecord,
   type NotificationRecordsRepository,
+  type NotificationReleaseOutcome,
 } from '@loom/database/notifications'
 import { sendNotification, type NotificationSendResult } from './sender.js'
-import { readNotificationSettings } from './service.js'
+import { NOTIFICATION_SETTINGS_KEY, parseStoredNotificationSettings } from './service.js'
 import { warnFixed } from '../shared/warn.js'
 
 /** 写操作成功后在后台派发时每批最多处理的记录数。 */
@@ -50,9 +52,20 @@ export interface NotificationDispatchStats {
   skipped: number
 }
 
+/** 定时详细派发统计：在既有结果计数外单独记录处理异常条数，旧计数含义不变。 */
+export interface NotificationDispatchDetailedStats extends NotificationDispatchStats {
+  processing_errors: number
+}
+
 export type NotificationDispatchResult =
   | { status: 'skipped'; reason: NotificationDispatchSkipReason }
   | ({ status: 'completed' } & NotificationDispatchStats)
+
+/** 派发结果的结构化诊断：区分设置损坏与暂不可用，失败不再伪装成正常跳过。 */
+export type NotificationDispatchDetailedResult =
+  | { status: 'skipped'; reason: 'disabled' }
+  | { status: 'failed'; error: 'settings_corrupted' | 'settings_unavailable' }
+  | ({ status: 'completed' } & NotificationDispatchDetailedStats)
 
 export interface DispatchNotificationsOptions {
   /** 本轮最多从待发送记录里取多少条。 */
@@ -70,7 +83,7 @@ export interface DispatchNotificationsInBatchesOptions {
   fetch?: typeof fetch
 }
 
-type DeliveryOutcome = 'sent' | 'failed' | 'retried' | 'skipped'
+type DeliveryOutcome = 'sent' | 'failed' | 'retried' | 'skipped' | 'error'
 
 const assertValidTime = (now: Date, message: string): number => {
   const ms = now.getTime()
@@ -122,16 +135,16 @@ const deliverClaimed = async (
   nowMs: number,
   nowIso: string,
   fetchImpl?: typeof fetch,
-): Promise<DeliveryOutcome | null> => {
+): Promise<DeliveryOutcome> => {
   try {
     const content = parseClaimedContent(claimed.payload)
     if (content === null) {
       warnFixed(NOTIFICATION_DISPATCH_PAYLOAD_FAILURE_WARNING)
-      return failClaimed(records, claimed, 'unknown', nowIso)
+      return await failClaimed(records, claimed, 'unknown', nowIso)
     }
 
     const channel = await notificationChannels(db).get(claimed.channel_id)
-    if (!channel) return failClaimed(records, claimed, 'invalid_config', nowIso)
+    if (!channel) return await failClaimed(records, claimed, 'invalid_config', nowIso)
 
     let result: NotificationSendResult
     try {
@@ -148,7 +161,7 @@ const deliverClaimed = async (
       })
     } catch {
       warnFixed(NOTIFICATION_DISPATCH_SEND_FAILURE_WARNING)
-      return failClaimed(records, claimed, 'unknown', nowIso)
+      return await failClaimed(records, claimed, 'unknown', nowIso)
     }
 
     if (result.ok) {
@@ -157,13 +170,13 @@ const deliverClaimed = async (
     }
 
     if (!result.retryable || claimed.attempts >= NOTIFICATION_MAX_ATTEMPTS) {
-      return failClaimed(records, claimed, result.error, nowIso)
+      return await failClaimed(records, claimed, result.error, nowIso)
     }
 
     const retryAtMs = nowMs + retryDelayMs(claimed.attempts, result.retryAfterMs)
     const deadlineMs = Date.parse(claimed.created_at) + NOTIFICATION_TTL_MS
     if (!Number.isFinite(deadlineMs) || retryAtMs >= deadlineMs) {
-      return failClaimed(records, claimed, result.error, nowIso)
+      return await failClaimed(records, claimed, result.error, nowIso)
     }
 
     // 安排重试前重新确认渠道仍启用、总开关仍开启，避免发送期间被停用或关闭后
@@ -176,10 +189,10 @@ const deliverClaimed = async (
     if (
       currentChannel === null ||
       !currentChannel.enabled ||
-      currentSettings === null ||
-      !currentSettings.enabled
+      !currentSettings.ok ||
+      !currentSettings.value.enabled
     ) {
-      return failClaimed(records, claimed, result.error, nowIso)
+      return await failClaimed(records, claimed, result.error, nowIso)
     }
 
     const retried = await records.scheduleRetry(
@@ -192,26 +205,41 @@ const deliverClaimed = async (
     return retried ? 'retried' : 'skipped'
   } catch {
     warnFixed(NOTIFICATION_DISPATCH_RECORD_FAILURE_WARNING)
-    return null
+    return 'error'
   }
 }
 
-/** 读取派发设置；失败时输出固定告警并返回 null（本轮跳过，不能静默按默认值继续）。 */
-const readDispatchSettings = async (db: Database): Promise<NotificationSettings | null> => {
+type DispatchSettingsRead =
+  | { ok: true; value: NotificationSettings }
+  | { ok: false; error: 'settings_corrupted' | 'settings_unavailable' }
+
+/**
+ * 读取派发设置；失败时输出固定告警并返回可辨别错误（区分设置损坏与暂不可用），
+ * 不能静默按默认值继续。
+ */
+const readDispatchSettings = async (db: Database): Promise<DispatchSettingsRead> => {
   try {
-    return await readNotificationSettings(db)
+    const raw = await appSettings(db).get(NOTIFICATION_SETTINGS_KEY)
+    try {
+      return { ok: true, value: parseStoredNotificationSettings(raw) }
+    } catch {
+      warnFixed(NOTIFICATION_DISPATCH_SETTINGS_FAILURE_WARNING)
+      return { ok: false, error: 'settings_corrupted' }
+    }
   } catch {
     warnFixed(NOTIFICATION_DISPATCH_SETTINGS_FAILURE_WARNING)
-    return null
+    return { ok: false, error: 'settings_unavailable' }
   }
 }
 
 interface DispatchBatchOutcome {
-  stats: NotificationDispatchStats
+  stats: NotificationDispatchDetailedStats
   /** 本批从到期列表里取出的记录数（包括被跳过的）。 */
   fetched: number
-  /** 本批实际处理的记录数（取出的条数减去被跳过的条数）。 */
+  /** 本批实际处理的记录数（取出的条数减去正常竞争跳过的条数，含处理异常条数）。 */
   processed: number
+  /** 认领前（过期标记或认领）抛错的记录编号：这些记录可能仍处于待发送，后续批次需排除。 */
+  preClaimErrorIds: number[]
 }
 
 /**
@@ -224,17 +252,25 @@ const dispatchBatch = async (
   nowMs: number,
   nowIso: string,
   options: DispatchNotificationsOptions,
+  excludeIds: readonly number[] = [],
 ): Promise<DispatchBatchOutcome> => {
   const records = notificationRecords(db)
-  const due = await records.listDue(nowIso, options.limit)
-  const stats: NotificationDispatchStats = {
+  const due = await records.listDue(nowIso, options.limit, excludeIds)
+  const stats: NotificationDispatchDetailedStats = {
     sent: 0,
     failed: 0,
     retried: 0,
     expired: 0,
     skipped: 0,
+    processing_errors: 0,
   }
   const deliveries: Promise<void>[] = []
+  const preClaimErrorIds: number[] = []
+
+  const addOutcome = (outcome: DeliveryOutcome) => {
+    if (outcome === 'error') stats.processing_errors += 1
+    else stats[outcome] += 1
+  }
 
   for (const record of due) {
     try {
@@ -251,38 +287,72 @@ const dispatchBatch = async (
         continue
       }
       deliveries.push(
-        deliverClaimed(db, records, claimed, nowMs, nowIso, options.fetch).then((outcome) => {
-          if (outcome !== null) stats[outcome] += 1
-        }),
+        deliverClaimed(db, records, claimed, nowMs, nowIso, options.fetch).then(
+          (outcome) => addOutcome(outcome),
+          () => {
+            warnFixed(NOTIFICATION_DISPATCH_RECORD_FAILURE_WARNING)
+            stats.processing_errors += 1
+          },
+        ),
       )
     } catch {
       warnFixed(NOTIFICATION_DISPATCH_RECORD_FAILURE_WARNING)
+      stats.processing_errors += 1
+      preClaimErrorIds.push(record.id)
     }
   }
 
   await Promise.all(deliveries)
-  return { stats, fetched: due.length, processed: due.length - stats.skipped }
+  return {
+    stats,
+    fetched: due.length,
+    processed: due.length - stats.skipped,
+    preClaimErrorIds,
+  }
 }
 
-/** 派发一批到期的待发送通知（最多 `options.limit` 条）。 */
+/** 派发一批到期的待发送通知并返回结构化诊断（设置损坏与暂不可用可辨别）。 */
+export async function dispatchNotificationsDetailed(
+  db: Database,
+  now: Date,
+  options: DispatchNotificationsOptions,
+): Promise<NotificationDispatchDetailedResult> {
+  const nowMs = assertValidTime(now, 'Invalid notification dispatch time')
+  const settings = await readDispatchSettings(db)
+  if (!settings.ok) return { status: 'failed', error: settings.error }
+  if (!settings.value.enabled) return { status: 'skipped', reason: 'disabled' }
+  const outcome = await dispatchBatch(db, nowMs, new Date(nowMs).toISOString(), options)
+  return { status: 'completed', ...outcome.stats }
+}
+
+/** 派发一批到期的待发送通知（最多 `options.limit` 条）。设置读取失败沿用既有跳过结果。 */
 export async function dispatchNotifications(
   db: Database,
   now: Date,
   options: DispatchNotificationsOptions,
 ): Promise<NotificationDispatchResult> {
-  const nowMs = assertValidTime(now, 'Invalid notification dispatch time')
-  const settings = await readDispatchSettings(db)
-  if (settings === null) return { status: 'skipped', reason: 'settings_unavailable' }
-  if (!settings.enabled) return { status: 'skipped', reason: 'disabled' }
-  const outcome = await dispatchBatch(db, nowMs, new Date(nowMs).toISOString(), options)
-  return { status: 'completed', ...outcome.stats }
+  const result = await dispatchNotificationsDetailed(db, now, options)
+  if (result.status === 'failed') return { status: 'skipped', reason: 'settings_unavailable' }
+  if (result.status === 'completed') {
+    return {
+      status: 'completed',
+      sent: result.sent,
+      failed: result.failed,
+      retried: result.retried,
+      expired: result.expired,
+      skipped: result.skipped,
+    }
+  }
+  return result
 }
 
 /**
  * 多批派发到期的待发送通知：每批最多取出并并发处理 `batchSize` 条；
  * 本批取出的条数等于本批上限就继续下一批（取不满说明后面没有了）。
  * 被跳过（未实际处理）的记录不占 `maxTotal` 额度；总处理数达到 `maxTotal` 时停止。
- * 设置不可读或总开关关闭时直接停止。超出 `maxTotal` 的留给定时任务。
+ * 认领前抛错的记录计入本次预算，并在本轮后续查询中按编号参数化排除，避免重复尝试同一故障
+ * 记录或忙循环，同时继续处理后面的健康记录。设置不可读或总开关关闭时直接停止。
+ * 超出 `maxTotal` 的留给定时任务。
  */
 export async function dispatchNotificationsInBatches(
   db: Database,
@@ -291,13 +361,17 @@ export async function dispatchNotificationsInBatches(
 ): Promise<void> {
   const nowMs = assertValidTime(now, 'Invalid notification dispatch time')
   const settings = await readDispatchSettings(db)
-  if (settings === null || !settings.enabled) return
+  if (!settings.ok || !settings.value.enabled) return
   const nowIso = new Date(nowMs).toISOString()
+  const excludedIds = new Set<number>()
   let processedTotal = 0
   while (processedTotal < options.maxTotal) {
     const limit = Math.min(options.batchSize, options.maxTotal - processedTotal)
-    const batch = await dispatchBatch(db, nowMs, nowIso, { limit, fetch: options.fetch })
+    const batch = await dispatchBatch(db, nowMs, nowIso, { limit, fetch: options.fetch }, [
+      ...excludedIds,
+    ])
     processedTotal += batch.processed
+    for (const id of batch.preClaimErrorIds) excludedIds.add(id)
     if (batch.fetched < limit) return
   }
 }
@@ -306,9 +380,17 @@ export async function dispatchNotificationsInBatches(
  * 释放卡住的 sending 记录（次数用尽的直接标失败），并把「待发送但尝试次数已到上限」
  * 的遗留记录标成永久失败；返回放回待发送的条数。
  */
-export async function releaseStuckNotifications(db: Database, now: Date): Promise<number> {
+export async function releaseStuckNotificationsWithOutcome(
+  db: Database,
+  now: Date,
+): Promise<NotificationReleaseOutcome> {
   const nowMs = assertValidTime(now, 'Invalid notification release time')
-  return notificationRecords(db).releaseStuck(new Date(nowMs).toISOString())
+  return notificationRecords(db).releaseStuckWithOutcome(new Date(nowMs).toISOString())
+}
+
+/** 既有释放入口：只返回恢复为 pending 的条数，与原 released 含义一致。 */
+export async function releaseStuckNotifications(db: Database, now: Date): Promise<number> {
+  return (await releaseStuckNotificationsWithOutcome(db, now)).released
 }
 
 /** 删除创建时间严格早于 30 天前的最多 `limit` 条通知记录；返回实际删除条数。 */

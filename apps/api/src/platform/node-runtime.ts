@@ -152,28 +152,40 @@ export function startOperationLogCleanup(
   return () => clearInterval(timer)
 }
 
-/** Node/Docker 通知定时流程间隔：每 5 分钟一次，对齐到 5 分钟的整倍数触发。 */
-export const NOTIFICATION_TICK_INTERVAL_MS = 5 * 60 * 1000
+/** Node/Docker 通知定时流程间隔：每 1 小时一次，对齐到 UTC 整点（每小时 00 分）。 */
+export const NOTIFICATION_TICK_INTERVAL_MS = 60 * 60 * 1000
 
 export type NotificationTickRunner = () => Promise<unknown> | unknown
 
+export interface NotificationTickScheduleOptions {
+  now?: () => Date
+  /** 到点时以计划整点调用（用于记录 TaskLog planned_at）；缺省调用无参 tick()。 */
+  onDue?: (plannedAt: Date) => Promise<unknown> | unknown
+}
+
 /**
- * Node/Docker 通知定时调度：对齐到下一个 5 分钟整倍数执行第一次，此后每 5 分钟一次；
+ * Node/Docker 通知定时调度：对齐到下一个 UTC 整点执行第一次，此后每小时整点一次；
  * 启动时不立刻执行（到期扫描不能在任意时刻补跑，只能靠固定节拍加扫描函数自身判断）。
- * 定时器调用 `unref()`，不阻止进程退出；每趟的同步抛错与异步拒绝都被接住，
- * 不影响服务运行；返回停止函数。
+ * 每次回调都先核对实际时钟是否已到本次计划的目标整点：提前唤醒不执行扫描，只按当前时钟
+ * 重新对齐下一次；晚到则执行一趟并按当时时钟重新计算下一个整点，时钟漂移或回拨不会累积偏移，
+ * 也不会因为提前触发而重复执行。时钟无效时按一个完整间隔重排，不忙等、不执行扫描。
+ * 传给业务扫描的仍是实际触发时刻（不把计划目标时间当作业务 now）。定时器调用 `unref()`，
+ * 不阻止进程退出；每趟的同步抛错与异步拒绝都被接住，不影响服务运行；返回停止函数，
+ * 停止后清除尚未触发的定时器。
  */
 export function startNotificationTick(
   tick: NotificationTickRunner,
-  options: { now?: () => Date } = {},
+  options: NotificationTickScheduleOptions = {},
 ): () => void {
   const now = options.now ?? (() => new Date())
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | undefined
+  let scheduledForMs: number | undefined
 
-  const runSafely = () => {
+  const runSafely = (plannedMs: number) => {
     try {
-      void Promise.resolve(tick()).catch(() => undefined)
+      const task = options.onDue ? options.onDue(new Date(plannedMs)) : tick()
+      void Promise.resolve(task).catch(() => undefined)
     } catch {
       // 定时流程失败不得影响 Node 服务运行
     }
@@ -182,14 +194,27 @@ export function startNotificationTick(
   const scheduleNext = () => {
     if (stopped) return
     const currentMs = now().getTime()
-    const nextTickMs =
-      (Math.floor(currentMs / NOTIFICATION_TICK_INTERVAL_MS) + 1) * NOTIFICATION_TICK_INTERVAL_MS
-    const delay = Number.isFinite(nextTickMs - currentMs)
-      ? nextTickMs - currentMs
-      : NOTIFICATION_TICK_INTERVAL_MS
+    const nextTickMs = Number.isFinite(currentMs)
+      ? (Math.floor(currentMs / NOTIFICATION_TICK_INTERVAL_MS) + 1) * NOTIFICATION_TICK_INTERVAL_MS
+      : undefined
+    const delay =
+      nextTickMs !== undefined && Number.isFinite(nextTickMs - currentMs)
+        ? nextTickMs - currentMs
+        : NOTIFICATION_TICK_INTERVAL_MS
+    scheduledForMs = nextTickMs
     timer = setTimeout(() => {
       if (stopped) return
-      runSafely()
+      timer = undefined
+      const actualMs = now().getTime()
+      const targetMs = scheduledForMs
+      scheduledForMs = undefined
+      const due = targetMs !== undefined && Number.isFinite(actualMs) && actualMs >= targetMs
+      if (!due) {
+        // 提前唤醒、时钟回拨或计划时时钟无效：本次不执行扫描，按当前时钟安全重排。
+        scheduleNext()
+        return
+      }
+      runSafely(targetMs)
       scheduleNext()
     }, delay)
     timer.unref?.()
@@ -198,7 +223,11 @@ export function startNotificationTick(
   scheduleNext()
   return () => {
     stopped = true
-    if (timer !== undefined) clearTimeout(timer)
+    scheduledForMs = undefined
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
   }
 }
 

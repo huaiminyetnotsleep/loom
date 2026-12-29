@@ -557,7 +557,10 @@ export function notificationChannelHint({ type, config }: NotificationChannelTyp
 /** app_settings 中通知设置的固定键；系统时区兼容读取与通知服务共用。 */
 export const NOTIFICATION_SETTINGS_KEY = 'notifications.settings'
 
-/** 提醒时刻（本地时间）格式 HH:mm；默认每天 09:00。 */
+/**
+ * 提醒时刻（本地时间）格式 HH:mm；默认每天 09:00。
+ * 界面按整点 00:00–23:00 选择；接口仍接受任意合法分钟值，兼容旧库和旧客户端。
+ */
 export const NOTIFICATION_REMINDER_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
 const reminderTimeSchema = z
   .string()
@@ -701,12 +704,12 @@ export const NOTIFICATION_MAX_ATTEMPTS = 5
 export const NOTIFICATION_TTL_MS = 24 * 60 * 60 * 1000
 /** sending 状态超过该时长视为派发器卡住，可释放回 pending。 */
 export const NOTIFICATION_STUCK_MS = 5 * 60 * 1000
-/** 第 n 次失败（1 起）后等待的时长；第 5 次失败即永久失败。 */
+/** 第 n 次失败（1 起）后等待的时长：依次 1、2、4、8 小时；第 5 次失败即永久失败。 */
 export const NOTIFICATION_RETRY_DELAYS_MS = [
-  5 * 60 * 1000,
-  30 * 60 * 1000,
+  60 * 60 * 1000,
   2 * 60 * 60 * 1000,
-  6 * 60 * 60 * 1000,
+  4 * 60 * 60 * 1000,
+  8 * 60 * 60 * 1000,
 ] as const
 
 // ---------------------------------------------------------------------------

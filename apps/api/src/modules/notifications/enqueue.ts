@@ -189,16 +189,25 @@ const notifiableOperation = (event: OperationLogEvent): NotifiableOperation | nu
   }
 }
 
-/** 给当前全部启用渠道各插一条待发送记录并返回插入条数；没有启用渠道时不调用写入。 */
-export const enqueueToEnabledChannels = async (
+/** 入队明细：启用渠道数用于区分「没有启用渠道」与入队时的并发冲突，不改写入语义。 */
+export interface EnqueueToEnabledChannelsOutcome {
+  enabledChannels: number
+  inserted: number
+}
+
+/**
+ * 给当前全部启用渠道各插一条待发送记录并返回启用渠道数与实际插入条数；
+ * 没有启用渠道时不调用写入。
+ */
+export const enqueueToEnabledChannelsWithOutcome = async (
   db: Database,
   eventType: NotificationEventType,
   eventKey: string,
   payload: NotificationContent,
   nowIso: string,
-): Promise<number> => {
+): Promise<EnqueueToEnabledChannelsOutcome> => {
   const channels = await notificationChannels(db).listEnabled()
-  if (channels.length === 0) return 0
+  if (channels.length === 0) return { enabledChannels: 0, inserted: 0 }
   const inserted = await notificationRecords(db).insertMany(
     channels.map((channel) => ({
       channel_id: channel.id,
@@ -210,7 +219,25 @@ export const enqueueToEnabledChannels = async (
       updated_at: nowIso,
     })),
   )
-  return inserted.length
+  return { enabledChannels: channels.length, inserted: inserted.length }
+}
+
+/** 给当前全部启用渠道各插一条待发送记录并返回插入条数；没有启用渠道时不调用写入。 */
+export const enqueueToEnabledChannels = async (
+  db: Database,
+  eventType: NotificationEventType,
+  eventKey: string,
+  payload: NotificationContent,
+  nowIso: string,
+): Promise<number> => {
+  const outcome = await enqueueToEnabledChannelsWithOutcome(
+    db,
+    eventType,
+    eventKey,
+    payload,
+    nowIso,
+  )
+  return outcome.inserted
 }
 
 export interface OperationLogNotifierOptions {

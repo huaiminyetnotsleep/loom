@@ -56,12 +56,12 @@ interface FetchCall {
   init: RequestInit
 }
 
-const createFakeFetch = () => {
+const createFakeFetch = (responder: () => Response = () => new Response('{}', { status: 200 })) => {
   const calls: FetchCall[] = []
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     calls.push({ url, init: init ?? {} })
-    return new Response('{}', { status: 200 })
+    return responder()
   }
   return { fetch: fetchImpl, calls }
 }
@@ -122,12 +122,13 @@ interface RecordRow {
   attempts: number
   last_error: string | null
   sent_at: string | null
+  next_attempt_at: string
   payload: string
 }
 
 const readRecord = async (db: Database, id: number): Promise<RecordRow> => {
   const [row] = await db.all<RecordRow>(
-    `SELECT status, attempts, last_error, sent_at, payload FROM notification_records WHERE id = ?`,
+    `SELECT status, attempts, last_error, sent_at, next_attempt_at, payload FROM notification_records WHERE id = ?`,
     [id],
   )
   if (!row) throw new Error('record missing')
@@ -491,6 +492,220 @@ for (const [engine, createFixture] of fixtures) {
         expect(result.dispatch).toBeNull()
         expect(warn).toHaveBeenCalledWith(NOTIFICATION_TICK_DISPATCH_FAILURE_WARNING)
         expect(JSON.stringify(warn.mock.calls)).not.toContain('dispatch failure secret')
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'retries a failed notification on the first hourly scan after the 1h backoff is due',
+      async () => {
+        const { db } = fixture
+        await setSettings(db)
+        const channel = await createChannel(db)
+        const record = await insertRecord(db, channel.id, 'retry-hourly')
+        let failFirst = true
+        const fake = createFakeFetch(() => {
+          const response = failFirst
+            ? new Response('{}', { status: 503 })
+            : new Response('{}', { status: 200 })
+          failFirst = false
+          return response
+        })
+
+        const first = await runScheduledNotificationTick(db, new Date(NOW_MS), {
+          fetch: fake.fetch,
+        })
+        expect(first.dispatch).toMatchObject({ status: 'completed', retried: 1 })
+        expect(fake.calls).toHaveLength(1)
+        const [pending] = await db.all<{ next_attempt_at: string; attempts: number }>(
+          'SELECT next_attempt_at, attempts FROM notification_records WHERE id = ?',
+          [record.id],
+        )
+        expect(pending).toEqual({
+          next_attempt_at: new Date(NOW_MS + 60 * 60 * 1000).toISOString(),
+          attempts: 1,
+        })
+
+        const beforeDue = await runScheduledNotificationTick(
+          db,
+          new Date(NOW_MS + 59 * 60 * 1000),
+          { fetch: fake.fetch },
+        )
+        expect(beforeDue.dispatch).toMatchObject({ sent: 0, failed: 0, retried: 0 })
+        expect(fake.calls).toHaveLength(1)
+
+        const due = await runScheduledNotificationTick(db, new Date(NOW_MS + 60 * 60 * 1000), {
+          fetch: fake.fetch,
+        })
+        expect(due.dispatch).toMatchObject({ status: 'completed', sent: 1 })
+        expect(fake.calls).toHaveLength(2)
+        expect(await readRecord(db, record.id)).toMatchObject({ status: 'sent', attempts: 2 })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'keeps an ordinary 5xx retry pending when the next hourly scan is a few milliseconds early',
+      async () => {
+        const { db } = fixture
+        await setSettings(db)
+        const channel = await createChannel(db)
+        const record = await insertRecord(db, channel.id, 'retry-5xx-milliseconds')
+        const firstTickAt = new Date('2026-12-27T10:00:00.005Z')
+        const nextAttemptAt = '2026-12-27T11:00:00.005Z'
+        const earlyScanAt = new Date('2026-12-27T11:00:00.002Z')
+        const retryAt = new Date('2026-12-27T12:00:00.000Z')
+        let failFirst = true
+        const fake = createFakeFetch(() => {
+          const response = failFirst
+            ? new Response('{}', { status: 503 })
+            : new Response('{}', { status: 200 })
+          failFirst = false
+          return response
+        })
+
+        const first = await runScheduledNotificationTick(db, firstTickAt, {
+          fetch: fake.fetch,
+        })
+        expect(first.dispatch).toEqual({
+          status: 'completed',
+          sent: 0,
+          failed: 0,
+          retried: 1,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(fake.calls).toHaveLength(1)
+        expect(await readRecord(db, record.id)).toMatchObject({
+          status: 'pending',
+          attempts: 1,
+          last_error: 'http_error',
+          sent_at: null,
+          next_attempt_at: nextAttemptAt,
+        })
+
+        // 下一趟整点扫描比 next_attempt_at 早 3ms，严格按保存时间处理，不提前发送。
+        const earlyScan = await runScheduledNotificationTick(db, earlyScanAt, {
+          fetch: fake.fetch,
+        })
+        expect(earlyScan.dispatch).toEqual({
+          status: 'completed',
+          sent: 0,
+          failed: 0,
+          retried: 0,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(fake.calls).toHaveLength(1)
+        expect(await readRecord(db, record.id)).toMatchObject({
+          status: 'pending',
+          attempts: 1,
+          last_error: 'http_error',
+          sent_at: null,
+          next_attempt_at: nextAttemptAt,
+        })
+
+        // 再下一趟整点扫描才到期并真正重试成功。
+        const due = await runScheduledNotificationTick(db, retryAt, {
+          fetch: fake.fetch,
+        })
+        expect(due.dispatch).toEqual({
+          status: 'completed',
+          sent: 1,
+          failed: 0,
+          retried: 0,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(fake.calls).toHaveLength(2)
+        expect(await readRecord(db, record.id)).toMatchObject({
+          status: 'sent',
+          attempts: 2,
+          last_error: null,
+          sent_at: retryAt.toISOString(),
+        })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'keeps an explicit Retry-After 3600 retry pending when the next hourly scan is early',
+      async () => {
+        const { db } = fixture
+        await setSettings(db)
+        const channel = await createChannel(db)
+        const record = await insertRecord(db, channel.id, 'retry-after-hour')
+        const firstTickAt = new Date('2026-12-27T10:00:00.005Z')
+        const nextAttemptAt = '2026-12-27T11:00:00.005Z'
+        const earlyScanAt = new Date('2026-12-27T11:00:00.002Z')
+        const retryAt = new Date('2026-12-27T12:00:00.000Z')
+        let failFirst = true
+        const fake = createFakeFetch(() => {
+          const response = failFirst
+            ? new Response('{}', { status: 429, headers: { 'retry-after': '3600' } })
+            : new Response('{}', { status: 200 })
+          failFirst = false
+          return response
+        })
+
+        const first = await runScheduledNotificationTick(db, firstTickAt, {
+          fetch: fake.fetch,
+        })
+        expect(first.dispatch).toEqual({
+          status: 'completed',
+          sent: 0,
+          failed: 0,
+          retried: 1,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(fake.calls).toHaveLength(1)
+        expect(await readRecord(db, record.id)).toMatchObject({
+          status: 'pending',
+          attempts: 1,
+          last_error: 'rate_limited',
+          sent_at: null,
+          next_attempt_at: nextAttemptAt,
+        })
+
+        const earlyScan = await runScheduledNotificationTick(db, earlyScanAt, {
+          fetch: fake.fetch,
+        })
+        expect(earlyScan.dispatch).toEqual({
+          status: 'completed',
+          sent: 0,
+          failed: 0,
+          retried: 0,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(fake.calls).toHaveLength(1)
+        expect(await readRecord(db, record.id)).toMatchObject({
+          status: 'pending',
+          attempts: 1,
+          last_error: 'rate_limited',
+          sent_at: null,
+          next_attempt_at: nextAttemptAt,
+        })
+
+        const due = await runScheduledNotificationTick(db, retryAt, {
+          fetch: fake.fetch,
+        })
+        expect(due.dispatch).toEqual({
+          status: 'completed',
+          sent: 1,
+          failed: 0,
+          retried: 0,
+          expired: 0,
+          skipped: 0,
+        })
+        expect(fake.calls).toHaveLength(2)
+        expect(await readRecord(db, record.id)).toMatchObject({
+          status: 'sent',
+          attempts: 2,
+          last_error: null,
+          sent_at: retryAt.toISOString(),
+        })
       },
       slowTimeout.timeout,
     )

@@ -280,6 +280,45 @@ for (const [name, createFixture] of fixtures) {
     )
 
     it(
+      'keeps a stored legacy minute-level reminder time on read and category-only save',
+      async () => {
+        const setup = await setupApp(createFixture)
+        fixture = setup.fixture
+        const { app, cookie } = setup
+        const db = fixture.db
+        const stored: NotificationSettings = {
+          enabled: true,
+          reminderTime: '09:15',
+          tzOffset: 480,
+          categories: { auth: true, domains: true, sites: true, accounts: true },
+          siteUrl: null,
+        }
+        await appSettings(db).set(
+          NOTIFICATION_SETTINGS_KEY,
+          JSON.stringify(stored),
+          new Date(NOW_MS).toISOString(),
+        )
+
+        const read = await request(app, 'GET', '/api/notification-settings', { cookie })
+        expect(read.status).toBe(200)
+        expect(await read.json()).toEqual(stored)
+
+        const categories = { ...stored.categories, domains: false }
+        const put = await request(app, 'PUT', '/api/notification-settings', {
+          cookie,
+          body: { ...stored, categories },
+        })
+        expect(put.status).toBe(200)
+        expect(await put.json()).toEqual({ ...stored, categories })
+
+        const readBack = await request(app, 'GET', '/api/notification-settings', { cookie })
+        expect(readBack.status).toBe(200)
+        expect(await readBack.json()).toEqual({ ...stored, categories })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
       'accepts positive, negative and boundary tz offsets and normalizes empty site urls',
       async () => {
         const setup = await setupApp(createFixture)

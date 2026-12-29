@@ -4,6 +4,7 @@ import { daysUntilExpiry, formatExpiryDays } from '@loom/contracts/domains'
 import {
   NOTIFICATION_REMINDER_TIME_PATTERN,
   shouldRemindExpiry,
+  type NotificationContent,
 } from '@loom/contracts/notifications'
 import {
   addLocalDays,
@@ -19,7 +20,7 @@ import {
 } from '../system-settings/service.js'
 import { warnFixed } from '../shared/warn.js'
 import { notificationContentWithSiteLink } from './content.js'
-import { enqueueToEnabledChannels } from './enqueue.js'
+import { enqueueToEnabledChannelsWithOutcome } from './enqueue.js'
 import { NOTIFICATION_SETTINGS_KEY, parseStoredNotificationSettings } from './service.js'
 
 /** 汇总里最多逐行列出的域名数，超出只追加总数量行（发送核心还会按渠道上限再截）。 */
@@ -51,6 +52,47 @@ export interface ResolvedReminderMoment {
 
 const expiryLine = (name: string, daysLeft: number): string =>
   `${name}：${formatExpiryDays(daysLeft)}`
+
+/** 到期候选行的最小字段；扫描与手动今日汇总共用同一筛选、排序口径。 */
+export interface ExpiryCandidateRow {
+  id: number
+  name: string
+  expires_on: string
+}
+
+export interface DueExpiryDomain extends ExpiryCandidateRow {
+  daysLeft: number
+}
+
+/**
+ * 按给定本地日期筛出命中现行 17 个提醒节点的域名，并按剩余天数升序、编号升序排列。
+ * 自动到期扫描与手动「域名到期提醒」共用这一份规则；入参为域名表的到期候选行。
+ */
+export function selectDueExpiryDomains(
+  rows: readonly ExpiryCandidateRow[],
+  localDate: string,
+): DueExpiryDomain[] {
+  return rows
+    .filter((row) => typeof row.expires_on === 'string' && row.expires_on.length > 0)
+    .map((row) => ({ ...row, daysLeft: daysUntilExpiry(row.expires_on, localDate) }))
+    .filter((row) => shouldRemindExpiry(row.daysLeft))
+    .sort((a, b) => a.daysLeft - b.daysLeft || a.id - b.id)
+}
+
+/**
+ * 生成域名到期汇总内容：标题带命中总数，最多逐行列出前 50 个，超出追加总数行，
+ * 设置站点地址时末尾附站点首页链接。自动扫描与手动今日汇总共用同一份文案与截断规则。
+ */
+export function domainExpiryDigestContent(
+  due: readonly DueExpiryDomain[],
+  siteUrl: string | null,
+): NotificationContent {
+  const lines = due
+    .slice(0, EXPIRY_DIGEST_MAX_LISTED)
+    .map((row) => expiryLine(row.name, row.daysLeft))
+  if (due.length > EXPIRY_DIGEST_MAX_LISTED) lines.push(`……等共 ${due.length} 个域名`)
+  return notificationContentWithSiteLink(`域名到期提醒（共 ${due.length} 个）`, lines, siteUrl)
+}
 
 const validateReminderTime = (reminderTime: string): string => {
   if (!NOTIFICATION_REMINDER_TIME_PATTERN.test(reminderTime)) {
@@ -114,11 +156,57 @@ export function findLatestReminderMoment(
   return best
 }
 
+export type DomainExpiryScanFailureCode =
+  'settings_corrupted' | 'timezone_corrupted' | 'timezone_unavailable' | 'storage_error'
+
+/**
+ * 带结构化结果的到期扫描：除公开结果外，保留跳过 / 失败时的目标名义本地日期与已知命中数，
+ * 以及已完成时的启用渠道数（区分「没有启用渠道」与并发入队冲突）。不保存异常文本。
+ */
+export type DomainExpiryScanDetailedResult =
+  | { status: 'skipped'; reason: 'disabled' }
+  | {
+      status: 'skipped'
+      reason: Exclude<DomainExpiryScanSkipReason, 'disabled'>
+      localDate: string
+    }
+  | {
+      status: 'completed'
+      localDate: string
+      domainCount: number
+      inserted: number
+      enabledChannels: number
+    }
+  | {
+      status: 'failed'
+      error: DomainExpiryScanFailureCode
+      localDate: string | null
+      domainCount: number | null
+    }
+
+const failureCauses = new WeakMap<object, unknown>()
+
+const failedScan = (
+  error: DomainExpiryScanFailureCode,
+  localDate: string | null,
+  domainCount: number | null,
+  cause?: unknown,
+): DomainExpiryScanDetailedResult => {
+  const result: DomainExpiryScanDetailedResult = {
+    status: 'failed',
+    error,
+    localDate,
+    domainCount,
+  }
+  if (cause !== undefined) failureCauses.set(result, cause)
+  return result
+}
+
 /**
  * 到期提醒扫描（可被定时任务用注入的当前时间直接调用）：
  * 1. 总开关关闭 → 跳过，不读时区与域名表；
  * 2. 每次扫描只读取一份设置与一份生效时区（全局 IANA/UTC，或只读兼容旧设置的固定偏移）；
- *    时区损坏或暂不可读时抛出固定错误，由定时任务既有错误隔离输出固定告警，不猜测时区也不写入；
+ *    设置损坏、时区损坏或暂不可读时返回可辨别失败原因，不猜测时区也不写入；
  * 3. 按配置时区求最近一个不晚于现在的真实提醒时刻；现在比它晚超过 6 小时 → 跳过（太晚了，不补发）；
  * 4. 通知记录里已有目标提醒本地日期的新版事件键（任意渠道，状态
  *    pending/sending/sent/failed）→ 跳过（已经提醒过），不再重算或插入；cancelled 或 expired
@@ -128,70 +216,119 @@ export function findLatestReminderMoment(
  *    事件键使用独立命名空间 `expiry:v2:<YYYY-MM-DD>`，与旧版 `expiry:<UTC 日期>` 记录互不影响；
  *    同一本地提醒日期重复扫描（含改提醒时间或地区后仍落在同一提醒日期）由有效记录挡住。
  */
+export async function runDomainExpiryScanDetailed(
+  db: Database,
+  now: Date,
+): Promise<DomainExpiryScanDetailedResult> {
+  const nowMs = now.getTime()
+  if (!Number.isFinite(nowMs)) throw new RangeError('Invalid expiry scan time')
+  let localDate: string | null = null
+  let domainCount: number | null = null
+  try {
+    // 通知设置与全局时区必须来自同一条 SELECT 的同一快照，避免两次读之间经 API 修改后
+    // 混搭从未保存过的旧 HH:mm + 新时区；两个键都缺失时仍能在单次读取里区分。
+    let systemRaw: string | null
+    let notificationRaw: string | null
+    try {
+      ;[systemRaw, notificationRaw] = await appSettings(db).getPair(
+        SYSTEM_TIME_ZONE_KEY,
+        NOTIFICATION_SETTINGS_KEY,
+      )
+    } catch {
+      warnFixed(SYSTEM_TIME_ZONE_STORAGE_FAILURE_WARNING)
+      return failedScan('timezone_unavailable', null, null)
+    }
+    let settings: ReturnType<typeof parseStoredNotificationSettings>
+    try {
+      settings = parseStoredNotificationSettings(notificationRaw)
+    } catch (error) {
+      return failedScan('settings_corrupted', null, null, error)
+    }
+    if (!settings.enabled) return { status: 'skipped', reason: 'disabled' }
+
+    const zoneResult = resolveEffectiveTimeZoneFromRaw(systemRaw, notificationRaw)
+    if (!zoneResult.ok) {
+      return failedScan(
+        zoneResult.error === 'system_timezone_corrupted'
+          ? 'timezone_corrupted'
+          : 'timezone_unavailable',
+        null,
+        null,
+      )
+    }
+
+    let moment: ResolvedReminderMoment
+    try {
+      moment = findLatestReminderMoment(nowMs, zoneResult.value, settings.reminderTime)
+    } catch (error) {
+      return failedScan('timezone_unavailable', null, null, error)
+    }
+    const targetLocalDate = moment.localDate
+    localDate = targetLocalDate
+    if (nowMs - moment.reminderMs > EXPIRY_REMINDER_MAX_LATENESS_MS) {
+      return { status: 'skipped', reason: 'too_late', localDate: targetLocalDate }
+    }
+
+    const eventKey = `${EXPIRY_EVENT_KEY_PREFIX}${targetLocalDate}`
+    const records = notificationRecords(db)
+    if (await records.existsByEvent('domain_expiry_digest', eventKey)) {
+      return { status: 'skipped', reason: 'already_reminded', localDate: targetLocalDate }
+    }
+
+    const due = selectDueExpiryDomains(await domains(db).listExpiryCandidates(), targetLocalDate)
+    if (due.length === 0) {
+      return { status: 'skipped', reason: 'no_due_domains', localDate: targetLocalDate }
+    }
+    domainCount = due.length
+
+    const content = domainExpiryDigestContent(due, settings.siteUrl)
+
+    const nowIso = new Date(nowMs).toISOString()
+    const enqueued = await enqueueToEnabledChannelsWithOutcome(
+      db,
+      'domain_expiry_digest',
+      eventKey,
+      content,
+      nowIso,
+    )
+    return {
+      status: 'completed',
+      localDate: targetLocalDate,
+      domainCount,
+      inserted: enqueued.inserted,
+      enabledChannels: enqueued.enabledChannels,
+    }
+  } catch (error) {
+    return failedScan('storage_error', localDate, domainCount, error)
+  }
+}
+
+/**
+ * 到期提醒扫描的既有公开入口：返回精简结果，失败时抛出与既有调用方兼容的固定错误。
+ */
 export async function runDomainExpiryScan(
   db: Database,
   now: Date,
 ): Promise<DomainExpiryScanResult> {
-  const nowMs = now.getTime()
-  if (!Number.isFinite(nowMs)) throw new RangeError('Invalid expiry scan time')
-  // 通知设置与全局时区必须来自同一条 SELECT 的同一快照，避免两次读之间经 API 修改后
-  // 混搭从未保存过的旧 HH:mm + 新时区；两个键都缺失时仍能在单次读取里区分。
-  let systemRaw: string | null
-  let notificationRaw: string | null
-  try {
-    ;[systemRaw, notificationRaw] = await appSettings(db).getPair(
-      SYSTEM_TIME_ZONE_KEY,
-      NOTIFICATION_SETTINGS_KEY,
-    )
-  } catch {
-    warnFixed(SYSTEM_TIME_ZONE_STORAGE_FAILURE_WARNING)
-    throw new Error('expiry_scan_timezone_unavailable')
+  const detailed = await runDomainExpiryScanDetailed(db, now)
+  if (detailed.status === 'failed') {
+    const cause = failureCauses.get(detailed)
+    if (cause !== undefined) throw cause
+    if (detailed.error === 'settings_corrupted') {
+      throw new Error('notification_settings_corrupted')
+    }
+    if (detailed.error === 'timezone_corrupted' || detailed.error === 'timezone_unavailable') {
+      throw new Error('expiry_scan_timezone_unavailable')
+    }
+    throw new Error('expiry_scan_storage_error')
   }
-  const settings = parseStoredNotificationSettings(notificationRaw)
-  if (!settings.enabled) return { status: 'skipped', reason: 'disabled' }
-
-  const zoneResult = resolveEffectiveTimeZoneFromRaw(systemRaw, notificationRaw)
-  if (!zoneResult.ok) throw new Error('expiry_scan_timezone_unavailable')
-
-  const { localDate, reminderMs } = findLatestReminderMoment(
-    nowMs,
-    zoneResult.value,
-    settings.reminderTime,
-  )
-  if (nowMs - reminderMs > EXPIRY_REMINDER_MAX_LATENESS_MS) {
-    return { status: 'skipped', reason: 'too_late' }
+  if (detailed.status === 'completed') {
+    return {
+      status: 'completed',
+      localDate: detailed.localDate,
+      domainCount: detailed.domainCount,
+      inserted: detailed.inserted,
+    }
   }
-
-  const eventKey = `${EXPIRY_EVENT_KEY_PREFIX}${localDate}`
-  const records = notificationRecords(db)
-  if (await records.existsByEvent('domain_expiry_digest', eventKey)) {
-    return { status: 'skipped', reason: 'already_reminded' }
-  }
-
-  const due = (await domains(db).listExpiryCandidates())
-    .filter((row) => typeof row.expires_on === 'string' && row.expires_on.length > 0)
-    .map((row) => ({ ...row, daysLeft: daysUntilExpiry(row.expires_on, localDate) }))
-    .filter((row) => shouldRemindExpiry(row.daysLeft))
-    .sort((a, b) => a.daysLeft - b.daysLeft || a.id - b.id)
-  if (due.length === 0) return { status: 'skipped', reason: 'no_due_domains' }
-
-  const lines = due
-    .slice(0, EXPIRY_DIGEST_MAX_LISTED)
-    .map((row) => expiryLine(row.name, row.daysLeft))
-  if (due.length > EXPIRY_DIGEST_MAX_LISTED) lines.push(`……等共 ${due.length} 个域名`)
-  const content = notificationContentWithSiteLink(
-    `域名到期提醒（共 ${due.length} 个）`,
-    lines,
-    settings.siteUrl,
-  )
-
-  const nowIso = new Date(nowMs).toISOString()
-  const inserted = await enqueueToEnabledChannels(
-    db,
-    'domain_expiry_digest',
-    eventKey,
-    content,
-    nowIso,
-  )
-  return { status: 'completed', localDate, domainCount: due.length, inserted }
+  return { status: 'skipped', reason: detailed.reason }
 }

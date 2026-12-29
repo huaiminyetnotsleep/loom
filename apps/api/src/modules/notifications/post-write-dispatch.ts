@@ -1,4 +1,5 @@
 import type { Context, MiddlewareHandler } from 'hono'
+import { isManualNotificationPath } from '@loom/contracts/task-logs'
 import type { Database } from '@loom/database/domains'
 import { warnFixed } from '../shared/warn.js'
 import {
@@ -43,6 +44,8 @@ export function createPostWriteNotificationDispatch(
     await next()
     if (!MUTATING_METHODS.has(c.req.method)) return
     if (c.res.status < 200 || c.res.status >= 300) return
+    // 手动触发通知端点自身直接发送，与自动队列完全隔离：成功时不触发写后派发。
+    if (isManualNotificationPath(new URL(c.req.url).pathname)) return
     const task = async (): Promise<void> => {
       try {
         await dispatchNotificationsInBatches(options.db, options.now(), {

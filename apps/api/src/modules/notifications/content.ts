@@ -1,4 +1,8 @@
-import type { NotificationContent } from '@loom/contracts/notifications'
+import {
+  NOTIFICATION_CHANNEL_TYPE_LABELS,
+  type NotificationChannelType,
+  type NotificationContent,
+} from '@loom/contracts/notifications'
 
 /** 指向站点首页的链接；未设置访问地址时为 null。 */
 export const siteHomeLink = (siteUrl: string | null): string | null =>
@@ -13,6 +17,17 @@ export const notificationContentWithSiteLink = (
   const url = siteHomeLink(siteUrl)
   return url === null ? { title, lines: [...lines] } : { title, lines: [...lines], url }
 }
+
+/** 标准测试消息内容（保存前测试、已保存渠道测试与手动测试通知共用同一文案）。 */
+export const notificationTestMessageContent = (
+  type: NotificationChannelType,
+  siteUrl: string | null,
+): NotificationContent =>
+  notificationContentWithSiteLink(
+    'Loom 测试消息',
+    [`收到这条消息，说明「${NOTIFICATION_CHANNEL_TYPE_LABELS[type]}」的通知配置可以正常工作`],
+    siteUrl,
+  )
 
 /** 所有渠道共用的通知正文：标题、各行内容、可选站点链接依次换行拼接。 */
 export const formatNotificationText = (content: NotificationContent): string => {

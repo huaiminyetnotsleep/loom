@@ -276,6 +276,12 @@ for (const [engine, createFixture] of fixtures) {
         const record = await insertRecord(db, channel.id, 'retry-delays')
         const fake = createFakeFetch(() => new Response('{}', { status: 503 }))
         let currentMs = NOW_MS
+        expect(NOTIFICATION_RETRY_DELAYS_MS).toEqual([
+          ONE_HOUR_MS,
+          2 * ONE_HOUR_MS,
+          4 * ONE_HOUR_MS,
+          8 * ONE_HOUR_MS,
+        ])
 
         for (let attempt = 1; attempt <= NOTIFICATION_MAX_ATTEMPTS; attempt += 1) {
           const result = await dispatchNotifications(db, new Date(currentMs), {
@@ -284,6 +290,7 @@ for (const [engine, createFixture] of fixtures) {
           })
           if (attempt < NOTIFICATION_MAX_ATTEMPTS) {
             expect(result).toMatchObject({ status: 'completed', retried: 1, failed: 0 })
+            expect(NOTIFICATION_RETRY_DELAYS_MS[attempt - 1]).toBe(2 ** (attempt - 1) * ONE_HOUR_MS)
             const nextMs = currentMs + NOTIFICATION_RETRY_DELAYS_MS[attempt - 1]
             expect(await readRecord(db, record.id)).toMatchObject({
               status: 'pending',
@@ -370,7 +377,7 @@ for (const [engine, createFixture] of fixtures) {
         expect(await readRecord(db, shortRecord.id)).toMatchObject({
           status: 'pending',
           attempts: 1,
-          next_attempt_at: new Date(NOW_MS + FIVE_MINUTES_MS).toISOString(),
+          next_attempt_at: new Date(NOW_MS + ONE_HOUR_MS).toISOString(),
           last_error: 'rate_limited',
         })
       },
@@ -385,7 +392,7 @@ for (const [engine, createFixture] of fixtures) {
         const channel = await createChannel(db)
         const createdAt = new Date(NOW_MS - ONE_HOUR_MS).toISOString()
         const record = await insertRecord(db, channel.id, 'fresh-signature', { createdAt })
-        const retryMs = NOW_MS + FIVE_MINUTES_MS
+        const retryMs = NOW_MS + ONE_HOUR_MS
         const fake = createFakeFetch((_call, index) =>
           index === 1 ? new Response('{}', { status: 500 }) : okResponse(),
         )
@@ -505,7 +512,7 @@ for (const [engine, createFixture] of fixtures) {
 
         await notificationChannels(db).update(channel.id, { enabled: true }, NOW)
         const laterFake = createFakeFetch(() => okResponse())
-        const later = await dispatchNotifications(db, new Date(NOW_MS + FIVE_MINUTES_MS), {
+        const later = await dispatchNotifications(db, new Date(NOW_MS + ONE_HOUR_MS), {
           limit: 10,
           fetch: laterFake.fetch,
         })
@@ -566,7 +573,7 @@ for (const [engine, createFixture] of fixtures) {
 
         await setSettings(db, { enabled: true })
         const laterFake = createFakeFetch(() => okResponse())
-        const later = await dispatchNotifications(db, new Date(NOW_MS + FIVE_MINUTES_MS), {
+        const later = await dispatchNotifications(db, new Date(NOW_MS + ONE_HOUR_MS), {
           limit: 10,
           fetch: laterFake.fetch,
         })
@@ -853,7 +860,7 @@ for (const [engine, createFixture] of fixtures) {
         const { db } = fixture
         await setSettings(db)
         const channel = await createChannel(db)
-        const createdAt = new Date(NOW_MS - NOTIFICATION_TTL_MS + FIVE_MINUTES_MS).toISOString()
+        const createdAt = new Date(NOW_MS - NOTIFICATION_TTL_MS + ONE_HOUR_MS).toISOString()
         const record = await insertRecord(db, channel.id, 'ttl-boundary', { createdAt })
         const fake = createFakeFetch(() => new Response('{}', { status: 500 }))
 
@@ -875,6 +882,86 @@ for (const [engine, createFixture] of fixtures) {
           status: 'failed',
           attempts: 1,
           last_error: 'http_error',
+        })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'allows a retry one millisecond before the 24-hour ttl',
+      async () => {
+        const { db } = fixture
+        await setSettings(db)
+        const channel = await createChannel(db)
+        const createdAt = new Date(NOW_MS - NOTIFICATION_TTL_MS + ONE_HOUR_MS + 1).toISOString()
+        const record = await insertRecord(db, channel.id, 'ttl-before-boundary', { createdAt })
+        const fake = createFakeFetch(() => new Response('{}', { status: 500 }))
+
+        const result = await dispatchNotifications(db, new Date(NOW_MS), {
+          limit: 10,
+          fetch: fake.fetch,
+        })
+
+        expect(result).toEqual({
+          status: 'completed',
+          sent: 0,
+          failed: 0,
+          retried: 1,
+          expired: 0,
+          skipped: 0,
+        })
+        const nextAttemptAt = new Date(NOW_MS + ONE_HOUR_MS).toISOString()
+        expect(await readRecord(db, record.id)).toMatchObject({
+          status: 'pending',
+          attempts: 1,
+          next_attempt_at: nextAttemptAt,
+          last_error: 'http_error',
+        })
+
+        const deliveredFake = createFakeFetch(() => okResponse())
+        const delivered = await dispatchNotifications(db, new Date(NOW_MS + ONE_HOUR_MS), {
+          limit: 10,
+          fetch: deliveredFake.fetch,
+        })
+        expect(delivered).toMatchObject({ status: 'completed', sent: 1 })
+        expect(await readRecord(db, record.id)).toMatchObject({
+          status: 'sent',
+          attempts: 2,
+        })
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'keeps an existing pending record due at its stored minute-level retry time',
+      async () => {
+        const { db } = fixture
+        await setSettings(db)
+        const channel = await createChannel(db)
+        const oldRetryMs = NOW_MS + FIVE_MINUTES_MS
+        const record = await insertRecord(db, channel.id, 'legacy-pending-retry', {
+          nextAttemptAt: new Date(oldRetryMs).toISOString(),
+        })
+        await db.run('UPDATE notification_records SET attempts = 1 WHERE id = ?', [record.id])
+        const fake = createFakeFetch(() => okResponse())
+
+        const early = await dispatchNotifications(db, new Date(oldRetryMs - 1), {
+          limit: 10,
+          fetch: fake.fetch,
+        })
+        expect(early).toMatchObject({ status: 'completed', sent: 0 })
+        expect(fake.calls).toHaveLength(0)
+
+        const due = await dispatchNotifications(db, new Date(oldRetryMs), {
+          limit: 10,
+          fetch: fake.fetch,
+        })
+        expect(due).toMatchObject({ status: 'completed', sent: 1 })
+        expect(fake.calls).toHaveLength(1)
+        expect(await readRecord(db, record.id)).toMatchObject({
+          status: 'sent',
+          attempts: 2,
+          sent_at: new Date(oldRetryMs).toISOString(),
         })
       },
       slowTimeout.timeout,

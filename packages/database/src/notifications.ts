@@ -142,6 +142,11 @@ export interface NotificationChannelsRepository {
     now: string,
   ): Promise<NotificationChannelRecord | null>
   get(id: number): Promise<NotificationChannelRecord | null>
+  /**
+   * 批量读取指定 ID 的渠道：单条 SELECT，按传入 ID 顺序返回存在的记录，缺失的省略；
+   * 调用方负责校验完整性 / 顺序与启用状态，避免逐条查询。
+   */
+  getMany(ids: readonly number[]): Promise<NotificationChannelRecord[]>
   /** 全部渠道，按创建时间从早到晚（同一时间按 id 升序）。 */
   list(): Promise<NotificationChannelRecord[]>
   /** 仅启用的渠道，顺序同 `list`。 */
@@ -211,6 +216,22 @@ export function notificationChannels(db: Database): NotificationChannelsReposito
         )
       )[0]
       return row ? toChannel(row) : null
+    },
+
+    async getMany(ids) {
+      if (ids.length === 0) return []
+      const placeholders = ids.map(() => '?').join(', ')
+      const rows = await db.all<NotificationChannelRow>(
+        `SELECT ${CHANNEL_SELECT} FROM notification_channels WHERE id IN (${placeholders})`,
+        [...ids],
+      )
+      const byId = new Map(rows.map((row) => [row.id, toChannel(row)]))
+      const ordered: NotificationChannelRecord[] = []
+      for (const id of ids) {
+        const record = byId.get(id)
+        if (record) ordered.push(record)
+      }
+      return ordered
     },
 
     async list() {
@@ -415,10 +436,20 @@ export interface NotificationRecordsRepository {
    */
   releaseStuck(now: string): Promise<number>
   /**
+   * 与 `releaseStuck` 执行同一条原子 UPDATE RETURNING，分别返回实际恢复为 pending 的条数
+   * 与转成终态 failed 的耗尽条数（含满次 pending），不改变状态迁移规则。
+   */
+  releaseStuckWithOutcome(now: string): Promise<NotificationReleaseOutcome>
+  /**
    * 查询到期的待发送记录（所属渠道必须仍启用，且尝试次数未到上限），按到期时间升序取
    * 最多 `limit` 条；`payload` 以原始文本返回，由调用方逐条校验，避免单条损坏数据影响整批。
+   * `excludeIds` 非空时用单个 JSON 数组参数在 SQL 内排除本次已尝试的故障记录，不改变排序。
    */
-  listDue(now: string, limit: number): Promise<NotificationRawRecord[]>
+  listDue(
+    now: string,
+    limit: number,
+    excludeIds?: readonly number[],
+  ): Promise<NotificationRawRecord[]>
   /**
    * 是否存在任意渠道、状态为 pending、sending、sent、failed 的指定事件记录（按事件类型
    * 与事件键）；cancelled 与 expired 不算。
@@ -433,7 +464,52 @@ export interface NotificationRecordsRepository {
   latestPerChannel(): Promise<NotificationLatestRecord[]>
 }
 
+export interface NotificationReleaseOutcome {
+  released: number
+  exhausted: number
+}
+
 export function notificationRecords(db: Database): NotificationRecordsRepository {
+  const releaseStuckWithOutcome = async (now: string): Promise<NotificationReleaseOutcome> => {
+    const at = normalizeNotificationTimestamp(now)
+    const cutoff = new Date(Date.parse(at) - NOTIFICATION_STUCK_MS).toISOString()
+    const rows = await db.all<{ id: number; status: NotificationStatus }>(
+      `UPDATE notification_records
+         SET status = CASE
+               WHEN status = 'pending' OR attempts >= ? THEN 'failed'
+               ELSE 'pending'
+             END,
+             last_error = CASE
+               WHEN status = 'pending' OR attempts >= ? THEN 'unknown'
+               ELSE last_error
+             END,
+             next_attempt_at = CASE
+               WHEN status = 'pending' OR attempts >= ? THEN next_attempt_at
+               ELSE ?
+             END,
+             updated_at = ?
+         WHERE (status = 'sending' AND updated_at < ?)
+            OR (status = 'pending' AND attempts >= ?)
+         RETURNING id, status`,
+      [
+        NOTIFICATION_MAX_ATTEMPTS,
+        NOTIFICATION_MAX_ATTEMPTS,
+        NOTIFICATION_MAX_ATTEMPTS,
+        at,
+        at,
+        cutoff,
+        NOTIFICATION_MAX_ATTEMPTS,
+      ],
+    )
+    let released = 0
+    let exhausted = 0
+    for (const row of rows) {
+      if (row.status === 'pending') released += 1
+      else if (row.status === 'failed') exhausted += 1
+    }
+    return { released, exhausted }
+  }
+
   return {
     async insertMany(inputs) {
       const normalized = inputs.map((input) => ({
@@ -558,49 +634,33 @@ export function notificationRecords(db: Database): NotificationRecordsRepository
     },
 
     async releaseStuck(now) {
-      const at = normalizeNotificationTimestamp(now)
-      const cutoff = new Date(Date.parse(at) - NOTIFICATION_STUCK_MS).toISOString()
-      const rows = await db.all<{ id: number; status: NotificationStatus }>(
-        `UPDATE notification_records
-         SET status = CASE
-               WHEN status = 'pending' OR attempts >= ? THEN 'failed'
-               ELSE 'pending'
-             END,
-             last_error = CASE
-               WHEN status = 'pending' OR attempts >= ? THEN 'unknown'
-               ELSE last_error
-             END,
-             next_attempt_at = CASE
-               WHEN status = 'pending' OR attempts >= ? THEN next_attempt_at
-               ELSE ?
-             END,
-             updated_at = ?
-         WHERE (status = 'sending' AND updated_at < ?)
-            OR (status = 'pending' AND attempts >= ?)
-         RETURNING id, status`,
-        [
-          NOTIFICATION_MAX_ATTEMPTS,
-          NOTIFICATION_MAX_ATTEMPTS,
-          NOTIFICATION_MAX_ATTEMPTS,
-          at,
-          at,
-          cutoff,
-          NOTIFICATION_MAX_ATTEMPTS,
-        ],
-      )
-      return rows.filter((row) => row.status === 'pending').length
+      return (await releaseStuckWithOutcome(now)).released
     },
 
-    async listDue(now, limit) {
+    releaseStuckWithOutcome,
+
+    async listDue(now, limit, excludeIds) {
       assertLimit(limit)
+      const excludedIdsJson =
+        excludeIds !== undefined && excludeIds.length > 0 ? JSON.stringify(excludeIds) : null
+      const exclusionClause =
+        excludedIdsJson === null
+          ? ''
+          : '\n           AND r.id NOT IN (SELECT value FROM json_each(?))'
+      const parameters: SqlValue[] = [
+        NOTIFICATION_MAX_ATTEMPTS,
+        normalizeNotificationTimestamp(now),
+        ...(excludedIdsJson === null ? [] : [excludedIdsJson]),
+        limit,
+      ]
       const rows = await db.all<NotificationRecordRow>(
         `SELECT ${recordSelect('r')}
          FROM notification_records AS r
          JOIN notification_channels AS c ON c.id = r.channel_id
-         WHERE r.status = 'pending' AND r.attempts < ? AND r.next_attempt_at <= ? AND c.enabled = 1
+         WHERE r.status = 'pending' AND r.attempts < ? AND r.next_attempt_at <= ? AND c.enabled = 1${exclusionClause}
          ORDER BY r.next_attempt_at ASC, r.id ASC
          LIMIT ?`,
-        [NOTIFICATION_MAX_ATTEMPTS, normalizeNotificationTimestamp(now), limit],
+        parameters,
       )
       return rows.map(toRawRecord)
     },

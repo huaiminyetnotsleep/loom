@@ -1813,6 +1813,128 @@ for (const [name, createFixture] of fixtures) {
     )
 
     it(
+      'scans a quarter-hour offset IANA timezone at the first UTC whole hour after the target',
+      async () => {
+        fixture = await createFixture()
+        await applyFixtureMigrations(fixture.db)
+        await setSettings(fixture.db, settings({ reminderTime: '09:00', tzOffset: 0 }))
+        await setSystemTimeZone(fixture.db, 'Asia/Kathmandu')
+        await createChannel(fixture.db, '加德满都')
+        await addDomain(fixture.db, 'kathmandu.example', addDays('2026-12-27', 30))
+
+        // 加德满都 UTC+5:45：12-27 09:00 对应 03:15Z。整点扫描在 03:00Z 仍早于目标，
+        // 最近一次提醒是前一天的 09:00，已超过 6 小时补发窗口。
+        expect(await runDomainExpiryScan(fixture.db, new Date('2026-12-27T03:00:00.000Z'))).toEqual(
+          { status: 'skipped', reason: 'too_late' },
+        )
+
+        // 目标后的首次整点扫描（04:00Z，迟到 45 分钟）正常提醒，本地目标日按加德满都日历算。
+        expect(await runDomainExpiryScan(fixture.db, new Date('2026-12-27T04:00:00.000Z'))).toEqual(
+          {
+            status: 'completed',
+            localDate: '2026-12-27',
+            domainCount: 1,
+            inserted: 1,
+          },
+        )
+        const rows = await recordsOf(fixture.db)
+        expect(rows.map((row) => row.event_key)).toEqual(['expiry:v2:2026-12-27'])
+        expect(payloadOf(rows[0]).lines).toEqual(['kathmandu.example：还有 30 天到期'])
+
+        // 下一个 UTC 整点仍是同一本地提醒日，按事件键去重。
+        expect(await runDomainExpiryScan(fixture.db, new Date('2026-12-27T05:00:00.000Z'))).toEqual(
+          { status: 'skipped', reason: 'already_reminded' },
+        )
+        expect(await recordsOf(fixture.db)).toHaveLength(1)
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'dedups a Kathmandu midnight reminder across UTC date boundaries',
+      async () => {
+        fixture = await createFixture()
+        await applyFixtureMigrations(fixture.db)
+        await setSettings(fixture.db, settings({ reminderTime: '00:00', tzOffset: 0 }))
+        await setSystemTimeZone(fixture.db, 'Asia/Kathmandu')
+        await createChannel(fixture.db, '加德满都')
+        await addDomain(fixture.db, 'kathmandu-first.example', addDays('2026-12-28', 30))
+        await addDomain(fixture.db, 'kathmandu-second.example', addDays('2026-12-29', 30))
+
+        // 加德满都 12-28 00:00 对应 12-27 18:15Z：目标的本地日期与 UTC 日期不是同一天。
+        expect(await runDomainExpiryScan(fixture.db, new Date('2026-12-27T18:00:00.000Z'))).toEqual(
+          { status: 'skipped', reason: 'too_late' },
+        )
+        expect(await runDomainExpiryScan(fixture.db, new Date('2026-12-27T19:00:00.000Z'))).toEqual(
+          {
+            status: 'completed',
+            localDate: '2026-12-28',
+            domainCount: 1,
+            inserted: 1,
+          },
+        )
+        let rows = await recordsOf(fixture.db)
+        expect(rows.map((row) => row.event_key)).toEqual(['expiry:v2:2026-12-28'])
+        expect(payloadOf(rows[0]).lines).toEqual(['kathmandu-first.example：还有 30 天到期'])
+
+        // UTC 日期已跨到 12-28，但加德满都仍是 12-28 清晨：本地目标日还是 12-28，不重发。
+        expect(await runDomainExpiryScan(fixture.db, new Date('2026-12-28T00:00:00.000Z'))).toEqual(
+          { status: 'skipped', reason: 'already_reminded' },
+        )
+        // 12-28 18:00Z 早于下一个本地午夜（18:15Z），最近提醒仍是 12-28 00:00，已超 6 小时。
+        expect(await runDomainExpiryScan(fixture.db, new Date('2026-12-28T18:00:00.000Z'))).toEqual(
+          { status: 'skipped', reason: 'too_late' },
+        )
+        expect(await runDomainExpiryScan(fixture.db, new Date('2026-12-28T19:00:00.000Z'))).toEqual(
+          {
+            status: 'completed',
+            localDate: '2026-12-29',
+            domainCount: 1,
+            inserted: 1,
+          },
+        )
+        rows = await recordsOf(fixture.db)
+        expect(rows.map((row) => row.event_key)).toEqual([
+          'expiry:v2:2026-12-28',
+          'expiry:v2:2026-12-29',
+        ])
+        expect(payloadOf(rows[1]).lines).toEqual(['kathmandu-second.example：还有 30 天到期'])
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
+      'keeps a legacy minute-level reminder time working on the hourly scan',
+      async () => {
+        fixture = await createFixture()
+        await applyFixtureMigrations(fixture.db)
+        await setSettings(fixture.db, settings({ reminderTime: '09:15', tzOffset: 0 }))
+        await createChannel(fixture.db, '旧时间')
+        await addDomain(fixture.db, 'legacy-minute.example', addDays('2026-12-27', 30))
+
+        // 旧库里的 09:15 不被舍入：09:00Z 仍早于目标，目标后的首次整点 10:00Z 提醒。
+        expect(await runDomainExpiryScan(fixture.db, new Date('2026-12-27T09:00:00.000Z'))).toEqual(
+          { status: 'skipped', reason: 'too_late' },
+        )
+        expect(await runDomainExpiryScan(fixture.db, new Date('2026-12-27T10:00:00.000Z'))).toEqual(
+          {
+            status: 'completed',
+            localDate: '2026-12-27',
+            domainCount: 1,
+            inserted: 1,
+          },
+        )
+        const rows = await recordsOf(fixture.db)
+        expect(rows.map((row) => row.event_key)).toEqual(['expiry:v2:2026-12-27'])
+        expect(payloadOf(rows[0]).lines).toEqual(['legacy-minute.example：还有 30 天到期'])
+        expect(await runDomainExpiryScan(fixture.db, new Date('2026-12-27T11:00:00.000Z'))).toEqual(
+          { status: 'skipped', reason: 'already_reminded' },
+        )
+      },
+      slowTimeout.timeout,
+    )
+
+    it(
       'keeps legacy expiry records independent across UTC+8 early morning and UTC-8 late night',
       async () => {
         fixture = await createFixture()

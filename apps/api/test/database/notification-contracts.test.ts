@@ -398,7 +398,7 @@ describe('notification settings contract', () => {
   })
 
   it('validates reminder time format and tz offset range', () => {
-    for (const reminderTime of ['00:00', '09:00', '23:59']) {
+    for (const reminderTime of ['00:00', '09:00', '23:59', '09:15', '07:15']) {
       expect(notificationSettingsSchema.safeParse({ reminderTime }).success, reminderTime).toBe(
         true,
       )
@@ -505,10 +505,10 @@ describe('notification record constants and content contract', () => {
     expect(NOTIFICATION_STUCK_MS).toBe(5 * 60 * 1000)
     expect(NOTIFICATION_RETRY_DELAYS_MS).toHaveLength(4)
     expect(NOTIFICATION_RETRY_DELAYS_MS).toEqual([
-      5 * 60 * 1000,
-      30 * 60 * 1000,
+      60 * 60 * 1000,
       2 * 60 * 60 * 1000,
-      6 * 60 * 60 * 1000,
+      4 * 60 * 60 * 1000,
+      8 * 60 * 60 * 1000,
     ])
   })
 

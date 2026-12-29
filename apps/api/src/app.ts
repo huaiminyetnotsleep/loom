@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono'
+import type { TaskLogRuntime } from '@loom/contracts/task-logs'
 import { domains, type Database } from '@loom/database/domains'
 import { createAccountRoutes } from './modules/accounts/routes.js'
 import { createAuth } from './modules/auth/routes.js'
@@ -15,6 +16,7 @@ import {
 } from './modules/operation-logs/service.js'
 import { createSiteRoutes } from './modules/sites/routes.js'
 import { createSystemSettingsRoutes } from './modules/system-settings/routes.js'
+import { createTaskLogRoutes } from './modules/task-logs/routes.js'
 
 export interface AppOptions {
   db: Database
@@ -27,6 +29,8 @@ export interface AppOptions {
   now?: () => Date
   /** 发通知用的 fetch；缺省用全局 fetch（测试可注入假的），不替换应用其它 fetch。 */
   notificationFetch?: typeof fetch
+  /** 手动任务日志记录的运行环境；缺省 node，Worker 入口传入 worker。 */
+  runtime?: TaskLogRuntime
   clientIdentity?: (c: Context) => string | undefined
   /** 与启动/定时清理共用的过期清理控制器；缺省按本应用实例创建。 */
   operationLogCleanup?: OperationLogCleanupController
@@ -140,6 +144,13 @@ export function createApp(options: AppOptions) {
     ),
   )
   app.route('/', createSystemSettingsRoutes(db, requireAuth, { now: options.now }))
+  app.route(
+    '/',
+    createTaskLogRoutes(db, requireAuth, options.now, {
+      runtime: options.runtime,
+      fetch: options.notificationFetch,
+    }),
+  )
 
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404))
   return app

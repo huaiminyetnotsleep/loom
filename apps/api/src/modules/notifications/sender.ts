@@ -38,6 +38,11 @@ export interface SendNotificationInput {
   createdAt?: string
   now: string
   fetch?: typeof fetch
+  /**
+   * 调用方在当前请求内已读取并复核的 32 字节配置密钥（仅单次手动发送请求内复用，
+   * 绝不跨请求缓存）；缺省时按原行为只读读取密钥。
+   */
+  configKey?: Uint8Array
 }
 
 /** 发送明文配置（「保存前测试」用）：与加密入口共用校验、适配器与失败分类。 */
@@ -159,13 +164,20 @@ const sendEncrypted = async (
   type: NotificationChannelType,
   context: NotificationDeliveryContext,
 ): Promise<NotificationSendResult> => {
-  const keyResult = await readNotificationConfigKey(input.db)
-  if (!keyResult.ok) {
-    return keyResult.reason === 'not_found'
-      ? failure('invalid_config', false)
-      : failure('unknown', true)
+  let key: Uint8Array
+  if (input.configKey !== undefined) {
+    if (input.configKey.byteLength !== 32) return failure('unknown', true)
+    key = input.configKey
+  } else {
+    const keyResult = await readNotificationConfigKey(input.db)
+    if (!keyResult.ok) {
+      return keyResult.reason === 'not_found'
+        ? failure('invalid_config', false)
+        : failure('unknown', true)
+    }
+    key = keyResult.key
   }
-  const decrypted = await decryptNotificationConfig(input.configEncrypted, keyResult.key)
+  const decrypted = await decryptNotificationConfig(input.configEncrypted, key)
   if (!decrypted.ok) return failure('invalid_config', false)
   return deliverWithType(type, decrypted.value, context)
 }

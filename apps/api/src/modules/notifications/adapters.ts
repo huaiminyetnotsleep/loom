@@ -1,6 +1,7 @@
 import {
   resolveStandardWebhookSecret,
   type NotificationChannelConfigByType,
+  type NotificationChannelType,
   type NotificationContent,
   type NotificationEventType,
 } from '@loom/contracts/notifications'
@@ -347,6 +348,64 @@ const webhookAdapter: NotificationAdapter<NotificationChannelConfigByType['webho
     if (isSuccessStatus(status)) return { ok: true }
     return failForStatus(status, headers, nowMs) ?? failure('unknown', true)
   },
+}
+
+export interface NotificationPreviewAdaptationOptions {
+  eventType: NotificationEventType | 'test'
+  /** 飞书渠道是否配置了签名密钥；只影响请求体里签名字段的固定长度占位，绝不生成或返回凭据。 */
+  feishuSigned?: boolean
+}
+
+/** 手动事件 ID 最长形态（两个 SQLite 64 位整数 ID 均取 19 位）作为 Webhook 预览的确定性上界。 */
+const PREVIEW_EVENT_ID = `manual-${'9'.repeat(19)}-${'9'.repeat(19)}`
+const PREVIEW_CREATED_AT = '2000-01-01T00:00:00.000Z'
+/** 与实际签名等长的占位：时间戳固定 10 位数字，签名固定 44 字符 base64，不含真实凭据。 */
+const PREVIEW_FEISHU_SIGNATURE = { timestamp: '0000000000', sign: 'A'.repeat(44) }
+
+/**
+ * 按各渠道既有适配器预算与格式对通知内容做一次无凭据预览适配：
+ * Telegram / Discord 复用字符预算，飞书 / 钉钉 / Webhook 复用完整 JSON 请求体字节预算
+ * 与对应 build 函数；Webhook 用最长事件 ID 与固定长度时间字段模拟实际信封开销，
+ * 飞书按是否签名使用等长占位字段。结果仅含可公开展示的 NotificationContent，
+ * 不含 URL、密钥、签名或内部传输字段。手动发送会把同一份已适配内容交给适配器，
+ * 再次适配保持幂等；自动渠道发送路径不变。
+ */
+export function adaptNotificationContentForPreview(
+  type: NotificationChannelType,
+  content: NotificationContent,
+  options: NotificationPreviewAdaptationOptions,
+): NotificationContent {
+  switch (type) {
+    case 'telegram':
+      return adaptTextContent(content, TELEGRAM_TEXT_MAX_LENGTH)
+    case 'discord':
+      return adaptTextContent(content, DISCORD_CONTENT_MAX_LENGTH)
+    case 'feishu': {
+      const signature = options.feishuSigned === true ? PREVIEW_FEISHU_SIGNATURE : undefined
+      return adaptJsonBodyContent(
+        content,
+        (candidate) => buildFeishuBody(candidate, signature),
+        FEISHU_BODY_MAX_BYTES,
+      )
+    }
+    case 'dingtalk':
+      return adaptJsonBodyContent(content, buildDingTalkBody, DINGTALK_BODY_MAX_BYTES)
+    case 'webhook': {
+      const previewContext: NotificationDeliveryContext = {
+        content,
+        eventId: PREVIEW_EVENT_ID,
+        eventType: options.eventType,
+        createdAt: PREVIEW_CREATED_AT,
+        now: PREVIEW_CREATED_AT,
+        nowMs: Date.parse(PREVIEW_CREATED_AT),
+      }
+      return adaptJsonBodyContent(
+        content,
+        (candidate) => buildWebhookBody(candidate, { ...previewContext, content: candidate }),
+        WEBHOOK_BODY_MAX_BYTES,
+      )
+    }
+  }
 }
 
 export const NOTIFICATION_ADAPTERS = {
