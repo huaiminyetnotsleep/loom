@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.7.0](https://github.com/huaiminyetnotsleep/loom/compare/v0.6.0...v0.7.0) (2026-12-29)
+
+
+### Features
+
+* **api:** 新增系统时区设置接口与首次初始化支持 ([f2f3e02](https://github.com/huaiminyetnotsleep/loom/commit/f2f3e026a89304f0f9d32993a53ab2f81d02eb5e))
+* **contracts:** 新增系统时区契约与本地日期时间计算 ([4e051bc](https://github.com/huaiminyetnotsleep/loom/commit/4e051bc35ed52da1a8d45e903b433068544cb8df))
+* **domains:** 按系统时区统一域名到期判断与跨日刷新 ([c0d676c](https://github.com/huaiminyetnotsleep/loom/commit/c0d676c3f0ceb014978be118ab52bd790abe21ea))
+* **notifications:** 按系统时区调度提醒并按本地日期去重 ([e3574dd](https://github.com/huaiminyetnotsleep/loom/commit/e3574dd29e7aa20ff228438cc81e31621e1d1e50))
+* **notifications:** 通知设置提醒时刻改为整点选择 ([add53ac](https://github.com/huaiminyetnotsleep/loom/commit/add53acc52ee064e65bbf5a80e38d7c4fab08a8a))
+* **operation-logs:** 按系统时区展示操作时间并筛选今天的日志 ([acd835d](https://github.com/huaiminyetnotsleep/loom/commit/acd835dd62943f5d68d6141e03232475fa7bb83e))
+* **task-logs:** 接入整点调度、自动留痕与手动任务后端 ([c655f55](https://github.com/huaiminyetnotsleep/loom/commit/c655f5530ee6df7c46a17f8ca1369c3e34dba7ab))
+* **task-logs:** 新增任务日志契约、仓储与数据库迁移 ([44d272c](https://github.com/huaiminyetnotsleep/loom/commit/44d272c13dec903c21931eb7d83c44b2b42176c0))
+* **task-logs:** 新增任务日志页面、详情与手动执行弹窗 ([a7909e7](https://github.com/huaiminyetnotsleep/loom/commit/a7909e78d2490fb144546bd29f7e2a8ccf5dd0b0))
+* **web:** 新增系统时区设置页面与全局时区加载 ([55521d3](https://github.com/huaiminyetnotsleep/loom/commit/55521d30b14c1af1d72546e9780aec8289300ac6))
+
+
+### Bug Fixes
+
+* **web:** 跨午夜延迟校准系统日期并补充时区错误提示 ([1f57628](https://github.com/huaiminyetnotsleep/loom/commit/1f57628a811987c89afc42dc8c43bae4ab0029ec))
+* **web:** 避免域名批量删除成功后弹窗退场误报选择失效 ([a68fd75](https://github.com/huaiminyetnotsleep/loom/commit/a68fd758efc4732bcde0a621a1d1f26d54879458))
+
 ## [0.6.0](https://github.com/huaiminyetnotsleep/loom/compare/v0.5.0...v0.6.0) (2026-12-27)
 
 
