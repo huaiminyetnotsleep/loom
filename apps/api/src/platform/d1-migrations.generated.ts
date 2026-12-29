@@ -34,6 +34,10 @@ import m0031 from '../../../../packages/database/migrations/0031_notification_re
 import m0032 from '../../../../packages/database/migrations/0032_notification_records_channel_event_index.sql'
 import m0033 from '../../../../packages/database/migrations/0033_notification_records_due_index.sql'
 import m0034 from '../../../../packages/database/migrations/0034_notification_records_created_at_index.sql'
+import m0035 from '../../../../packages/database/migrations/0035_task_log.sql'
+import m0036 from '../../../../packages/database/migrations/0036_task_log_started_at_index.sql'
+import m0037 from '../../../../packages/database/migrations/0037_task_log_task_type_started_at_index.sql'
+import m0038 from '../../../../packages/database/migrations/0038_task_log_request_id_unique.sql'
 
 export const D1_MIGRATIONS: Migration[] = [
   { name: '0001_domains.sql', sql: m0001 },
@@ -70,4 +74,8 @@ export const D1_MIGRATIONS: Migration[] = [
   { name: '0032_notification_records_channel_event_index.sql', sql: m0032 },
   { name: '0033_notification_records_due_index.sql', sql: m0033 },
   { name: '0034_notification_records_created_at_index.sql', sql: m0034 },
+  { name: '0035_task_log.sql', sql: m0035 },
+  { name: '0036_task_log_started_at_index.sql', sql: m0036 },
+  { name: '0037_task_log_task_type_started_at_index.sql', sql: m0037 },
+  { name: '0038_task_log_request_id_unique.sql', sql: m0038 },
 ]

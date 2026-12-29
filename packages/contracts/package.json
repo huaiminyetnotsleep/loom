@@ -9,6 +9,7 @@
     "./auth": "./src/auth.ts",
     "./tags": "./src/tags.ts",
     "./operation-logs": "./src/operation-logs.ts",
+    "./task-logs": "./src/task-logs.ts",
     "./notifications": "./src/notifications.ts",
     "./time-zone": "./src/time-zone.ts",
     "./system-settings": "./src/system-settings.ts"

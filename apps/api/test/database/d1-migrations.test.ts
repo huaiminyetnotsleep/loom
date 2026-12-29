@@ -55,6 +55,7 @@ describe('D1 运行时迁移执行器', () => {
         'notification_records',
         'operation_log',
         'sites',
+        'task_log',
       ])
       const history = await db.all<{ name: string; checksum: string }>(
         'select name, checksum from loom_migrations order by name',
